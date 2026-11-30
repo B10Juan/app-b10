@@ -189,14 +189,29 @@ function lateral(r){
       if (abre) ab2.add(it.grupo); else ab2.delete(it.grupo); lsSet(LS_ABIERTOS, [...ab2]);
     });
     const sub = el("ul","lat-sub"); sub.id = sid;
-    let secAnt = null;
+    // Secciones dentro del área (p. ej. Finanzas › Tesorería): se pliegan y despliegan pulsando su nombre
+    let destino = sub, secAnt = null;
     for (const h of hijos){
-      if (h.sec && h.sec !== secAnt){ sub.append(el("li","lat-seccion", h.sec)); }
-      secAnt = h.sec || null;
+      if ((h.sec || null) !== secAnt){
+        secAnt = h.sec || null; destino = sub;
+        if (secAnt){
+          const clave = it.grupo + "/" + secAnt, actS = hijos.some(x => x.sec === secAnt && x.on), abS = actS || ab.has(clave);
+          const sli = el("li","lat-seccion" + (abS ? " abierto" : "") + (actS ? " activo" : ""));
+          const sb2 = el("button","lat-sec-btn"); sb2.type = "button"; sb2.setAttribute("aria-expanded", String(abS));
+          sb2.append(el("span",null,secAnt), icono("flecha"));
+          const ul2 = el("ul","lat-sub2"); ul2.id = "lat-s-" + clave.replace(/[^a-z0-9]+/gi, "-"); sb2.setAttribute("aria-controls", ul2.id);
+          sb2.addEventListener("click", () => {
+            const ab2 = abiertos(), abre = !sli.classList.contains("abierto");
+            sli.classList.toggle("abierto", abre); sb2.setAttribute("aria-expanded", String(abre));
+            if (abre) ab2.add(clave); else ab2.delete(clave); lsSet(LS_ABIERTOS, [...ab2]);
+          });
+          sli.append(sb2, ul2); sub.append(sli); destino = ul2;
+        }
+      }
       const sl = el("li");
       if (h.pronto){ const s = el("span","lat-subitem pronto", h.txt); s.append(el("small",null,"próximamente")); sl.append(s); }
       else { const x = el("a","lat-subitem" + (h.on ? " on" : ""), h.txt); x.href = h.href; if (h.on) x.setAttribute("aria-current","page"); sl.append(x); }
-      sub.append(sl);
+      destino.append(sl);
     }
     li.append(b, sub); ul.append(li);
   }
