@@ -76,7 +76,7 @@ const opciones = (rows, k, lab) => { const m = new Map(); for (const r of rows){
 
 export function renderTesoreriaClientes(app){
   document.title = "Tesorería: facturas de clientes pendientes de cobro";
-  cabecera(app, "Facturas de clientes pendientes de cobro", "Importes pendientes por mercado, sistema de cobro y cliente, por mes de vencimiento, separando lo vencido de lo que vence más adelante. Pulsa un cliente para ver sus facturas.", { txt:"Tesorería", href:"#tesoreria" }, MOD);
+  cabecera(app, "Facturas de clientes pendientes de cobro", "Importes pendientes por mercado, sistema de cobro y cliente, por mes de vencimiento, separando lo vencido de lo que vence más adelante. Pulsa un cliente para ver sus facturas.", { txt:"Finanzas › Tesorería", href:"#finanzas" }, MOD);
   const box = el("div","pad tes tcli"); box.style.paddingBottom = "32px"; app.append(box);
   if (!T.rows){ if (!T.loading) cargar(); box.append(el("div","card empty","Cargando facturas…")); return; }
   if (T.carga) box.append(el("p","hint",`Datos del fichero «${T.carga.fichero}»${T.carga.fecha_datos ? ", informe del " + dLong(parseKey(T.carga.fecha_datos.slice(0,10))) : ""}. Una factura está vencida si su vencimiento es anterior a hoy (${fec(hoyKey)}). Los importes a cobrar van en positivo; los abonos y cobros a cuenta, en negativo.`));
@@ -411,7 +411,7 @@ function descargarFormato(){
   const I = [["Columna","Obligatoria","Qué contiene","Ejemplo"], ...COLS.map(([c,ob,d,e]) => [c, ob ? "Sí" : "No", d, e]), [],
     ["Cómo subirlo"], ["1. La hoja debe llamarse «CustTransOpen» y la primera fila llevar estos títulos (el orden da igual; las demás columnas se ignoran)."],
     ["2. Una fila por apunte abierto del cliente. Los de importe cero no se muestran."],
-    ["3. En la app: Tesorería › Facturas de clientes pendientes de cobro › Actualizar con Excel. Se sustituyen todos los datos."],
+    ["3. En la app: Finanzas › Tesorería › Facturas de clientes pendientes de cobro › Actualizar con Excel. Se sustituyen todos los datos."],
     [`Formato descargado el ${p2(hoy.getDate())}/${p2(hoy.getMonth()+1)}/${hoy.getFullYear()} con ${(T.rows || []).length} apuntes.`]];
   XLSX.utils.book_append_sheet(wb, sheet(I, [26,11,80,20]), "Instrucciones");
   saveXlsx(wb, `Tesoreria_formato_Clientes_${stamp()}.xlsx`);
