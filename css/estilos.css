@@ -411,8 +411,17 @@ a.mod-card.soon .mod-img img{filter:grayscale(1)}
 .lat-subitem:hover{background:rgba(255,255,255,.07);color:#fff}
 .lat-subitem.on{background:#fff;color:var(--band);font-weight:600}
 .lat-subitem.on::before{content:"";position:absolute;left:-13px;top:6px;bottom:6px;width:2px;background:var(--hi);border-radius:2px}
-.lat-seccion{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--hi);padding:8px 10px 3px;opacity:.9}
-.lat-seccion:first-child{padding-top:4px}
+.lat-seccion{list-style:none}
+.lat-sec-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:7px 10px;margin:1px 0;border:0;border-radius:6px;background:none;cursor:pointer;font:inherit;font-size:14px;color:var(--band-ink);text-align:left}
+.lat-sec-btn:hover{background:rgba(255,255,255,.07);color:#fff}
+.lat-sec-btn:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+.lat-sec-btn svg{width:13px;height:13px;opacity:.6;transition:transform .18s;flex:none}
+.lat-seccion.abierto>.lat-sec-btn svg{transform:rotate(90deg)}
+.lat-seccion.activo>.lat-sec-btn{color:#fff;font-weight:600}
+.lat-sub2{display:none;list-style:none;margin:0 0 4px 10px;padding-left:10px;border-left:1px solid rgba(255,255,255,.1)}
+.lat-seccion.abierto>.lat-sub2{display:block}
+.lat-sub2 .lat-subitem.on::before{left:-11px}
+@media (prefers-reduced-motion:reduce){.lat-sec-btn svg{transition:none}}
 .lat-subitem.pronto{opacity:.5;cursor:default}
 .lat-subitem.pronto small{display:block;font-size:11px;letter-spacing:.03em}
 .lat-pie{border-top:1px solid rgba(255,255,255,.1);padding:12px 10px calc(12px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:6px}
