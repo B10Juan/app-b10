@@ -34,7 +34,7 @@ const nombreForma = c => c ? (T.formas[c] ? `${T.formas[c]} (${c})` : c) : "Sin 
 
 export function renderTesoreria(app){
   document.title = "Tesorería: facturas de proveedores pendientes de pago";
-  cabecera(app, "Facturas de proveedores pendientes de pago", "Importes pendientes por proveedor y mes de vencimiento, separando lo vencido de lo que vence más adelante.", { txt:"Tesorería", href:"#tesoreria" }, "tesoreria_prov");
+  cabecera(app, "Facturas de proveedores pendientes de pago", "Importes pendientes por proveedor y mes de vencimiento, separando lo vencido de lo que vence más adelante.", { txt:"Finanzas › Tesorería", href:"#finanzas" }, "tesoreria_prov");
   const box = el("div","pad tes"); box.style.paddingBottom = "32px"; app.append(box);
   if (!T.rows){ if (!T.loading) cargar(); box.append(el("div","card empty","Cargando facturas…")); return; }
   if (T.carga) box.append(el("p","hint",`Datos del fichero «${T.carga.fichero}»${T.carga.fecha_datos ? ", guardado el " + dLong(parseKey(T.carga.fecha_datos.slice(0,10))) : ""}. Una factura está vencida si su vencimiento es anterior a hoy (${fec(hoyKey)}). Los importes pendientes van en positivo; los abonos a favor, en negativo.`));
@@ -206,7 +206,7 @@ function descargarFormato(){
   const I = [["Columna","Obligatoria","Qué contiene","Ejemplo"], ...COLS.map(([c,ob,d,e]) => [c, ob ? "Sí" : "No", d, e]), [],
     ["Cómo subirlo"], ["1. La hoja debe llamarse «Proveedores» y la primera fila llevar estos títulos (el orden da igual)."],
     ["2. Una fila por factura. Las pendientes de pago tienen «Riesgo» distinto de cero."],
-    ["3. En la app: Tesorería › Facturas de proveedores pendientes de pago › Actualizar con Excel. Se sustituyen todos los datos."],
+    ["3. En la app: Finanzas › Tesorería › Facturas de proveedores pendientes de pago › Actualizar con Excel. Se sustituyen todos los datos."],
     [`Formato descargado el ${String(hoy.getDate()).padStart(2,"0")}/${String(hoy.getMonth()+1).padStart(2,"0")}/${hoy.getFullYear()} con ${(T.rows || []).length} facturas pendientes.`]];
   XLSX.utils.book_append_sheet(wb, sheet(I, [16,11,70,16]), "Instrucciones");
   saveXlsx(wb, `Tesoreria_formato_Proveedores_${stamp()}.xlsx`);
