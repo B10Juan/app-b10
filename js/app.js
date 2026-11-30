@@ -45,7 +45,7 @@ const INICIO = [
   { tipo:"modulo",  codigo:"plan_accion" },
   { tipo:"carpeta", id:"operaciones", titulo:"Operaciones", texto:"Compras y planificación de las compras de importación.", hijos:["compras","planificador"] },
   { tipo:"usuarios" },
-  { tipo:"carpeta", id:"tesoreria",   titulo:"Tesorería",   texto:"Pagos y cobros pendientes y previsión de tesorería.", hijos:["tesoreria_prov","tesoreria_cli"] },
+  { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes) y, más adelante, inventario y cierres contables.", hijos:["tesoreria_prov","tesoreria_cli"] },
   { tipo:"carpeta", id:"personas",    titulo:"Personas",    texto:"Plantilla, ETT y costes de personal.", hijos:["rrhh","organigrama","datos","vacaciones"] },
   { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["demanda","crm"] },
 ];
@@ -74,7 +74,8 @@ function draw(){
   if (r === "contrasena") return drawPassword(app, false);
   const esPlan = r === "planificador" || r === "proveedores" || r === "stock" || /^prov-\d+(-pedidos)?$/.test(r);
   // Menú lateral en todas las pantallas; las antiguas carpetas (#tesoreria, #personas…) abren la portada con su grupo desplegado
-  const carpeta = INICIO.find(x => x.tipo === "carpeta" && x.id === r);
+  const RUTA_ANTIGUA = { tesoreria:"finanzas" };   // carpetas que han cambiado de nombre
+  const carpeta = INICIO.find(x => x.tipo === "carpeta" && x.id === (RUTA_ANTIGUA[r] || r));
   if (carpeta){ menuAbrir(carpeta.id); history.replaceState(null, "", location.pathname + location.search); }
   const nsc = document.querySelector(".lat-nav"); const navTop = nsc ? nsc.scrollTop : 0;
   app.classList.add("con-lateral"); app.classList.toggle("menu-plegado", menuPlegado()); app.classList.remove("menu-movil");
@@ -134,9 +135,10 @@ function estructuraMenu(r){
       m("Evolución del stock", "#stock", nivel("planificador"), r === "stock"),
       m("Previsión de pagos import.", "#pagos", nivel("pagos"), r === "pagos"),
     ]},
-    { grupo:"tesoreria", ic:"tesoreria", txt:tituloArea("tesoreria"), items:[
-      m("Pagos a proveedores", "#tesoreria-proveedores", nivel("tesoreria_prov"), r === "tesoreria-proveedores"),
-      m("Cobros de clientes", "#tesoreria-clientes", nivel("tesoreria_cli"), r === "tesoreria-clientes"),
+    // Finanzas: los módulos se agrupan por secciones (sec); la sección solo se ve si tiene algún módulo visible
+    { grupo:"finanzas", ic:"finanzas", txt:tituloArea("finanzas"), items:[
+      m("Pagos a proveedores", "#tesoreria-proveedores", nivel("tesoreria_prov"), r === "tesoreria-proveedores", { sec:"Tesorería" }),
+      m("Cobros de clientes", "#tesoreria-clientes", nivel("tesoreria_cli"), r === "tesoreria-clientes", { sec:"Tesorería" }),
     ]},
     { grupo:"personas", ic:"personas", txt:tituloArea("personas"), items:[
       m("Costes de personal", "#personas-costes", nivel("rrhh"), r === "personas-costes"),
@@ -187,7 +189,10 @@ function lateral(r){
       if (abre) ab2.add(it.grupo); else ab2.delete(it.grupo); lsSet(LS_ABIERTOS, [...ab2]);
     });
     const sub = el("ul","lat-sub"); sub.id = sid;
+    let secAnt = null;
     for (const h of hijos){
+      if (h.sec && h.sec !== secAnt){ sub.append(el("li","lat-seccion", h.sec)); }
+      secAnt = h.sec || null;
       const sl = el("li");
       if (h.pronto){ const s = el("span","lat-subitem pronto", h.txt); s.append(el("small",null,"próximamente")); sl.append(s); }
       else { const x = el("a","lat-subitem" + (h.on ? " on" : ""), h.txt); x.href = h.href; if (h.on) x.setAttribute("aria-current","page"); sl.append(x); }
