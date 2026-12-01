@@ -159,3 +159,10 @@ Pulsando un importe real se ve por meses y por proveedor. Las cuentas con detall
 de contabilidad con las líneas del presupuesto. Las cuentas con gasto real que no están en el presupuesto salen al final
 de su grupo para añadirlas. Origen: hoja «Combinar1» de «Cierre AAAA.xlsx» (columna «Importe PyG», sin el asiento de
 cierre del ejercicio); comisiones, transportes de ventas y promociones no se muestran (son gastos variables).
+
+### Resumen analítico frente al cierre (v0.22.0)
+El Resumen analítico compara el presupuesto del año N con el cierre del año N-2 (tabla `finanzas.real_pyg`,
+migración 36: cuenta de resultados analítica por cuenta y mes de la hoja «Combinar1» de «Cierre AAAA.xlsx», agrupación
+TABLA ESTRUCTURAS G1/G2, sin el asiento de cierre), con la diferencia en valor y en %. Pulsando un importe del cierre se
+ve por cuenta y por mes. Debajo, el resto de la cuenta analítica real (EBITDA, amortizaciones, financieros,
+extraordinarios, impuesto y resultado) a la espera de presupuestarlo.
