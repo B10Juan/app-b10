@@ -926,3 +926,45 @@ header.suphead .params{order:3;flex-basis:100%;margin-top:4px}
 .summary.sum1{flex:1 1 auto;min-width:0;justify-content:flex-end;gap:4px 12px;font-size:13px}
 .summary.sum1 span{white-space:nowrap}
 @media (max-width:1100px){.toolbar.tb1{flex-wrap:wrap}}
+/* Finanzas › Presupuestos */
+.pto h2.pto-anio{font-size:20px;margin:18px 0 8px}
+.pto .pto-desc{display:block;font-size:12px;color:var(--ink-3);font-weight:400}
+.pto .pto-aviso,.pto-calc .pto-aviso{display:block;font-size:12px;color:var(--amber);font-weight:500}
+.pto .tag{margin-right:4px}
+.pto .pto-mini{font-size:11px;padding:1px 6px;margin-left:6px;vertical-align:middle}
+.pto-tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pto-tags .hint{margin:0}
+.pto-acc{white-space:nowrap}
+.pto-acc .btn{margin-right:4px}
+.tbl tr.pto-base td{background:color-mix(in srgb,var(--steel-soft) 45%,transparent)}
+.tbl tr.pto-sub td{font-weight:600;color:var(--ink-2)}
+.tbl td.pto-b{font-weight:600}
+.tbl td.pto-pend{color:var(--ink-3);font-style:italic;text-align:right}
+.tbl td.pto-mas{color:var(--red)}
+.tbl td.pto-menos{color:var(--arrive)}
+.tbl td.pto-propio,.tbl td.pto-propio input{color:var(--pend);font-weight:600}
+.tbl td.pto-tachado{color:var(--ink-3);text-decoration:line-through}
+.tbl tr.pto-fila{cursor:pointer}
+.tbl tr.pto-fila:hover td{background:var(--surface-2)}
+.tbl td.pto-click{cursor:pointer}
+.tbl td.pto-click:hover{text-decoration:underline}
+input.pin{width:110px;text-align:right;border:1px solid var(--line);border-radius:5px;padding:4px 6px;background:var(--surface-2);color:inherit;font:inherit;font-family:"Barlow Semi Condensed",sans-serif;font-variant-numeric:tabular-nums}
+input.pin.pin-s{width:70px}
+input.pin:disabled{background:transparent;border-color:transparent}
+.ctrl .fld input.pin{width:70px}
+dialog input.pin{width:100%;box-sizing:border-box;text-align:right}
+input.pin-t{width:100%;min-width:120px;box-sizing:border-box;border:1px solid var(--line);border-radius:5px;padding:4px 6px;background:var(--surface);color:inherit;font:inherit}
+.pto-prov{white-space:nowrap}
+.pto-prov .btn.on{border-color:var(--ink)}
+.tbl tr.pto-det > td{background:var(--surface-2);padding:6px 10px 12px 34px}
+.pto-dbox{border-left:3px solid var(--line-strong);padding-left:12px}
+table.pto-dtbl{border-collapse:collapse;width:100%;font-size:13.5px}
+.pto-dtbl th,.pto-dtbl td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
+.pto-dtbl th{font-size:12px;color:var(--ink-2);font-weight:600}
+.pto-dtbl .n{text-align:right}
+.pto-dtbl tr.wk td{font-weight:700}
+.pto-dbar{display:flex;gap:14px;align-items:center;margin-top:8px;flex-wrap:wrap}
+dialog h3.pto-h3{font-size:14px;margin:8px 0 6px;color:var(--ink-2)}
+.pto-calc{margin-top:8px}
+.pto-calc .tbl{font-size:13.5px}
+.pto label.chk,dialog label.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink-2);margin:4px 0 8px}
