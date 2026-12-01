@@ -1005,3 +1005,7 @@ dialog input.pin.pin-m{width:72px;min-width:60px;padding:3px 4px;font-size:12.5p
 .tbl.pto-meses td,.tbl.pto-meses th{padding:4px 5px}
 input.pin.pto-propio{color:var(--pend);font-weight:600;border-color:var(--pend)}
 .tbl.pto-gas thead th{white-space:nowrap}
+.tbl.pto-ven td,.tbl.pto-ven th{padding:5px 4px}
+.tbl.pto-ven input.pin.pin-m{width:46px}
+.tbl.pto-ven input.pin.pin-s{width:74px}
+.tbl.pto-ven td.pto-acc{white-space:nowrap}
