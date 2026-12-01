@@ -198,3 +198,9 @@ Presupuestos: pestaña **Ventas**. Importe anual repartido por meses según los 
 reparto por unidad de negocio en % con sublíneas (la línea con el % vacío se lleva el resto). El resumen analítico
 muestra las ventas y su reparto. Migración 39: `pto_ventas`, `pto_ventas_uen` y copia de las ventas al copiar un
 presupuesto.
+
+### v0.25.1
+Grupos y subgrupos desplegables (▾ / ▸) en el resumen analítico y en las unidades de negocio de Ventas.
+Resumen: «Otros: comisiones, transporte y promociones» pasa a **Costes de ventas** (E. Coste de Ventas de la analítica),
+desglosado en Comisiones, Promociones y Transportes de ventas con sus cuentas contables (las que tienen gasto en los
+ficheros de cierre de los dos años anteriores). Ventas: columnas más anchas.
