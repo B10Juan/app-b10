@@ -664,7 +664,7 @@ function tabGastos(box, D){
       const tr = el("tr","pto-cta");
       const tdcta = el("td",null,g.cuenta);
       const nomCont = RR ? ((RR.c2.get(g.cuenta) || RR.c1.get(g.cuenta) || [])[0] || {}).cuenta_nombre : null;
-      const tdd = el("td","pto-dsc"); tdd.append(document.createTextNode(g.descripcion || (nomCont ? nomCont.trim() : ""))); if (!g.descripcion) tdd.append(el("small","pto-aviso", nomCont ? "nombre de contabilidad" : "sin descripción")); if (g.comentario) tdd.append(el("small","pto-desc", g.comentario));
+      const tdd = el("td","pto-dsc"); tdd.append(document.createTextNode(g.descripcion || (nomCont ? nomCont.trim() : ""))); if (!g.descripcion && !nomCont) tdd.append(el("small","pto-aviso","sin descripción")); if (g.comentario) tdd.append(el("small","pto-desc", g.comentario));
       if (ed){ tdd.classList.add("pto-click"); tdd.title = "Editar la cuenta"; tdd.addEventListener("click", () => dlgCuenta(D, g)); }
       tr.append(tdcta, tdd);
       if (g.usar_detalle){ const td = el("td","n pto-propio", eur(c.base)); td.title = "Suma del detalle por proveedor"; tr.append(td); }
