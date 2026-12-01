@@ -985,3 +985,4 @@ dialog h3.pto-h3{font-size:14px;margin:8px 0 6px;color:var(--ink-2)}
 .pto-dtbl{width:auto}
 .pto .tbl tr.pto-det > td{white-space:normal}
 .pto-dbox{max-width:1150px}
+.tbl tr.pto-sep td{background:transparent;color:var(--ink-3);font-size:12.5px;font-weight:600;padding-top:14px;border-bottom:1px solid var(--line-strong)}
