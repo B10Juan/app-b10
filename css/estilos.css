@@ -1004,3 +1004,4 @@ select.pto-btipo{margin-left:4px;font-size:12px;padding:3px 4px;border:1px solid
 dialog input.pin.pin-m{width:72px;min-width:60px;padding:3px 4px;font-size:12.5px}
 .tbl.pto-meses td,.tbl.pto-meses th{padding:4px 5px}
 input.pin.pto-propio{color:var(--pend);font-weight:600;border-color:var(--pend)}
+.tbl.pto-gas thead th{white-space:nowrap}
