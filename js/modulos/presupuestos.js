@@ -1,12 +1,12 @@
 // APP B10 · Finanzas › Presupuestos
 // Presupuestos con nombre agrupados por año. Cada año tiene una «Base»; los demás se crean copiando la base (u otro
 // presupuesto) y cambiando partidas. Formato analítico: Ventas · Gastos variables · Fijos.
-// En esta versión: FIJOS = Coste de estructura (RRHH M.O.E + M.O.I) y Gastos de explotación (cuentas 62x).
+// En esta versión: FIJOS = Personal de estructura (RRHH M.O.E + M.O.I) y Gastos de explotación (cuentas 62x).
 // Datos en el esquema «finanzas» de Supabase (migración 34). El detalle por persona exige además el permiso «rrhh».
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 
-const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), hasta:null, pyg:new Map() };
+const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), hasta:null, pyg:new Map(), plegEst:new Set(), plegGas:new Set(), apu:new Map(), desgAnio:null };
 const fz = () => sb.schema("finanzas");
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const GRUPOS = { "621":"Arrendamientos y cánones", "622":"Reparaciones y conservación", "623":"Servicios de profesionales independientes",
@@ -127,7 +127,7 @@ function lista(app){
     const L = P.lista.filter(x => x.anio === a);
     box.append(el("h2","pto-anio", String(a)));
     const w = el("div","tblwrap"), t = el("table","tbl pto-lista"); w.append(t); box.append(w);
-    const hr = el("tr"); for (const [h, n] of [["",0],["Presupuesto",0],["",0],["% IPC gastos",1],["% incremento salarial",1],["Coste de estructura",1],["Gastos de explotación",1],["Total fijos",1],["Dif. con la base",1],["Modificado",0],["",0]]) hr.append(el("th", n ? "n" : null, h));
+    const hr = el("tr"); for (const [h, n] of [["",0],["Presupuesto",0],["",0],["% IPC gastos",1],["% incremento salarial",1],["Personal de estructura",1],["Gastos de explotación",1],["Total fijos",1],["Dif. con la base",1],["Modificado",0],["",0]]) hr.append(el("th", n ? "n" : null, h));
     t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
     const base = L.find(x => x.es_base), totB = base ? totalFijos(base.id) : null;
     for (const x of L){
@@ -151,7 +151,7 @@ function lista(app){
       tr.append(ac); tb.append(tr);
     }
   }
-  box.append(el("p","hint","Coste de estructura = coste empresa anual de M.O.E y M.O.I. Gastos de explotación = cuentas 62x. Marca dos o más presupuestos para compararlos partida a partida. Ventas y gastos variables (consumos, M.O.D, comisiones, transporte y promociones) se añadirán más adelante."));
+  box.append(el("p","hint","Personal de estructura = coste empresa anual de M.O.E y M.O.I. Gastos de explotación = cuentas 62x. Marca dos o más presupuestos para compararlos partida a partida. Ventas y gastos variables (consumos, M.O.D, comisiones, transporte y promociones) se añadirán más adelante."));
 }
 const totalFijos = id => { const r = P.totP.get(id) || { "M.O.E":0, "M.O.I":0 }; return r["M.O.E"] + r["M.O.I"] + (P.totG.get(id) || 0); };
 
@@ -223,21 +223,23 @@ function detalle(app, id){
   cabecera(app, p.nombre.includes(String(p.anio)) ? p.nombre : `${p.nombre} · ${p.anio}`, p.descripcion || (p.es_base ? "Base del año: punto de partida de los demás presupuestos." : null), { txt:"Finanzas › Presupuestos" }, "presupuestos");
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
 
-  // Barra: volver, etiquetas, parámetros y acciones
-  const ctl = el("div","ctrl");
-  const vl = el("a","btn small","‹ Todos los presupuestos"); vl.href = "#presupuestos"; ctl.append(vl);
-  const tg = el("div","pto-tags"); if (p.es_base) tg.append(el("span","tag neutral","Base del año")); if (p.oficial) tg.append(el("span","tag ok","Oficial")); if (D.base) tg.append(el("span","hint","Se compara con «" + D.base.nombre + "»")); ctl.append(tg);
-  const par = (lab, k, hint) => { const d = el("div","fld"); const i = el("input","pin pin-s"); i.value = pctf(p[k]).replace(" %",""); i.title = hint; i.disabled = !puedeEd(); i.dataset.k = "pto-" + k;
+  // Cabecera: etiquetas y porcentajes junto al título; acciones y «volver» arriba a la derecha
+  const hdr = app.querySelector("header.top"), h1 = hdr && hdr.querySelector(".brand h1");
+  const linea = el("div","pto-titulo");
+  if (h1){ h1.replaceWith(linea); linea.append(h1); }
+  const tg = el("div","pto-tags"); if (p.es_base) tg.append(el("span","tag neutral","Base del año")); if (p.oficial) tg.append(el("span","tag ok","Oficial")); if (D.base) tg.append(el("span","hint","Se compara con «" + D.base.nombre + "»"));
+  const par = (lab, k, hint) => { const d = el("div","fld pto-par"); const i = el("input","pin pin-s"); i.value = pctf(p[k]).replace(" %",""); i.title = hint; i.disabled = !puedeEd(); i.dataset.k = "pto-" + k;
     i.addEventListener("change", async () => { const v = parseNum(i.value); if (v == null || isNaN(v)){ toast("Escribe un porcentaje"); i.value = pctf(p[k]).replace(" %",""); return; } if (await guardar("presupuestos", p.id, { [k]:v }, D)){ p[k] = v; render(); } });
     d.append(el("span",null,lab), i); return d; };
-  ctl.append(par("% IPC gastos", "ipc_pct", "Se aplica a todas las cuentas de gastos que no tengan su propio %"), par("% incremento salarial", "incremento_pct", "Se aplica al bruto de todas las personas que no tengan su propio %"));
-  const acc = el("div","acc");
+  linea.append(tg, par("% IPC gastos", "ipc_pct", "Se aplica a todas las cuentas de gastos que no tengan su propio %"), par("% incremento salarial", "incremento_pct", "Se aplica al bruto de todas las personas que no tengan su propio %"));
+  const acc = el("div","pto-hacc");
   if (puedeEd()){ const rn = el("button","btn","Nombre y descripción"); rn.addEventListener("click", () => dlgRenombrar(D)); acc.append(rn); }
   const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, `Presupuesto ${p.anio} ${p.nombre}`)); acc.append(ex);
-  ctl.append(acc); box.append(ctl);
+  const vl = el("a","btn","‹ Todos los presupuestos"); vl.href = "#presupuestos"; acc.append(vl);
+  if (hdr) hdr.append(acc); else box.append(acc);
 
   const tabs = el("nav","tabs");
-  for (const [k, t] of [["resumen","Resumen analítico"],["estructura","Coste de estructura"],["gastos","Gastos de explotación"]]){
+  for (const [k, t] of [["resumen","Resumen analítico"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"]]){
     const a = el("a",null,t); a.href = "#presupuesto-" + id; if (P.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); P.tab = k; render(); }); tabs.append(a);
   }
@@ -314,7 +316,7 @@ function tabResumen(box, D){
   fila("Otros: comisiones, transporte y promociones de venta", null, { niv:1, real: hayR ? real(fE) : null, filtro:fE, pendTxt:"Pendiente de construir" });
   if (hayR) fila("Margen de contribución", null, { cls:"pto-sub", real: ventas - varb, ingreso:true, pendTxt:"" });
   fila("Fijos", T.est + T.gas, { cls:"wk", base: B ? bEst + bGas : null, real: hayR ? fijR : null, filtro:or(fF, fG) });
-  fila("Coste de estructura", T.est, { niv:1, cls:"pto-sub", base:bEst, link:"estructura", real: hayR ? real(fF) : null, filtro:fF });
+  fila("Personal de estructura", T.est, { niv:1, cls:"pto-sub", base:bEst, link:"estructura", real: hayR ? real(fF) : null, filtro:fF });
   const fMOE = x => fF(x) && /M\.O\.E/.test(x.g2), fMOI = x => fF(x) && /M\.O\.I/.test(x.g2), fFotros = x => fF(x) && !fMOE(x) && !fMOI(x);
   fila(CLASIF_TXT["M.O.E"], T.rr["M.O.E"], { niv:2, base: B ? B.rrhh["M.O.E"] : null, real: hayR ? real(fMOE) : null, filtro:fMOE, nota: T.np["M.O.E"] ? `${T.np["M.O.E"]} ${T.np["M.O.E"] === 1 ? "persona" : "personas"}` : null });
   fila(CLASIF_TXT["M.O.I"], T.rr["M.O.I"], { niv:2, base: B ? B.rrhh["M.O.I"] : null, real: hayR ? real(fMOI) : null, filtro:fMOI, nota: T.np["M.O.I"] ? `${T.np["M.O.I"]} ${T.np["M.O.I"] === 1 ? "persona" : "personas"}` : null });
@@ -337,8 +339,8 @@ function tabResumen(box, D){
   }
   box.append(w);
   const n = [];
-  if (!D.personas) n.push("No tienes el permiso de Personas: ves el coste de estructura solo en totales.");
-  n.push("Mensual = anual / 12. Coste de estructura = coste empresa (bruto con la prorrata de la paga de verano + Seguridad Social de empresa) × meses de cada persona.");
+  if (!D.personas) n.push("No tienes el permiso de Personas: ves el personal de estructura solo en totales.");
+  n.push("Mensual = anual / 12. Personal de estructura = coste empresa (bruto con la prorrata de la paga de verano + Seguridad Social de empresa) × meses de cada persona.");
   if (hayR) n.push(`Cierre ${ac} = cuenta de resultados analítica del fichero «Cierre ${ac}» (hoja Combinar1, agrupación TABLA ESTRUCTURAS, sin el asiento de cierre del ejercicio); gastos en positivo. Dif. = presupuesto − cierre; en rojo, más gasto (o menos ingreso) que en el cierre. Pulsa un importe del cierre para verlo por cuenta y por mes.`);
   else n.push(`No hay datos del cierre ${ac} cargados.`);
   box.append(el("p","hint", n.join(" ")));
@@ -360,7 +362,7 @@ function dlgCierre(ac, titulo, F, ingreso){
   dlg.showModal();
 }
 
-// ---------- Coste de estructura (RRHH) ----------
+// ---------- Personal de estructura (RRHH) ----------
 function tabEstructura(box, D){
   const p = D.p;
   if (!D.personas){
@@ -379,21 +381,35 @@ function tabEstructura(box, D){
   }
   box.append(ctl);
   if (!D.personas.length){ box.append(el("div","card empty", edPersonas() ? "Sin personas. Pulsa «Cargar personas de las nóminas» o «Añadir línea»." : "Sin personas.")); return; }
-  const w = el("div","tblwrap"), t = el("table","tbl pto-pers"); w.append(t);
+  // Plegar / desplegar por sección y departamento
+  const todos = []; for (const c of CLASIF){ todos.push(c); for (const d of new Set(D.personas.filter(l => l.clasificacion === c).map(l => l.departamento || "Sin departamento"))) todos.push(c + "|" + d); }
+  const bp = el("button","btn", P.plegEst.size ? "Desplegar todo" : "Plegar por secciones");
+  bp.addEventListener("click", () => { if (P.plegEst.size) P.plegEst.clear(); else for (const k of todos) if (k.includes("|")) P.plegEst.add(k); render(); }); ctl.append(bp);
+  const w = el("div","tblwrap pto-scroll"), t = el("table","tbl pto-pers"); w.append(t);
   const hr = el("tr"); for (const [h, n] of [["Persona",0],["Nómina ref.",0],["Bruto ref./mes",1],["% incr.",1],["Bruto pto./mes",1],["SS empresa/mes",1],["Coste empresa/mes",1],["Meses",1],["Coste anual",1]]) hr.append(el("th", n ? "n" : null, h));
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
-  let totA = 0, totM = 0;
+  // Fila de subtotal (sección, departamento o total): suma de brutos, SS y costes
+  const filaSuma = (cls, lab, niv, L, C, clave) => {
+    const tr = el("tr", cls); const td = el("td"); td.colSpan = 2; td.style.paddingLeft = (10 + 16 * niv) + "px";
+    if (clave){ const pl = P.plegEst.has(clave); const b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar" : "Plegar"; b.setAttribute("aria-expanded", String(!pl));
+      b.addEventListener("click", () => { if (P.plegEst.has(clave)) P.plegEst.delete(clave); else P.plegEst.add(clave); render(); }); td.append(b); tr.classList.add("pto-plegable"); }
+    td.append(document.createTextNode(lab), el("small","pto-cnt", ` · ${L.length} ${L.length === 1 ? "persona" : "personas"}`));
+    tr.append(td, el("td","n",eur(sum(L, l => l.bruto_ref), 2)), el("td"), el("td","n",eur(sum(C, x => x.bruto), 2)), el("td","n",eur(sum(C, x => x.ss), 2)), el("td","n",eur(sum(C, x => x.mes), 2)), el("td"), el("td","n",eur(sum(C, x => x.anual))));
+    tb.append(tr);
+  };
   for (const c of CLASIF){
     const X = D.personas.filter(l => l.clasificacion === c); if (!X.length) continue;
-    const cX = X.map(l => calcPersona(l, p)), aC = sum(cX, x => x.anual);
-    const trc = el("tr","wk"); const tdc = el("td",null,CLASIF_TXT[c]); tdc.colSpan = 6; trc.append(tdc, el("td","n",eur(sum(cX, x => x.mes))), el("td"), el("td","n",eur(aC))); tb.append(trc);
+    const cX = X.map(l => calcPersona(l, p));
+    filaSuma("wk", CLASIF_TXT[c], 0, X, cX, c);
+    if (P.plegEst.has(c)) continue;
     const deps = [...new Set(X.map(l => l.departamento || "Sin departamento"))];
     for (const d of deps){
-      const Y = X.filter(l => (l.departamento || "Sin departamento") === d), cY = Y.map(l => calcPersona(l, p));
-      const trd = el("tr","pto-sub"); const tdd = el("td",null,d); tdd.colSpan = 6; tdd.style.paddingLeft = "22px"; trd.append(tdd, el("td","n",eur(sum(cY, x => x.mes))), el("td"), el("td","n",eur(sum(cY, x => x.anual)))); tb.append(trd);
+      const Y = X.filter(l => (l.departamento || "Sin departamento") === d), cY = Y.map(l => calcPersona(l, p)), clave = c + "|" + d;
+      filaSuma("pto-sub", d, 1, Y, cY, clave);
+      if (P.plegEst.has(clave)) continue;
       Y.forEach((l, i) => {
         const k = cY[i], tr = el("tr","pto-fila"); tr.title = "Pulsa para ver el cálculo y modificar el bruto";
-        const tn = el("td"); tn.style.paddingLeft = "38px"; tn.append(document.createTextNode(l.nombre)); if (!l.codigo) tn.append(el("span","tag neutral pto-mini","sin nómina")); if (l.comentario) tn.append(el("small","pto-desc", l.comentario));
+        const tn = el("td"); tn.style.paddingLeft = "48px"; tn.append(document.createTextNode(l.nombre)); if (!l.codigo) tn.append(el("span","tag neutral pto-mini","sin nómina")); if (l.comentario) tn.append(el("small","pto-desc", l.comentario));
         const avisos = []; if (l.ss_fija) avisos.push("SS en el tope"); if (l.bruto_manual != null) avisos.push("bruto a mano"); if (l.meses < 12) avisos.push(eur(l.meses, 2) + " meses");
         if (avisos.length) tn.append(el("small","pto-aviso", avisos.join(" · ")));
         tr.append(tn, el("td",null, mesLab(l.ref_periodo)), el("td","n",eur(l.bruto_ref, 2)), el("td","n" + (l.incremento_pct != null ? " pto-propio" : ""), l.bruto_manual != null ? "—" : pctf(k.inc)),
@@ -401,9 +417,8 @@ function tabEstructura(box, D){
         tr.addEventListener("click", () => dlgPersona(D, l)); tb.append(tr);
       });
     }
-    totA += aC; totM += sum(cX, x => x.mes);
   }
-  const tf = el("tr","wk"); const tdt = el("td",null,"Total coste de estructura"); tdt.colSpan = 6; tf.append(tdt, el("td","n",eur(totM)), el("td"), el("td","n",eur(totA))); tb.append(tf);
+  filaSuma("wk pto-total", "Total personal de estructura", 0, D.personas, D.personas.map(l => calcPersona(l, p)), null);
   box.append(w);
   box.append(el("p","hint",`Bruto ref. = bruto de la nómina de referencia + prorrata de la paga de verano (la de Navidad ya va prorrateada en la nómina). Bruto pto. = bruto ref. × (1 + % incremento); en azul, valores propios de la línea. SS empresa = bruto pto. × tipo de SS de la nómina de referencia; si la persona cotiza por el tope, se mantiene la SS de la nómina (la base máxima de ${p.anio} aún no se ha aplicado). Coste anual = (bruto + SS) × meses.`));
 }
@@ -414,7 +429,7 @@ async function dlgCargarNominas(D){
   dlg.style.maxWidth = "760px"; const cont = el("div"); cont.append(el("p","hint","Cargando nóminas…")); f.append(cont); dlg.showModal();
   let pers, nom, dep;
   try{
-    const a = await rr.from("personas").select("codigo,nombre,tipo_vinculo,clasificacion,departamento,fecha_baja").eq("tipo_vinculo","Nómina").in("clasificacion", CLASIF).order("nombre"); if (a.error) throw a.error;
+    const a = await rr.from("personas").select("codigo,nombre,tipo_vinculo,clasificacion,departamento,fecha_baja,puesto").eq("tipo_vinculo","Nómina").in("clasificacion", CLASIF).order("nombre"); if (a.error) throw a.error;
     pers = a.data; const cods = pers.map(x => x.codigo); nom = [];
     for (let i = 0; ; i += 1000){ const r = await rr.from("nomina_mensual").select("periodo,codigo,bruto,ss_empresa,base_cc,prorrata_extra,it_enfermedad,indemnizacion,vacaciones_finiquito").in("codigo", cods).gt("base_cc", 0).order("periodo").range(i, i + 999); if (r.error) throw r.error; nom.push(...r.data); if (r.data.length < 1000) break; }
     dep = await rr.from("departamentos").select("nombre,orden").order("orden");
@@ -431,8 +446,9 @@ async function dlgCargarNominas(D){
   const tb = el("tbody"); t.append(tb); const filas = [];
   for (const x of pers){
     const r = refDe(x.codigo), en = ya.has(x.codigo), baja = x.fecha_baja && x.fecha_baja < `${p.anio}-01-01`;
-    const tr = el("tr"); const ck = el("input"); ck.type = "checkbox"; ck.checked = !en && !x.fecha_baja && !!r; ck.disabled = en || !r;
-    const tn = el("td",null,x.nombre); if (en) tn.append(el("small","pto-desc","ya está en el presupuesto")); if (x.fecha_baja) tn.append(el("small","pto-aviso",`baja ${x.fecha_baja.split("-").reverse().join("/")}`)); if (!r) tn.append(el("small","pto-aviso","sin nóminas cargadas")); if (r && !r.limpio) tn.append(el("small","pto-aviso","todas sus nóminas tienen incidencias")); if (r && r.tope) tn.append(el("small","pto-aviso","cotiza por el tope"));
+    const encS = /encargad[oa] (de )?secci/i.test(x.puesto || "");
+    const tr = el("tr"); const ck = el("input"); ck.type = "checkbox"; ck.checked = !en && !x.fecha_baja && !!r && !encS; ck.disabled = en || !r;
+    const tn = el("td",null,x.nombre); if (en) tn.append(el("small","pto-desc","ya está en el presupuesto")); if (encS) tn.append(el("small","pto-aviso","encargado de sección: va en M.O.D")); if (x.fecha_baja) tn.append(el("small","pto-aviso",`baja ${x.fecha_baja.split("-").reverse().join("/")}`)); if (!r) tn.append(el("small","pto-aviso","sin nóminas cargadas")); if (r && !r.limpio) tn.append(el("small","pto-aviso","todas sus nóminas tienen incidencias")); if (r && r.tope) tn.append(el("small","pto-aviso","cotiza por el tope"));
     const tdc = el("td"); tdc.append(ck);
     tr.append(tdc, tn, el("td",null,`${x.clasificacion} · ${x.departamento || "—"}`), el("td",null, r ? mesLab(r.periodo) : ""), el("td","n", r ? eur(r.bruto, 2) : ""), el("td","n", r ? eur(r.ss, 2) : ""), el("td","n", r ? eur(r.bruto + r.ss, 2) : ""));
     if (baja) tr.style.opacity = ".55";
@@ -440,7 +456,7 @@ async function dlgCargarNominas(D){
   }
   cont.append(w);
   const upd = el("input"); upd.type = "checkbox"; const lu = el("label","chk"); lu.append(upd, " Actualizar también la nómina de referencia de las personas que ya están (no toca el bruto a mano, el % propio, los meses ni el comentario)");
-  cont.append(lu, el("p","hint","Las personas con fecha de baja salen sin marcar. Las ETT y la M.O.D no se cargan aquí."));
+  cont.append(lu, el("p","hint","Las personas con fecha de baja y los encargados de sección (se presupuestan como M.O.D) salen sin marcar. Las ETT y la M.O.D no se cargan aquí."));
   const err = el("span","err"); f.append(err);
   const ok = botones(f, dlg, "Cargar");
   f.addEventListener("submit", async ev => {
@@ -459,7 +475,7 @@ const round2 = v => Math.round(v * 100) / 100, round4 = v => Math.round(v * 1000
 function dlgPersona(D, l){
   const p = D.p, nueva = !l, ed = edPersonas();
   const v = Object.assign({ clasificacion:"M.O.E", meses:12, bruto_ref:0, ss_ref:0, tipo_ss_pct:null, ss_fija:false }, l || {});
-  const { dlg, f } = dialogo("dlgPtoPersona", nueva ? "Nueva línea de coste de estructura" : v.nombre,
+  const { dlg, f } = dialogo("dlgPtoPersona", nueva ? "Nueva línea de personal de estructura" : v.nombre,
     nueva ? "Para una persona sin nómina en la app, una vacante o una incorporación. Indica su bruto mensual (con las pagas prorrateadas) y el tipo de Seguridad Social de empresa." : (v.codigo ? `Código ${v.codigo}` : "Sin nómina en la app") + (v.ref_periodo ? ` · nómina de referencia ${mesLab(v.ref_periodo)}` : ""));
   dlg.style.maxWidth = "640px";
   const inp = (val, ph) => { const i = el("input","pin"); i.value = val == null ? "" : eur(val, 2); if (ph) i.placeholder = ph; i.disabled = !ed; return i; };
@@ -561,7 +577,7 @@ function celdasReal(tr, RR, cuenta, nombre){
   const y1 = sumMes(F1), p1 = sumMes(F1, RR.hasta), p2 = sumMes(F2, RR.hasta);
   const link = v => { const td = el("td","n pto-real"); if (!F1 && !F2){ td.textContent = ""; return td; } const a = el("a",null, eur(v)); a.href = "#"; a.title = "Ver por meses y por proveedor";
     a.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); dlgRealCuenta(RR, cuenta, nombre); }); td.append(a); return td; };
-  tr.append(link(y1), link(p1), link(p2), varTd(p2, p1));
+  tr.append(link(p1), link(p2), varTd(p2, p1));
   return { y1, p1, p2 };
 }
 function dlgRealCuenta(RR, cuenta, nombre){
@@ -623,6 +639,8 @@ function tabGastos(box, D){
   if (ed){ const ab = el("button","btn","Añadir cuenta"); ab.addEventListener("click", () => dlgCuenta(D)); ctl.append(ab); }
   const exp = el("button","btn", P.abiertas.size ? "Plegar todos los detalles" : "Desplegar los detalles");
   exp.addEventListener("click", () => { if (P.abiertas.size) P.abiertas.clear(); else for (const g of D.gastos) if ((D.detalle.get(g.id) || []).length) P.abiertas.add(g.id); render(); }); ctl.append(exp);
+  const pg = el("button","btn", P.plegGas.size ? "Desplegar las cuentas" : "Plegar por grupos de 3 dígitos");
+  pg.addEventListener("click", () => { if (P.plegGas.size) P.plegGas.clear(); else for (const g of D.gastos) P.plegGas.add(g.grupo); render(); }); ctl.append(pg);
   if (RR){
     const fd = el("div","fld"); const s = el("select"); s.dataset.k = "pto-hasta";
     for (let m = 1; m <= 12; m++) s.append(new Option(`enero – ${["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"][m-1]}`, m));
@@ -632,10 +650,10 @@ function tabGastos(box, D){
   box.append(ctl);
   if (RR && RR.R2 && RR.R2.meta && RR.R2.meta.nota) box.append(el("p","hint",`Real ${RR.a2}: ${RR.R2.meta.nota}`));
   if (!D.gastos.length){ box.append(el("div","card empty", ed ? "Sin cuentas. Añádelas con «Añadir cuenta» o copia este presupuesto de la base." : "Sin cuentas.")); return; }
-  const w = el("div","tblwrap"), t = el("table","tbl pto-gas"); w.append(t);
+  const w = el("div","tblwrap pto-scroll"), t = el("table","tbl pto-gas"); w.append(t);
   const mc = RR ? MESC[RR.hasta - 1] : "";
-  const H = [["Cuenta",0],["Descripción",0],["Base anual",1],["%",1],["Calculado",1],["Importe a mano",1],["Anual",1,"pto"],["Mes de referencia",1,"pto"]];
-  if (RR) H.push([`Real ${RR.a1}`,1],[`${RR.a1} ene–${mc}`,1],[`${RR.a2} ene–${mc}`,1],["Var.",1]);
+  const H = [["Cuenta",0],["Descripción",0],["Base",1],["%",1],["Calculado",1],["Importe a mano",1],["Anual",1,"pto"],["Mes de referencia",1,"pto"]];
+  if (RR) H.push([`Real ${RR.a1} ene–${mc}`,1],[`Real ${RR.a2} ene–${mc}`,1],["Var.",1]);
   if (B) H.push(["Base del año",1],["Dif.",1]); H.push(["Proveedores",0]);
   // Cabecera en dos filas: «Presupuesto AAAA» agrupa Anual y Mes de referencia
   const thead = t.createTHead(), hr = el("tr","pto-h1"), hr2 = el("tr","pto-h2"); let grp = false;
@@ -644,6 +662,7 @@ function tabGastos(box, D){
     const th = el("th", (n ? "n" : "") + (/^Real |ene–|^Var/.test(h) ? " pto-rh" : ""), h); th.rowSpan = 2; hr.append(th);
   }
   thead.append(hr, hr2);
+  requestAnimationFrame(() => { const h = hr.offsetHeight; for (const th of hr2.children) th.style.top = h + "px"; });
   const tb = el("tbody"); t.append(tb); const nc = H.length;
   const enPto = new Set(D.gastos.map(g => g.cuenta));
   // Cuentas con gasto real (fijo) que no están en el presupuesto
@@ -655,7 +674,9 @@ function tabGastos(box, D){
     const G = D.gastos.filter(g => g.grupo === gr), C = G.map(g => calcGasto(g, p, D.detalle.get(g.id))), sG = sum(C, c => c.importe), bG = B ? (B.grupos[gr] || 0) : 0;
     const FG = [...fuera.keys()].filter(c => c.slice(0,3) === gr).sort();
     tot += sG; totB += bG;
-    const trg = el("tr","wk"); const tdg = el("td",null,`${gr} · ${GRUPOS[gr] || ""}`); tdg.colSpan = 2;
+    const trg = el("tr","wk pto-plegable"); const tdg = el("td"); tdg.colSpan = 2;
+    { const pl = P.plegGas.has(gr); const b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar las cuentas" : "Plegar las cuentas"; b.setAttribute("aria-expanded", String(!pl));
+      b.addEventListener("click", () => { if (P.plegGas.has(gr)) P.plegGas.delete(gr); else P.plegGas.add(gr); render(); }); tdg.append(b, document.createTextNode(`${gr} · ${GRUPOS[gr] || ""}`)); }
     const tdp = el("td","n"); tdp.colSpan = 3;
     if (ed && G.length){ const bp = el("button","btn small","% a todo el grupo"); bp.title = "Pone el mismo % a todas las cuentas del grupo";
       bp.addEventListener("click", async () => { const s = prompt(`% para todas las cuentas del grupo ${gr} (vacío = el % del presupuesto, ${pctf(p.ipc_pct)}):`, ""); if (s === null) return; const n = parseNum(s); if (Number.isNaN(n)) return toast("Número mal escrito");
@@ -668,13 +689,13 @@ function tabGastos(box, D){
     G.forEach((g, i) => {
       const c = C[i], dets = D.detalle.get(g.id) || [], ab = P.abiertas.has(g.id) && dets.length;
       const tr = el("tr","pto-cta");
-      const tdcta = el("td",null,g.cuenta);
+      const tdcta = el("td","pto-cta-cod",g.cuenta);
       const nomCont = RR ? ((RR.c2.get(g.cuenta) || RR.c1.get(g.cuenta) || [])[0] || {}).cuenta_nombre : null;
-      const tdd = el("td","pto-dsc"); tdd.append(document.createTextNode(g.descripcion || (nomCont ? nomCont.trim() : ""))); if (!g.descripcion && !nomCont) tdd.append(el("small","pto-aviso","sin descripción")); if (g.comentario) tdd.append(el("small","pto-desc", g.comentario));
-      if (ed){ tdd.classList.add("pto-click"); tdd.title = "Editar la cuenta"; tdd.addEventListener("click", () => dlgCuenta(D, g)); }
+      const tdd = el("td","pto-dsc"); tdd.append(document.createTextNode(nomCont ? nomCont.trim() : (g.descripcion || ""))); if (!g.descripcion && !nomCont) tdd.append(el("small","pto-aviso","sin descripción")); if (g.comentario) tdd.append(el("small","pto-desc", g.comentario));
+      for (const x of [tdcta, tdd]){ x.classList.add("pto-click"); x.title = `Ver el detalle de ${RR ? RR.a2 : p.anio - 1} por meses, proveedores y asientos`; x.addEventListener("click", () => dlgDesglose(D, g.cuenta, nomCont || g.descripcion)); }
       tr.append(tdcta, tdd);
       if (g.usar_detalle){ const td = el("td","n pto-propio", eur(c.base)); td.title = "Suma del detalle por proveedor"; tr.append(td); }
-      else tr.append(celdaNum(g.base_anual, ed, async n => { if (await guardar("pto_gastos", g.id, { base_anual:n }, D)){ g.base_anual = n; render(); } }, { key:`b${g.id}` }));
+      else tr.append(celdaBase(D, g, ed));
       tr.append(celdaNum(g.pct, ed, async n => { if (await guardar("pto_gastos", g.id, { pct:n }, D)){ g.pct = n; render(); } }, { pct:true, vacio:true, ph:eur(p.ipc_pct, 2), title:"Vacío = el % del presupuesto", key:`p${g.id}`, cls: g.pct != null ? "pto-propio" : "" }));
       tr.append(el("td","n" + (g.importe_manual != null ? " pto-tachado" : ""), eur(c.calculado)));
       tr.append(celdaNum(g.importe_manual, ed, async n => { if (await guardar("pto_gastos", g.id, { importe_manual:n }, D)){ g.importe_manual = n; render(); } }, { vacio:true, ph:"—", title:"Importe anual a dedo; vacío = el calculado", key:`m${g.id}`, cls: g.importe_manual != null ? "pto-propio" : "" }));
@@ -699,22 +720,76 @@ function tabGastos(box, D){
         ba.addEventListener("click", async () => { const mx = Math.max(0, ...D.gastos.filter(x => x.grupo === gr).map(x => x.orden || 0));
           const r = await fz().from("pto_gastos").insert({ presupuesto_id:p.id, grupo:gr, cuenta:cta, descripcion:(nm || "").trim() || null, base_anual:0, orden:mx + 10 }); if (r.error) return toast("No se ha podido añadir: " + r.error.message); P.lista = null; recargarDet(p.id); });
         tda.append(ba); }
-      tr.append(el("td",null,cta), td2, tda);
+      const tdc2 = el("td","pto-cta-cod pto-click",cta); tdc2.title = "Ver el detalle por meses, proveedores y asientos"; tdc2.addEventListener("click", () => dlgDesglose(D, cta, nm));
+      tr.append(tdc2, td2, tda);
       const r = celdasReal(tr, RR, cta, nm); RG.y1 += r.y1; RG.p1 += r.p1; RG.p2 += r.p2;
       if (B) tr.append(el("td"), el("td")); tr.append(el("td"));
       filasGrupo.push(tr);
     }
-    if (RR){ trg.append(el("td","n",eur(RG.y1)), el("td","n",eur(RG.p1)), el("td","n",eur(RG.p2)), varTd(RG.p2, RG.p1)); TR.y1 += RG.y1; TR.p1 += RG.p1; TR.p2 += RG.p2; }
+    if (RR){ trg.append(el("td","n",eur(RG.p1)), el("td","n",eur(RG.p2)), varTd(RG.p2, RG.p1)); TR.y1 += RG.y1; TR.p1 += RG.p1; TR.p2 += RG.p2; }
     if (B) trg.append(el("td","n",eur(bG)), difTd(sG, bG)); trg.append(el("td"));
-    tb.append(trg, ...filasGrupo);
+    tb.append(trg); if (!P.plegGas.has(gr)) tb.append(...filasGrupo);
   }
   const tf = el("tr","wk"); const tdt = el("td",null,"Total gastos de explotación"); tdt.colSpan = 6; tf.append(tdt, el("td","n",eur(tot)), el("td","n",eur(tot / 12)));
-  if (RR) tf.append(el("td","n",eur(TR.y1)), el("td","n",eur(TR.p1)), el("td","n",eur(TR.p2)), varTd(TR.p2, TR.p1));
+  if (RR) tf.append(el("td","n",eur(TR.p1)), el("td","n",eur(TR.p2)), varTd(TR.p2, TR.p1));
   if (B) tf.append(el("td","n",eur(totB)), difTd(tot, totB)); tf.append(el("td")); tb.append(tf);
   box.append(w);
-  box.append(el("p","hint",`Presupuesto anual = importe a mano si lo hay; si no, base × (1 + %). El % vacío toma el del presupuesto (${pctf(p.ipc_pct)}). En azul, valores propios de la cuenta. Pulsa la descripción para editar la cuenta.` +
+  box.append(el("p","hint",`Presupuesto anual = importe a mano si lo hay; si no, base × (1 + %). El % vacío toma el del presupuesto (${pctf(p.ipc_pct)}). En azul, valores propios de la cuenta. La base puede ser anual o el importe de un mes (× 12). Pulsa la cuenta para ver su detalle del año anterior por meses, proveedores y asientos.` +
     (RR ? ` Real = gasto contabilizado (ficheros «Cierre ${RR.a1}» y «Cierre ${RR.a2}», hoja Combinar1, sin el asiento de cierre). Se comparan los mismos meses de los dos años (enero a ${mc}); pulsa un importe real para verlo por meses y por proveedor. Las cuentas de comisiones, transportes de ventas y promociones no salen aquí: son gastos variables.` : "") +
     " Las cuentas con detalle por proveedor se despliegan en «Proveedores» con la comparación por proveedor."));
+}
+// Base de la cuenta: importe anual, o el de un mes (× 12), como en el Excel de presupuesto
+function celdaBase(D, g, ed){
+  const td = el("td","n pto-base-c"), mens = g.base_tipo === "mensual";
+  const val = mens ? (g.base_mes ?? (+g.base_anual || 0) / 12) : g.base_anual;
+  if (!ed){ td.append(document.createTextNode(eur(val, mens ? 2 : 0))); td.append(el("small","pto-desc", mens ? "al mes × 12" : "anual")); return td; }
+  const i = el("input","pin"); i.value = eur(val, 2); i.dataset.k = `b${g.id}`; i.title = mens ? "Importe de un mes; el anual es × 12" : "Importe anual";
+  i.addEventListener("click", e => e.stopPropagation());
+  i.addEventListener("change", async () => { const n = parseNum(i.value); if (n == null || Number.isNaN(n)){ toast("Número mal escrito"); i.value = eur(val, 2); return; }
+    const patch = mens ? { base_mes:n, base_anual:round2(n * 12) } : { base_anual:n };
+    if (await guardar("pto_gastos", g.id, patch, D)){ Object.assign(g, patch); render(); } });
+  const s = el("select","pto-btipo"); s.append(new Option("anual","anual"), new Option("mes × 12","mensual")); s.value = mens ? "mensual" : "anual"; s.title = "¿La base es el importe anual o el de un mes?";
+  s.addEventListener("change", async () => { const m = s.value === "mensual";
+    const patch = m ? { base_tipo:"mensual", base_mes:round2((+g.base_anual || 0) / 12) } : { base_tipo:"anual" };
+    if (await guardar("pto_gastos", g.id, patch, D)){ Object.assign(g, patch); render(); } });
+  td.append(i, s); return td;
+}
+// Detalle real de una cuenta por meses: proveedor ▸ asiento y texto (como la tabla dinámica del cierre)
+async function dlgDesglose(D, cuenta, nombre){
+  const anios = [D.p.anio - 1, D.p.anio - 2];
+  let anio = P.desgAnio && anios.includes(P.desgAnio) ? P.desgAnio : anios[0];
+  const { dlg, f } = dialogo("dlgPtoDesg", `${cuenta} ${(nombre || "").trim()}`, "Gasto contabilizado por meses (ficheros «Cierre», hoja Combinar1; gastos en positivo). Pulsa un proveedor para ver sus asientos.");
+  dlg.style.maxWidth = "1400px"; dlg.style.width = "98vw";
+  const bar = el("div","pto-dbar"); const sel = el("select"); for (const a of anios) sel.append(new Option(String(a), a)); sel.value = anio; bar.append(el("span","hint","Año"), sel); f.append(bar);
+  const cont = el("div"); f.append(cont);
+  const ac = el("div","actions"); const c = el("button","btn primary","Cerrar"); c.type = "button"; c.addEventListener("click", () => dlg.close()); ac.append(c); f.append(ac);
+  dlg.showModal();
+  const abiertos = new Set();
+  const pinta = async () => {
+    cont.textContent = ""; cont.append(el("p","hint","Cargando…"));
+    try { if (!P.apu.has(anio)){ const out = []; for (let i = 0; ; i += 1000){ const q = await fz().from("real_apuntes").select("mes,cuenta,proveedor,asiento,texto,importe").eq("anio", anio).range(i, i + 999); if (q.error) throw q.error; out.push(...q.data); if (q.data.length < 1000) break; } P.apu.set(anio, out.map(x => ({ ...x, importe:-(+x.importe || 0) }))); } }
+    catch(e){ console.error(e); cont.textContent = "No se ha podido cargar el detalle."; return; }
+    const F = P.apu.get(anio).filter(x => x.cuenta === cuenta);
+    cont.textContent = "";
+    if (!F.length){ cont.append(el("p","hint",`Sin apuntes en ${anio}.`)); return; }
+    const w = el("div","tblwrap pto-scroll"), t = el("table","tbl pto-desg"); w.append(t);
+    const hr = el("tr"); for (const h of ["Proveedor","Asiento","Texto", ...MESC, "Total"]) hr.append(el("th", ["Proveedor","Asiento","Texto"].includes(h) ? null : "n", h)); t.createTHead().append(hr);
+    const tb = el("tbody"); t.append(tb);
+    const meses = X => { const v = Array(12).fill(0); for (const x of X) v[x.mes - 1] += x.importe; return v; };
+    const celdas = (tr, X) => { const v = meses(X); for (const m of v) tr.append(el("td","n", Math.abs(m) < 0.005 ? "" : eur(m, 2))); tr.append(el("td","n pto-b", eur(sum(X, x => x.importe), 2))); };
+    const provs = [...new Set(F.map(x => x.proveedor || "(sin proveedor)"))].map(pv => ({ pv, X:F.filter(x => (x.proveedor || "(sin proveedor)") === pv) })).sort((a, b) => sum(b.X, x => x.importe) - sum(a.X, x => x.importe));
+    for (const { pv, X } of provs){
+      const ab = abiertos.has(pv), tr = el("tr","pto-sub pto-plegable"); const td = el("td"); td.colSpan = 3;
+      const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; td.append(b, document.createTextNode(pv), el("small","pto-cnt",` · ${new Set(X.map(x => x.asiento)).size} asientos`));
+      tr.append(td); celdas(tr, X); tr.style.cursor = "pointer"; tr.addEventListener("click", () => { if (abiertos.has(pv)) abiertos.delete(pv); else abiertos.add(pv); pinta(); }); tb.append(tr);
+      if (ab){ const asientos = [...new Set(X.slice().sort((p1, p2) => p1.mes - p2.mes).map(x => x.asiento + "\u0001" + x.texto))];
+        for (const k of asientos){ const [as, tx] = k.split("\u0001"); const Y = X.filter(x => x.asiento === as && x.texto === tx); const r = el("tr"); r.append(el("td"), el("td",null,as || ""), el("td","pto-desc2",tx || "")); celdas(r, Y); tb.append(r); } }
+    }
+    const tt = el("tr","wk"); const tdt = el("td",null,`Total ${cuenta}`); tdt.colSpan = 3; tt.append(tdt); celdas(tt, F); tb.append(tt);
+    cont.append(w);
+  };
+  sel.addEventListener("change", () => { anio = +sel.value; P.desgAnio = anio; abiertos.clear(); pinta(); });
+  pinta();
 }
 const difTd = (a, b) => { const d = a - b; return el("td","n" + (d > 0.5 ? " pto-mas" : d < -0.5 ? " pto-menos" : ""), Math.abs(d) < 0.5 ? "" : (d > 0 ? "+" : "") + eur(d)); };
 
@@ -758,14 +833,14 @@ function filaDetalle(D, g, dets, c, nc, RR){
   if (RR && provsReal.length){
     box.append(el("h3","pto-h3",`Real por proveedor (contabilidad) y presupuesto`));
     const t2 = el("table","pto-dtbl"); const h2 = el("tr");
-    for (const [h, n] of [["Proveedor en contabilidad",0],[`Real ${RR.a1}`,1],[`${RR.a1} ene–${MESC[RR.hasta-1]}`,1],[`${RR.a2} ene–${MESC[RR.hasta-1]}`,1],["Var.",1],["Presupuesto (líneas)",1]]) h2.append(el("th", n ? "n" : null, h));
+    for (const [h, n] of [["Proveedor en contabilidad",0],[`${RR.a1} ene–${MESC[RR.hasta-1]}`,1],[`${RR.a2} ene–${MESC[RR.hasta-1]}`,1],["Var.",1],["Presupuesto (líneas)",1]]) h2.append(el("th", n ? "n" : null, h));
     t2.createTHead().append(h2); const b2 = el("tbody"); t2.append(b2);
     const filas = provsReal.map(pv => { const A = F1.filter(x => x.proveedor === pv), Bq = F2.filter(x => x.proveedor === pv);
       const pres = dets.filter(d => emp.get(d.id) === pv); return { pv, y1:sumMes(A), p1:sumMes(A, RR.hasta), p2:sumMes(Bq, RR.hasta), pres, ppto:sum(pres, d => d.importe_anual) }; })
       .sort((a, b2x) => (b2x.p2 + b2x.y1) - (a.p2 + a.y1));
-    for (const x of filas){ const tr = el("tr"); tr.append(el("td",null,x.pv), el("td","n",eur(x.y1)), el("td","n",eur(x.p1)), el("td","n",eur(x.p2)), varTd(x.p2, x.p1), el("td","n", x.pres.length ? eur(x.ppto) : "—")); b2.append(tr); }
+    for (const x of filas){ const tr = el("tr"); tr.append(el("td",null,x.pv), el("td","n",eur(x.p1)), el("td","n",eur(x.p2)), varTd(x.p2, x.p1), el("td","n", x.pres.length ? eur(x.ppto) : "—")); b2.append(tr); }
     const sinPar = dets.filter(d => !emp.get(d.id));
-    if (sinPar.length){ const tr = el("tr"); tr.append(el("td","pto-desc2",`Líneas del presupuesto sin proveedor en contabilidad: ${sinPar.map(d => d.proveedor || d.concepto || "—").join(", ")}`), el("td"), el("td"), el("td"), el("td"), el("td","n",eur(sum(sinPar, d => d.importe_anual))));
+    if (sinPar.length){ const tr = el("tr"); tr.append(el("td","pto-desc2",`Líneas del presupuesto sin proveedor en contabilidad: ${sinPar.map(d => d.proveedor || d.concepto || "—").join(", ")}`), el("td"), el("td"), el("td"), el("td","n",eur(sum(sinPar, d => d.importe_anual))));
       tr.firstChild.colSpan = 1; b2.append(tr); }
     box.append(t2, el("p","hint","La correspondencia entre las líneas del presupuesto y los proveedores de contabilidad se hace por palabras del proveedor o del concepto (por ejemplo «Arval» con «ARVAL SERVICE LEASE, S.A.»). Si no coincide, cambia el nombre del proveedor en la línea."));
   }
@@ -836,7 +911,7 @@ function comparar(app, ids){
     vals.forEach((v, i) => { tr.append(el("td","n",eur(v))); if (i) tr.append(difTd(v, vals[0]), el("td","n",varf(v, vals[0]))); }); tb.append(tr); };
   const est = Ps.map(x => sum(C.tot.filter(r => r.presupuesto_id === x.id), r => r.coste_anual)), gas = Ps.map(x => sum(C.gastos.filter(r => r.presupuesto_id === x.id), r => r.importe));
   fila("Fijos", est.map((v, i) => v + gas[i]), { cls:"wk" });
-  fila("Coste de estructura", est, { niv:1, cls:"pto-sub" });
+  fila("Personal de estructura", est, { niv:1, cls:"pto-sub" });
   for (const c of CLASIF){
     fila(CLASIF_TXT[c], Ps.map(x => sum(C.tot.filter(r => r.presupuesto_id === x.id && r.clasificacion === c), r => r.coste_anual)), { niv:2 });
     if (P.cmpCuentas) for (const d of [...new Set(C.tot.filter(r => r.clasificacion === c).map(r => r.departamento))].sort())
