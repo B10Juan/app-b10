@@ -166,3 +166,10 @@ migración 36: cuenta de resultados analítica por cuenta y mes de la hoja «Com
 TABLA ESTRUCTURAS G1/G2, sin el asiento de cierre), con la diferencia en valor y en %. Pulsando un importe del cierre se
 ve por cuenta y por mes. Debajo, el resto de la cuenta analítica real (EBITDA, amortizaciones, financieros,
 extraordinarios, impuesto y resultado) a la espera de presupuestarlo.
+
+### v0.23.0
+Personal de estructura (antes «Coste de estructura»): plegable por sección y departamento, totales de bruto, SS y coste,
+cabecera fija; los encargados de sección no se cargan (se presupuestan en M.O.D). Gastos de explotación: plegable por
+grupos de 3 dígitos, base anual o «mes × 12» (migración 37: `base_tipo`, `base_mes`), sin la columna del año N-2
+completo, nombre de cuenta de contabilidad (no editable) y, al pulsar la cuenta, el detalle por meses, proveedores y
+asientos (tabla `finanzas.real_apuntes`). Cabecera del presupuesto con los porcentajes junto al título.
