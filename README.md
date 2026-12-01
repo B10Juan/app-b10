@@ -151,3 +151,11 @@ presupuesto). Uno por año puede ser el **oficial**. Formato analítico; en esta
 - **Gastos de explotación** (62x): base anual por cuenta × (1 + % IPC del presupuesto o de la cuenta), o importe a mano;
   detalle opcional por proveedor/concepto, que puede ser la base de la cuenta.
 La base de la hoja «62» se carga con el script `34b_base_gastos_hoja62.sql` (son datos: no se sube al repositorio).
+
+### Real de años anteriores (v0.21.1)
+En Gastos de explotación se compara cada cuenta con el gasto real de los dos años anteriores al del presupuesto
+(tabla `finanzas.real_gastos`, migración 35): año N-2 completo y N-2 / N-1 de enero al mes elegido, con la variación.
+Pulsando un importe real se ve por meses y por proveedor. Las cuentas con detalle por proveedor comparan cada proveedor
+de contabilidad con las líneas del presupuesto. Las cuentas con gasto real que no están en el presupuesto salen al final
+de su grupo para añadirlas. Origen: hoja «Combinar1» de «Cierre AAAA.xlsx» (columna «Importe PyG», sin el asiento de
+cierre del ejercicio); comisiones, transportes de ventas y promociones no se muestran (son gastos variables).
