@@ -634,10 +634,16 @@ function tabGastos(box, D){
   if (!D.gastos.length){ box.append(el("div","card empty", ed ? "Sin cuentas. Añádelas con «Añadir cuenta» o copia este presupuesto de la base." : "Sin cuentas.")); return; }
   const w = el("div","tblwrap"), t = el("table","tbl pto-gas"); w.append(t);
   const mc = RR ? MESC[RR.hasta - 1] : "";
-  const H = [["Cuenta",0],["Descripción",0],["Base anual",1],["%",1],["Calculado",1],["Importe a mano",1],["Presupuesto anual",1],["Mensual",1]];
+  const H = [["Cuenta",0],["Descripción",0],["Base anual",1],["%",1],["Calculado",1],["Importe a mano",1],["Anual",1,"pto"],["Mes de referencia",1,"pto"]];
   if (RR) H.push([`Real ${RR.a1}`,1],[`${RR.a1} ene–${mc}`,1],[`${RR.a2} ene–${mc}`,1],["Var.",1]);
   if (B) H.push(["Base del año",1],["Dif.",1]); H.push(["Proveedores",0]);
-  const hr = el("tr"); for (const [h, n] of H) hr.append(el("th", (n ? "n" : "") + (/^Real |ene–|^Var/.test(h) ? " pto-rh" : ""), h)); t.createTHead().append(hr);
+  // Cabecera en dos filas: «Presupuesto AAAA» agrupa Anual y Mes de referencia
+  const thead = t.createTHead(), hr = el("tr","pto-h1"), hr2 = el("tr","pto-h2"); let grp = false;
+  for (const [h, n, g] of H){
+    if (g === "pto"){ if (!grp){ const th = el("th","pto-hgrp", `Presupuesto ${p.anio}`); th.colSpan = 2; hr.append(th); grp = true; } hr2.append(el("th","n", h)); continue; }
+    const th = el("th", (n ? "n" : "") + (/^Real |ene–|^Var/.test(h) ? " pto-rh" : ""), h); th.rowSpan = 2; hr.append(th);
+  }
+  thead.append(hr, hr2);
   const tb = el("tbody"); t.append(tb); const nc = H.length;
   const enPto = new Set(D.gastos.map(g => g.cuenta));
   // Cuentas con gasto real (fijo) que no están en el presupuesto
