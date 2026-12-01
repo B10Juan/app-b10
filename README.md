@@ -178,3 +178,7 @@ asientos (tabla `finanzas.real_apuntes`). Cabecera del presupuesto con los porce
 Gastos de explotación: sin comparación con el año N-2; solo el real del año N-1 (enero al mes elegido). El importe real,
 la cuenta y la descripción abren el desglose del año N-1 por meses, proveedores y asientos. El detalle por proveedor
 compara las líneas del presupuesto con el real N-1.
+
+### v0.23.2
+Resumen analítico sin la comparación con el cierre N-2 (columnas Cierre, Dif. y Dif. %). La etiqueta «Base del año» se
+alinea abajo con las casillas de porcentajes.
