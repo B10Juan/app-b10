@@ -182,3 +182,9 @@ compara las líneas del presupuesto con el real N-1.
 ### v0.23.2
 Resumen analítico sin la comparación con el cierre N-2 (columnas Cierre, Dif. y Dif. %). La etiqueta «Base del año» se
 alinea abajo con las casillas de porcentajes.
+
+### v0.24.0
+Personal de estructura: coste de cada persona por meses. Al pulsar una persona se ve el coste empresa de los 12 meses del
+presupuesto (el calculado, que se puede cambiar mes a mes, p. ej. una baja) y su coste real del año anterior por meses
+desde las nóminas (bruto, IT, SS empresa, paga extra, indemnización y coste total). Migración 38: `importes_mes`
+(12 importes; vacío = el calculado) y vistas `v_pto_personas` / `v_pto_personas_totales` con el coste anual por meses.
