@@ -6,7 +6,7 @@
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 
-const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), apu:new Map() };
+const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), plegRes:new Set(), plegVen:new Set(), apu:new Map() };
 const fz = () => sb.schema("finanzas");
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const GRUPOS = { "621":"Arrendamientos y cánones", "622":"Reparaciones y conservación", "623":"Servicios de profesionales independientes",
@@ -304,8 +304,13 @@ function tabResumen(box, D){
   const hr = el("tr"); H.forEach((h, i) => hr.append(el("th", i ? "n" : null, h))); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
   const difCls = d => Math.abs(d) < 0.5 ? "" : d > 0 ? " pto-mas" : " pto-menos";
-  const fila = (lab, anual, o = {}) => {
+  // Las filas se apuntan primero y se pintan al final: así se sabe cuáles tienen filas debajo (desplegables)
+  const filas = [], fila = (lab, anual, o = {}) => filas.push({ lab, anual, o });
+  const pintaFila = (lab, anual, o, clave) => {
     const tr = el("tr", o.cls || null); const td = el("td"); td.style.paddingLeft = (10 + 18 * (o.niv || 0)) + "px";
+    if (clave){ const pl = P.plegRes.has(clave), b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar" : "Plegar"; b.setAttribute("aria-expanded", String(!pl));
+      b.addEventListener("click", () => { if (P.plegRes.has(clave)) P.plegRes.delete(clave); else P.plegRes.add(clave); render(); }); td.append(b); tr.classList.add("pto-plegable"); }
+    else td.style.paddingLeft = (10 + 18 * (o.niv || 0) + 24) + "px";
     td.append(o.link ? Object.assign(el("a",null,lab), { href:"#", onclick:e => { e.preventDefault(); P.tab = o.link; render(); } }) : document.createTextNode(lab)); if (o.nota) td.append(el("small","pto-desc", o.nota));
     tr.append(td);
     const sinPto = anual == null;
@@ -329,6 +334,14 @@ function tabResumen(box, D){
   fila("Gastos de explotación", T.gas, { niv:1, cls:"pto-sub", base:bGas, link:"gastos" });
   const grs = [...new Set([...Object.keys(T.gr), ...(B ? Object.keys(B.grupos) : [])])].sort();
   for (const g of grs) fila(`${g} · ${GRUPOS[g] || ""}`, T.gr[g] || 0, { niv:2, base: B ? (B.grupos[g] || 0) : null });
+  const pila = []; let oculto = null;
+  filas.forEach((f, i) => {
+    const niv = f.o.niv || 0; pila.length = niv; pila[niv] = f.lab; const clave = pila.join(" › ");
+    if (oculto != null && niv > oculto) return; oculto = null;
+    const tieneHijos = filas[i + 1] && (filas[i + 1].o.niv || 0) > niv;
+    pintaFila(f.lab, f.anual, f.o, tieneHijos ? clave : null);
+    if (tieneHijos && P.plegRes.has(clave)) oculto = niv;
+  });
   box.append(w);
   const n = [];
   if (!D.personas) n.push("No tienes el permiso de Personas: ves el personal de estructura solo en totales.");
@@ -360,8 +373,14 @@ function tabVentas(box, D){
   const rv = el("tr","wk"); rv.append(el("td",null,"Ventas"), el("td","n","100 %")); for (const m of C.meses) rv.append(el("td","n",eur(m))); rv.append(el("td","n",eur(C.anual)), el("td")); tb.append(rv);
   // Por unidad de negocio
   const sep = el("tr","pto-sep"), tds = el("td",null,"Por unidad de negocio (% sobre el nivel de arriba; % vacío = resto)"); tds.colSpan = 16; sep.append(tds); tb.append(sep);
-  for (const n of C.nodos){
-    const u = n.u, tr = el("tr", n.niv ? null : "pto-sub"), tn = el("td"); tn.style.paddingLeft = (10 + 20 * n.niv) + "px";
+  let ocultoV = null;
+  C.nodos.forEach((n, k) => {
+    if (ocultoV != null && n.niv > ocultoV) return; ocultoV = null;
+    const u = n.u, tr = el("tr", n.niv ? null : "pto-sub"), tn = el("td"), conHijos = C.nodos[k + 1] && C.nodos[k + 1].niv > n.niv;
+    tn.style.paddingLeft = (10 + 20 * n.niv + (conHijos ? 0 : 24)) + "px"; tn.style.whiteSpace = "nowrap";
+    if (conHijos){ const pl = P.plegVen.has(u.id), b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar" : "Plegar"; b.setAttribute("aria-expanded", String(!pl));
+      b.addEventListener("click", () => { if (P.plegVen.has(u.id)) P.plegVen.delete(u.id); else P.plegVen.add(u.id); render(); }); tn.append(b); tr.classList.add("pto-plegable");
+      if (pl) ocultoV = n.niv; }
     if (ed){ const i = el("input","pin-t"); i.value = u.nombre; i.dataset.k = "vn" + u.id; i.style.minWidth = "0"; i.style.width = n.niv ? "130px" : "150px";
       i.addEventListener("change", async () => { const v = i.value.trim(); if (!v){ toast("El nombre no puede quedar vacío"); i.value = u.nombre; return; } if (await guardar("pto_ventas_uen", u.id, { nombre:v }, D)){ u.nombre = v; render(); } }); tn.append(i); }
     else tn.textContent = u.nombre;
@@ -377,7 +396,7 @@ function tabVentas(box, D){
         const r = await fz().from("pto_ventas_uen").delete().eq("id", u.id); if (r.error) return toast("No se ha podido quitar"); recargarDet(p.id); }); ta.append(bq);
     }
     tr.append(ta); tb.append(tr);
-  }
+  });
   box.append(w);
   async function nuevaUen(padre){
     const nom = prompt(padre ? "Nombre de la sublínea:" : "Nombre de la unidad de negocio:", ""); if (nom === null || !nom.trim()) return;
