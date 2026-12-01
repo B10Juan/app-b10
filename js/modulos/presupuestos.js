@@ -39,9 +39,12 @@ const edPersonas = () => puedeEd() && veoPersonas();
 export function calcPersona(l, p){
   const inc = l.incremento_pct ?? p.incremento_pct ?? 0;
   const bruto = l.bruto_manual ?? (+l.bruto_ref || 0) * (1 + inc / 100);
-  const ss = l.ss_fija ? (+l.ss_ref || 0) : bruto * (+l.tipo_ss_pct || 0) / 100;
-  return { inc, bruto, ss, mes: bruto + ss, anual: (bruto + ss) * (+l.meses || 0) };
+  const ss = l.ss_fija ? (+l.ss_ref || 0) : bruto * (+l.tipo_ss_pct || 0) / 100, mes = bruto + ss;
+  // Por meses: el calculado (coste del mes × la parte del mes que entra en «meses») o el importe puesto a mano
+  const def = mesesDef(mes, l.meses), porMes = def.map((v, i) => l.importes_mes && l.importes_mes[i] != null ? +l.importes_mes[i] : v);
+  return { inc, bruto, ss, mes, def, porMes, anual: sum(porMes, v => v), aMano: !!(l.importes_mes && l.importes_mes.some(v => v != null)) };
 }
+export const mesesDef = (mes, meses) => Array.from({ length:12 }, (_, i) => mes * Math.max(0, Math.min(1, (+meses || 0) - i)));
 export function calcGasto(g, p, dets){
   const D = dets || [];
   const base = g.usar_detalle ? sum(D, d => d.importe_anual) : (+g.base_anual || 0);
@@ -77,7 +80,7 @@ async function cargarDet(id){
     const ids = g.data.map(x => x.id);
     const d = ids.length ? await fz().from("pto_gastos_detalle").select("*").in("gasto_id", ids).order("orden").order("id") : { data:[] }; if (d.error) throw d.error;
     let personas = null, totales = [];
-    if (veoPersonas()){ const r = await fz().from("pto_personas").select("*").eq("presupuesto_id", id).order("clasificacion").order("departamento").order("orden").order("nombre"); if (r.error) throw r.error; personas = r.data.map(x => numRow(x, ["bruto_ref","ss_ref","tipo_ss_pct","incremento_pct","bruto_manual","meses"])); }
+    if (veoPersonas()){ const r = await fz().from("pto_personas").select("*").eq("presupuesto_id", id).order("clasificacion").order("departamento").order("orden").order("nombre"); if (r.error) throw r.error; personas = r.data.map(x => { numRow(x, ["bruto_ref","ss_ref","tipo_ss_pct","incremento_pct","bruto_manual","meses"]); x.importes_mes = Array.isArray(x.importes_mes) ? x.importes_mes.map(v => v == null ? null : +v) : null; return x; }); }
     else { const r = await fz().from("v_pto_personas_totales").select("*").eq("presupuesto_id", id); if (r.error) throw r.error; totales = r.data; }
     // Base del año para comparar (si este no es la base)
     let base = null;
@@ -352,19 +355,19 @@ function tabEstructura(box, D){
       filaSuma("pto-sub", d, 1, Y, cY, clave);
       if (P.plegEst.has(clave)) continue;
       Y.forEach((l, i) => {
-        const k = cY[i], tr = el("tr","pto-fila"); tr.title = "Pulsa para ver el cálculo y modificar el bruto";
+        const k = cY[i], tr = el("tr","pto-fila"); tr.title = "Pulsa para ver el cálculo, el coste por meses y el real del año anterior";
         const tn = el("td"); tn.style.paddingLeft = "48px"; tn.append(document.createTextNode(l.nombre)); if (!l.codigo) tn.append(el("span","tag neutral pto-mini","sin nómina")); if (l.comentario) tn.append(el("small","pto-desc", l.comentario));
-        const avisos = []; if (l.ss_fija) avisos.push("SS en el tope"); if (l.bruto_manual != null) avisos.push("bruto a mano"); if (l.meses < 12) avisos.push(eur(l.meses, 2) + " meses");
+        const avisos = []; if (l.ss_fija) avisos.push("SS en el tope"); if (l.bruto_manual != null) avisos.push("bruto a mano"); if (k.aMano) avisos.push("importes por mes"); else if (l.meses < 12) avisos.push(eur(l.meses, 2) + " meses");
         if (avisos.length) tn.append(el("small","pto-aviso", avisos.join(" · ")));
         tr.append(tn, el("td",null, mesLab(l.ref_periodo)), el("td","n",eur(l.bruto_ref, 2)), el("td","n" + (l.incremento_pct != null ? " pto-propio" : ""), l.bruto_manual != null ? "—" : pctf(k.inc)),
-          el("td","n" + (l.bruto_manual != null ? " pto-propio" : ""),eur(k.bruto, 2)), el("td","n",eur(k.ss, 2)), el("td","n",eur(k.mes, 2)), el("td","n",eur(l.meses, 2)), el("td","n pto-b",eur(k.anual)));
+          el("td","n" + (l.bruto_manual != null ? " pto-propio" : ""),eur(k.bruto, 2)), el("td","n",eur(k.ss, 2)), el("td","n",eur(k.mes, 2)), el("td","n" + (k.aMano ? " pto-propio" : ""), k.aMano ? "por meses" : eur(l.meses, 2)), el("td","n pto-b",eur(k.anual)));
         tr.addEventListener("click", () => dlgPersona(D, l)); tb.append(tr);
       });
     }
   }
   filaSuma("wk pto-total", "Total personal de estructura", 0, D.personas, D.personas.map(l => calcPersona(l, p)), null);
   box.append(w);
-  box.append(el("p","hint",`Bruto ref. = bruto de la nómina de referencia + prorrata de la paga de verano (la de Navidad ya va prorrateada en la nómina). Bruto pto. = bruto ref. × (1 + % incremento); en azul, valores propios de la línea. SS empresa = bruto pto. × tipo de SS de la nómina de referencia; si la persona cotiza por el tope, se mantiene la SS de la nómina (la base máxima de ${p.anio} aún no se ha aplicado). Coste anual = (bruto + SS) × meses.`));
+  box.append(el("p","hint",`Bruto ref. = bruto de la nómina de referencia + prorrata de la paga de verano (la de Navidad ya va prorrateada en la nómina). Bruto pto. = bruto ref. × (1 + % incremento); en azul, valores propios de la línea. SS empresa = bruto pto. × tipo de SS de la nómina de referencia; si la persona cotiza por el tope, se mantiene la SS de la nómina (la base máxima de ${p.anio} aún no se ha aplicado). Coste anual = (bruto + SS) × meses, o la suma de los importes por mes si se han cambiado (en azul, «por meses»). Pulsa una persona para ver y cambiar su coste mes a mes y su coste real del año anterior.`));
 }
 
 async function dlgCargarNominas(D){
@@ -421,7 +424,7 @@ function dlgPersona(D, l){
   const v = Object.assign({ clasificacion:"M.O.E", meses:12, bruto_ref:0, ss_ref:0, tipo_ss_pct:null, ss_fija:false }, l || {});
   const { dlg, f } = dialogo("dlgPtoPersona", nueva ? "Nueva línea de personal de estructura" : v.nombre,
     nueva ? "Para una persona sin nómina en la app, una vacante o una incorporación. Indica su bruto mensual (con las pagas prorrateadas) y el tipo de Seguridad Social de empresa." : (v.codigo ? `Código ${v.codigo}` : "Sin nómina en la app") + (v.ref_periodo ? ` · nómina de referencia ${mesLab(v.ref_periodo)}` : ""));
-  dlg.style.maxWidth = "640px";
+  dlg.style.maxWidth = "1280px"; dlg.style.width = "98vw";
   const inp = (val, ph) => { const i = el("input","pin"); i.value = val == null ? "" : eur(val, 2); if (ph) i.placeholder = ph; i.disabled = !ed; return i; };
   const nom = el("input"); nom.value = v.nombre || ""; nom.disabled = !ed;
   const cla = el("select"); for (const c of CLASIF) cla.append(new Option(CLASIF_TXT[c], c)); cla.value = v.clasificacion; cla.disabled = !ed;
@@ -442,22 +445,71 @@ function dlgPersona(D, l){
     el("h3","pto-h3","Seguridad Social de empresa"),
     g2(campo("Tipo SS empresa (% sobre el bruto)", tss, v.codigo ? "SS empresa / bruto de la nómina de referencia." : null), campo("SS empresa de referencia / mes", ssref)), lss,
     campo("Comentario", com), res);
+  // Coste por meses del año del presupuesto: el calculado, o el importe que se escriba en el mes (p. ej. una baja)
+  const ovr = Array.from({ length:12 }, (_, i) => v.importes_mes && v.importes_mes[i] != null ? +v.importes_mes[i] : null);
+  const mt = el("table","tbl pto-desg pto-meses"), mh = el("tr"); for (const h of ["", ...MESC, "Total"]) mh.append(el("th", h ? "n" : null, h)); mt.createTHead().append(mh);
+  const mb = el("tbody"); mt.append(mb);
+  const rCal = el("tr"), rPto = el("tr","wk"), cCal = [], cIn = [];
+  rCal.append(el("td","pto-desc2","Calculado")); rPto.append(el("td",null,`Presupuesto ${p.anio}`));
+  for (let i = 0; i < 12; i++){
+    const c = el("td","n pto-desc2"); cCal.push(c); rCal.append(c);
+    const td = el("td","n"), ip = el("input","pin pin-m"); ip.disabled = !ed; ip.dataset.k = "pm" + i;
+    ip.addEventListener("input", () => { ovr[i] = ip.value.trim() === "" ? null : parseNum(ip.value); pinta(); });
+    ip.addEventListener("change", () => { if (ovr[i] == null) pinta(); });
+    td.append(ip); cIn.push(ip); rPto.append(td);
+  }
+  const tCal = el("td","n pto-desc2"), tPto = el("td","n pto-b"); rCal.append(tCal); rPto.append(tPto); mb.append(rCal, rPto);
+  const mbar = el("div","pto-dbar");
+  if (ed){ const bq = el("button","btn small","Volver al calculado en todos los meses"); bq.type = "button"; bq.addEventListener("click", () => { ovr.fill(null); pinta(); }); mbar.append(bq); }
+  mbar.append(el("span","hint","Escribe el coste empresa del mes donde no sea el calculado (por ejemplo, los meses de baja). Vacío = el calculado. En azul, los meses cambiados."));
+  const mw = el("div","tblwrap"); mw.append(mt);
+  f.append(el("h3","pto-h3",`Coste empresa por meses ${p.anio}`), mw, mbar);
+  // Coste real del año anterior por meses (nóminas de Personas), como el desglose de los proveedores
+  if (v.codigo){
+    const ar = p.anio - 1, rb = el("div"), cargando = el("p","hint","Cargando las nóminas…"); rb.append(el("h3","pto-h3",`Coste real ${ar} (nóminas)`), cargando); f.append(rb);
+    (async () => {
+      const q = await sb.schema("rrhh").from("nomina_mensual").select("periodo,bruto,ss_empresa,coste_empresa,paga_extra,it_enfermedad,indemnizacion").eq("codigo", v.codigo).gte("periodo", `${ar}-01-01`).lte("periodo", `${ar}-12-31`);
+      cargando.remove();
+      if (q.error){ console.error(q.error); rb.append(el("p","hint","No se han podido cargar las nóminas.")); return; }
+      const N = (q.data || []).map(n => ({ m:+n.periodo.slice(5,7), bruto:+n.bruto || 0, ss:+n.ss_empresa || 0, ce:n.coste_empresa == null ? null : +n.coste_empresa, extra:+n.paga_extra || 0, it:+n.it_enfermedad || 0, ind:+n.indemnizacion || 0 }));
+      if (!N.length){ rb.append(el("p","hint",`Sin nóminas de ${ar}.`)); return; }
+      const t = el("table","tbl pto-desg pto-meses"), h = el("tr"); for (const x of ["", ...MESC, "Total"]) h.append(el("th", x ? "n" : null, x)); t.createTHead().append(h);
+      const b = el("tbody"); t.append(b);
+      const filas = [["Bruto", n => n.bruto], ["de ello, IT (baja)", n => n.it, true], ["SS empresa", n => n.ss], ["Paga extra", n => n.extra, true], ["Indemnización", n => n.ind, true], ["Coste total", n => (n.ce ?? n.bruto + n.ss) + n.extra, false, "wk"]];
+      for (const [lab, fn, opc, cls] of filas){
+        if (opc && !N.some(n => Math.abs(fn(n)) >= 0.005)) continue;
+        const tr = el("tr", cls || null); tr.append(el("td", cls ? null : "pto-desc2", lab));
+        for (let m = 1; m <= 12; m++){ const X = N.filter(n => n.m === m); tr.append(el("td","n", X.length ? eur(sum(X, fn), 2) : "")); }
+        tr.append(el("td","n pto-b", eur(sum(N, fn), 2))); b.append(tr);
+      }
+      const w2 = el("div","tblwrap"); w2.append(t); rb.append(w2);
+      rb.append(el("p","hint","Bruto con la prorrata de la paga de Navidad; la paga de verano va en «Paga extra» el mes en que se cobra. En los meses de baja (IT) la empresa adelanta la prestación y la descuenta de la Seguridad Social: por eso la SS de empresa puede salir negativa."));
+    })();
+  }
   const leer = () => {
     const x = { nombre:nom.value.trim(), clasificacion:cla.value, departamento:dep.value.trim() || null, bruto_ref:parseNum(bref.value) ?? 0, incremento_pct:parseNum(inc.value),
       bruto_manual:parseNum(bmes.value), tipo_ss_pct:parseNum(tss.value), ss_fija:ssf.checked, ss_ref:parseNum(ssref.value) ?? 0, meses:parseNum(mes.value), comentario:com.value.trim() || null };
+    // Importes por mes: solo los que difieren del calculado
+    const k0 = calcPersona({ ...x, tipo_ss_pct:x.tipo_ss_pct ?? 0, meses:x.meses ?? 12, importes_mes:null }, p);
+    const im = ovr.map((o, i) => o == null || Number.isNaN(o) || Math.abs(o - k0.def[i]) < 0.005 ? null : round2(o));
+    x.importes_mes = im.some(o => o != null) ? im : null;
     return x;
   };
   const pinta = () => {
     const x = leer(); res.textContent = "";
-    if ([x.bruto_ref, x.incremento_pct, x.bruto_manual, x.tipo_ss_pct, x.ss_ref, x.meses].some(n => Number.isNaN(n))){ res.append(el("p","err","Hay algún número mal escrito.")); return; }
+    if ([x.bruto_ref, x.incremento_pct, x.bruto_manual, x.tipo_ss_pct, x.ss_ref, x.meses, ...ovr].some(n => Number.isNaN(n))){ res.append(el("p","err","Hay algún número mal escrito.")); return; }
     const k = calcPersona({ ...x, tipo_ss_pct:x.tipo_ss_pct ?? 0, meses:x.meses ?? 12 }, p);
+    for (let i = 0; i < 12; i++){ cCal[i].textContent = eur(k.def[i], 2); const cambia = x.importes_mes && x.importes_mes[i] != null; cIn[i].classList.toggle("pto-propio", !!cambia);
+      if (ovr[i] == null && document.activeElement !== cIn[i]) cIn[i].value = eur(k.def[i], 2); }
+    tCal.textContent = eur(sum(k.def, v => v), 2); tPto.textContent = eur(k.anual, 2);
     const t = el("table","tbl"); const tb = el("tbody"); t.append(tb);
     const fila = (a, b, c, bold) => { const tr = el("tr", bold ? "wk" : null); tr.append(el("td",null,a), el("td","n",b), el("td","n",c)); tb.append(tr); };
     const th = el("tr"); for (const h of ["","Mensual","Anual"]) th.append(el("th", h ? "n" : null, h)); t.createTHead().append(th);
     fila(x.bruto_manual != null ? "Bruto (a mano)" : `Bruto: ${eur(x.bruto_ref, 2)} × (1 + ${eur(k.inc, 2)} %)`, eur(k.bruto, 2), eur(k.bruto * 12));
     fila(x.ss_fija ? "SS empresa (fija, tope)" : `SS empresa: bruto × ${eur(x.tipo_ss_pct ?? 0, 2)} %`, eur(k.ss, 2), eur(k.ss * 12));
     fila("Coste empresa", eur(k.mes, 2), eur(k.mes * 12), true);
-    if ((x.meses ?? 12) !== 12) fila(`Coste en el año (${eur(x.meses ?? 12, 2)} meses)`, "", eur(k.anual), true);
+    if (k.aMano) fila("Coste en el año (con los importes por mes)", "", eur(k.anual), true);
+    else if ((x.meses ?? 12) !== 12) fila(`Coste en el año (${eur(x.meses ?? 12, 2)} meses)`, "", eur(k.anual), true);
     if (v.codigo && v.bruto_ref){ const tr = el("tr"); const td = el("td","pto-desc",`Nómina de referencia ${mesLab(v.ref_periodo)}: bruto + prorrata ${eur(v.bruto_ref, 2)} + SS empresa ${eur(v.ss_ref, 2)} = ${eur(v.bruto_ref + v.ss_ref, 2)} €/mes`); td.colSpan = 3; tr.append(td); tb.append(tr); }
     res.append(t);
   };
@@ -475,7 +527,7 @@ function dlgPersona(D, l){
   f.addEventListener("submit", async ev => {
     ev.preventDefault(); err.textContent = ""; const x = leer();
     if (!x.nombre){ err.textContent = "Pon un nombre (o «Vacante …»)."; return nom.focus(); }
-    if ([x.bruto_ref, x.incremento_pct, x.bruto_manual, x.tipo_ss_pct, x.ss_ref, x.meses].some(n => Number.isNaN(n))){ err.textContent = "Hay algún número mal escrito."; return; }
+    if ([x.bruto_ref, x.incremento_pct, x.bruto_manual, x.tipo_ss_pct, x.ss_ref, x.meses, ...ovr].some(n => Number.isNaN(n))){ err.textContent = "Hay algún número mal escrito."; return; }
     if (x.tipo_ss_pct == null && !x.ss_fija){ err.textContent = "Indica el tipo de Seguridad Social de empresa."; return tss.focus(); }
     if (x.meses == null || x.meses < 0 || x.meses > 12){ err.textContent = "Los meses deben estar entre 0 y 12."; return mes.focus(); }
     if (!x.bruto_ref && x.bruto_manual == null){ err.textContent = "Indica el bruto de referencia o el bruto presupuestado."; return; }
