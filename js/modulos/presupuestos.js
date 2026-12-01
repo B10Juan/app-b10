@@ -44,6 +44,27 @@ export function calcPersona(l, p){
   const def = mesesDef(mes, l.meses), porMes = def.map((v, i) => l.importes_mes && l.importes_mes[i] != null ? +l.importes_mes[i] : v);
   return { inc, bruto, ss, mes, def, porMes, anual: sum(porMes, v => v), aMano: !!(l.importes_mes && l.importes_mes.some(v => v != null)) };
 }
+// Ventas: anual repartido por meses según los días laborables; reparto por unidad de negocio en % (vacío = resto)
+export function calcVentas(V){
+  const anual = V.v ? V.v.importe_anual : 0, dias = V.v ? V.v.dias : Array(12).fill(0), td = sum(dias, x => x);
+  const peso = dias.map(d => td ? d / td : 1 / 12), meses = peso.map(w => anual * w);
+  const hijos = pid => V.uen.filter(u => (u.padre_id ?? null) === pid);
+  const nodos = [], avisos = [];
+  const baja = (pid, frac, niv) => {
+    const H = hijos(pid); if (!H.length) return;
+    const fijo = sum(H.filter(u => u.pct != null), u => u.pct), restos = H.filter(u => u.pct == null);
+    if (restos.length > 1) avisos.push(`Hay ${restos.length} líneas «resto» en el mismo nivel: solo puede haber una.`);
+    if (fijo > 100.0001) avisos.push(`Los % de un mismo nivel suman ${eur(fijo, 2)} %: más del 100 %.`);
+    if (!restos.length && Math.abs(fijo - 100) > 0.0001) avisos.push(`Los % de un mismo nivel suman ${eur(fijo, 2)} % y no hay línea «resto».`);
+    for (const u of H){
+      const pct = u.pct != null ? u.pct : (restos.length === 1 ? Math.max(0, 100 - fijo) : 0), f = frac * pct / 100;
+      nodos.push({ u, niv, pct, resto: u.pct == null, frac: f, anual: anual * f, meses: meses.map(m => m * f) });
+      baja(u.id, f, niv + 1);
+    }
+  };
+  baja(null, 1, 0);
+  return { anual, dias, td, peso, meses, nodos, avisos };
+}
 export const mesesDef = (mes, meses) => Array.from({ length:12 }, (_, i) => mes * Math.max(0, Math.min(1, (+meses || 0) - i)));
 export function calcGasto(g, p, dets){
   const D = dets || [];
@@ -93,7 +114,10 @@ async function cargarDet(id){
     }
     const det = new Map(); for (const x of d.data){ numRow(x, ["importe_anual"]); if (!det.has(x.gasto_id)) det.set(x.gasto_id, []); det.get(x.gasto_id).push(x); }
     try { await cargarReal([p.anio - 1]); } catch(e){ console.warn("Sin datos reales", e); }
-    P.det.set(id, { p, gastos:g.data.map(x => numRow(x, ["base_anual","pct","importe_manual"])), detalle:det, personas, totales, base });
+    const [vv, vu] = await Promise.all([fz().from("pto_ventas").select("*").eq("presupuesto_id", id).maybeSingle(), fz().from("pto_ventas_uen").select("*").eq("presupuesto_id", id).order("orden").order("id")]);
+    if (vv.error) throw vv.error; if (vu.error) throw vu.error;
+    const ventas = { v: vv.data ? { ...vv.data, importe_anual:+vv.data.importe_anual || 0, dias:(vv.data.dias || []).map(x => +x || 0) } : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
+    P.det.set(id, { p, ventas, gastos:g.data.map(x => numRow(x, ["base_anual","pct","importe_manual"])), detalle:det, personas, totales, base });
   } catch(e){ console.error(e); toast("No se ha podido cargar el presupuesto."); P.det.set(id, { error:true }); }
   finally { P.cargando.delete(id); render(); }
 }
@@ -241,12 +265,13 @@ function detalle(app, id){
   if (hdr) hdr.append(acc); else box.append(acc);
 
   const tabs = el("nav","tabs");
-  for (const [k, t] of [["resumen","Resumen analítico"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"]]){
+  for (const [k, t] of [["resumen","Resumen analítico"],["ventas","Ventas"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"]]){
     const a = el("a",null,t); a.href = "#presupuesto-" + id; if (P.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); P.tab = k; render(); }); tabs.append(a);
   }
   box.append(tabs);
-  if (P.tab === "estructura") tabEstructura(box, D);
+  if (P.tab === "ventas") tabVentas(box, D);
+  else if (P.tab === "estructura") tabEstructura(box, D);
   else if (P.tab === "gastos") tabGastos(box, D);
   else tabResumen(box, D);
 }
@@ -290,7 +315,9 @@ function tabResumen(box, D){
     tb.append(tr);
   };
   const pend = { pendTxt:"Pendiente de construir" };
-  fila("Ventas", null, { cls:"wk", ...pend });
+  const CV = calcVentas(D.ventas);
+  if (D.ventas.v) fila("Ventas", CV.anual, { cls:"wk", link:"ventas" }); else fila("Ventas", null, { cls:"wk", ...pend });
+  for (const n of CV.nodos) fila(n.u.nombre, n.anual, { niv:1 + n.niv, nota:`${pctf(n.pct)}${n.resto ? " (resto)" : ""}` });
   fila("Gastos variables", null, { cls:"wk", ...pend });
   fila("Consumos", null, { niv:1, ...pend });
   fila("M.O.D · mano de obra directa (con ETT)", null, { niv:1, ...pend });
@@ -307,6 +334,59 @@ function tabResumen(box, D){
   if (!D.personas) n.push("No tienes el permiso de Personas: ves el personal de estructura solo en totales.");
   n.push("Mensual = anual / 12. Personal de estructura = coste empresa (bruto con la prorrata de la paga de verano + Seguridad Social de empresa) × meses de cada persona.");
   box.append(el("p","hint", n.join(" ")));
+}
+
+// ---------- Ventas: anual × días laborables de cada mes; reparto por unidad de negocio ----------
+function tabVentas(box, D){
+  const p = D.p, ed = puedeEd(), V = D.ventas, C = calcVentas(V);
+  const guardarV = async patch => {
+    const r = V.v ? await fz().from("pto_ventas").update(patch).eq("presupuesto_id", p.id) : await fz().from("pto_ventas").insert({ presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...patch });
+    if (r.error){ console.error(r.error); toast("No se ha podido guardar: " + r.error.message); recargarDet(p.id); return; }
+    V.v = { presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...(V.v || {}), ...patch }; P.lista = null; render();
+  };
+  const ctl = el("div","ctrl"), fa = el("div","fld"), ia = el("input","pin"); ia.value = eur(C.anual, 2); ia.disabled = !ed; ia.dataset.k = "pto-vanual"; ia.style.width = "140px";
+  ia.addEventListener("change", () => { const n = parseNum(ia.value); if (n == null || Number.isNaN(n)){ toast("Importe mal escrito"); ia.value = eur(C.anual, 2); return; } guardarV({ importe_anual:n }); });
+  fa.append(el("span",null,`Ventas ${p.anio} (anual)`), ia); ctl.append(fa); box.append(ctl);
+  const w = el("div","tblwrap"), t = el("table","tbl pto-meses pto-ven"); w.append(t);
+  const hr = el("tr"); for (const h of ["", "%", ...MESC, "Total", ""]) hr.append(el("th", h && h !== "" ? "n" : null, h)); hr.firstChild.textContent = "Concepto"; t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  // Días laborables
+  const rd = el("tr"); rd.append(el("td",null,"Días laborables"), el("td"));
+  C.dias.forEach((d, i) => { const td = el("td","n"); if (ed){ const ip = el("input","pin pin-m"); ip.value = eur(d, 2).replace(/,00$/, ""); ip.dataset.k = "vd" + i;
+      ip.addEventListener("change", () => { const n = parseNum(ip.value); if (n == null || Number.isNaN(n) || n < 0){ toast("Número de días mal escrito"); ip.value = eur(d); return; } const dd = C.dias.slice(); dd[i] = n; guardarV({ dias:dd }); }); td.append(ip); }
+    else td.textContent = eur(d, 2).replace(/,00$/, ""); rd.append(td); });
+  rd.append(el("td","n pto-b", eur(C.td, 2).replace(/,00$/, "")), el("td")); tb.append(rd);
+  const rp = el("tr"); rp.append(el("td","pto-desc2","Peso del mes"), el("td")); for (const w2 of C.peso) rp.append(el("td","n pto-desc2", eur(w2 * 100, 1) + " %")); rp.append(el("td","n pto-desc2","100 %"), el("td")); tb.append(rp);
+  const rv = el("tr","wk"); rv.append(el("td",null,"Ventas"), el("td","n","100 %")); for (const m of C.meses) rv.append(el("td","n",eur(m))); rv.append(el("td","n",eur(C.anual)), el("td")); tb.append(rv);
+  // Por unidad de negocio
+  const sep = el("tr","pto-sep"), tds = el("td",null,"Por unidad de negocio (% sobre el nivel de arriba; % vacío = resto)"); tds.colSpan = 16; sep.append(tds); tb.append(sep);
+  for (const n of C.nodos){
+    const u = n.u, tr = el("tr", n.niv ? null : "pto-sub"), tn = el("td"); tn.style.paddingLeft = (10 + 20 * n.niv) + "px";
+    if (ed){ const i = el("input","pin-t"); i.value = u.nombre; i.dataset.k = "vn" + u.id; i.style.minWidth = "0"; i.style.width = n.niv ? "130px" : "150px";
+      i.addEventListener("change", async () => { const v = i.value.trim(); if (!v){ toast("El nombre no puede quedar vacío"); i.value = u.nombre; return; } if (await guardar("pto_ventas_uen", u.id, { nombre:v }, D)){ u.nombre = v; render(); } }); tn.append(i); }
+    else tn.textContent = u.nombre;
+    const tp = el("td","n");
+    if (ed){ const i = el("input","pin pin-s"); i.value = u.pct == null ? "" : eur(u.pct, 2).replace(/,00$/, ""); i.placeholder = `resto ${eur(n.pct, 2).replace(/,00$/, "")}`; i.dataset.k = "vp" + u.id; i.title = "Vacío = el resto hasta el 100 %";
+      i.addEventListener("change", async () => { const v = parseNum(i.value); if (Number.isNaN(v) || (v != null && (v < 0 || v > 100))){ toast("Porcentaje entre 0 y 100"); i.value = u.pct == null ? "" : eur(u.pct, 2); return; } if (await guardar("pto_ventas_uen", u.id, { pct:v }, D)){ u.pct = v; render(); } }); tp.append(i); }
+    else tp.textContent = eur(n.pct, 2).replace(/,00$/, "") + " %" + (n.resto ? " (resto)" : "");
+    tr.append(tn, tp); for (const m of n.meses) tr.append(el("td","n",eur(m))); tr.append(el("td","n pto-b",eur(n.anual)));
+    const ta = el("td","pto-acc");
+    if (ed){
+      if (!n.niv){ const bs = el("button","btn small","＋ sublínea"); bs.title = `Añadir una línea dentro de ${u.nombre}`; bs.addEventListener("click", () => nuevaUen(u.id)); ta.append(bs); }
+      const bq = el("button","btn small danger","Quitar"); bq.addEventListener("click", async () => { if (!confirm(`¿Quitar «${u.nombre}»${V.uen.some(x => x.padre_id === u.id) ? " y sus sublíneas" : ""}?`)) return;
+        const r = await fz().from("pto_ventas_uen").delete().eq("id", u.id); if (r.error) return toast("No se ha podido quitar"); recargarDet(p.id); }); ta.append(bq);
+    }
+    tr.append(ta); tb.append(tr);
+  }
+  box.append(w);
+  async function nuevaUen(padre){
+    const nom = prompt(padre ? "Nombre de la sublínea:" : "Nombre de la unidad de negocio:", ""); if (nom === null || !nom.trim()) return;
+    const mx = Math.max(0, ...V.uen.filter(x => (x.padre_id ?? null) === padre).map(x => x.orden || 0));
+    const r = await fz().from("pto_ventas_uen").insert({ presupuesto_id:p.id, padre_id:padre, nombre:nom.trim(), pct:0, orden:mx + 10 }); if (r.error) return toast("No se ha podido añadir: " + r.error.message); recargarDet(p.id);
+  }
+  if (ed){ const bar = el("div","pto-dbar"), b = el("button","btn","Añadir unidad de negocio"); b.addEventListener("click", () => nuevaUen(null)); bar.append(b); box.append(bar); }
+  for (const a of [...new Set(C.avisos)]) box.append(el("p","pto-aviso", a));
+  box.append(el("p","hint",`Ventas de cada mes = ventas anuales × días laborables del mes / días laborables del año (${eur(C.td, 2).replace(/,00$/, "")}). Cada unidad de negocio es un % de su nivel (las sublíneas, de su unidad); la línea con el % vacío se lleva el resto hasta el 100 %.`));
 }
 
 // ---------- Personal de estructura (RRHH) ----------
