@@ -6,7 +6,7 @@
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 
-const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), hasta:null, pyg:new Map(), plegEst:new Set(), plegGas:new Set(), apu:new Map(), desgAnio:null };
+const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), hasta:null, pyg:new Map(), plegEst:new Set(), plegGas:new Set(), apu:new Map() };
 const fz = () => sb.schema("finanzas");
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const GRUPOS = { "621":"Arrendamientos y cánones", "622":"Reparaciones y conservación", "623":"Servicios de profesionales independientes",
@@ -89,7 +89,7 @@ async function cargarDet(id){
       for (const x of bt.data || []) base.rrhh[x.clasificacion] += +x.coste_anual || 0;
     }
     const det = new Map(); for (const x of d.data){ numRow(x, ["importe_anual"]); if (!det.has(x.gasto_id)) det.set(x.gasto_id, []); det.get(x.gasto_id).push(x); }
-    try { await cargarReal([p.anio - 2, p.anio - 1]); } catch(e){ console.warn("Sin datos reales", e); }
+    try { await cargarReal([p.anio - 1]); } catch(e){ console.warn("Sin datos reales", e); }
     try { await cargarPyg(p.anio - 2); } catch(e){ console.warn("Sin cierre", e); }
     P.det.set(id, { p, gastos:g.data.map(x => numRow(x, ["base_anual","pct","importe_manual"])), detalle:det, personas, totales, base });
   } catch(e){ console.error(e); toast("No se ha podido cargar el presupuesto."); P.det.set(id, { error:true }); }
@@ -557,7 +557,7 @@ async function cargarReal(anios){
   if (c.error) throw c.error;
   for (const a of falta) P.real.set(a, { filas: r.filter(x => x.anio === a).map(x => ({ ...x, importe:+x.importe || 0 })), meta: (c.data || []).find(x => x.anio === a) || null });
 }
-// Años que se comparan con un presupuesto del año N: N-2 (completo) y N-1 (en curso)
+// Real del año N-1 (en curso) para un presupuesto del año N
 function realDe(D){
   const a1 = D.p.anio - 2, a2 = D.p.anio - 1, R1 = P.real.get(a1), R2 = P.real.get(a2);
   if (!R1 && !R2) return null;
@@ -570,42 +570,14 @@ function realDe(D){
 const sumMes = (F, hasta) => sum((F || []).filter(x => !hasta || x.mes <= hasta), x => x.importe);
 const MESC = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const varPct = (a, b) => !b ? "" : ((a - b) / Math.abs(b) * 100 > 0 ? "+" : "") + ((a - b) / Math.abs(b) * 100).toLocaleString("es-ES", { maximumFractionDigits:0 }) + " %";
-const varTd = (a, b) => { const d = a - b; return el("td","n" + (b && d / Math.abs(b) > 0.005 ? " pto-mas" : b && d / Math.abs(b) < -0.005 ? " pto-menos" : ""), varPct(a, b)); };
-// Celdas de real de una cuenta: año N-2 completo, N-2 y N-1 de enero al mes comparado, y variación
-function celdasReal(tr, RR, cuenta, nombre){
+// Celda de real de una cuenta: año N-1 de enero al mes elegido; al pulsar, el desglose por meses
+function celdasReal(tr, RR, cuenta, nombre, D){
   const F1 = RR.c1.get(cuenta), F2 = RR.c2.get(cuenta);
   const y1 = sumMes(F1), p1 = sumMes(F1, RR.hasta), p2 = sumMes(F2, RR.hasta);
-  const link = v => { const td = el("td","n pto-real"); if (!F1 && !F2){ td.textContent = ""; return td; } const a = el("a",null, eur(v)); a.href = "#"; a.title = "Ver por meses y por proveedor";
-    a.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); dlgRealCuenta(RR, cuenta, nombre); }); td.append(a); return td; };
-  tr.append(link(p1), link(p2), varTd(p2, p1));
+  const link = v => { const td = el("td","n pto-real"); if (!F2){ td.textContent = ""; return td; } const a = el("a",null, eur(v)); a.href = "#"; a.title = "Ver por meses, proveedores y asientos";
+    a.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); dlgDesglose(D, cuenta, nombre); }); td.append(a); return td; };
+  tr.append(link(p2));
   return { y1, p1, p2 };
-}
-function dlgRealCuenta(RR, cuenta, nombre){
-  const { dlg, f } = dialogo("dlgPtoReal", `${cuenta} ${nombre || ""}`, `Gasto real por mes (contabilidad, ficheros «Cierre ${RR.a1}» y «Cierre ${RR.a2}»).`);
-  dlg.style.maxWidth = "820px"; dlg.style.width = "96vw";
-  const F1 = RR.c1.get(cuenta) || [], F2 = RR.c2.get(cuenta) || [];
-  const w = el("div","tblwrap"), t = el("table","tbl"); w.append(t);
-  const hr = el("tr"); for (const h of ["Mes", String(RR.a1), String(RR.a2), "Dif.", "Var."]) hr.append(el("th", h === "Mes" ? null : "n", h)); t.createTHead().append(hr);
-  const tb = el("tbody"); t.append(tb);
-  for (let m = 1; m <= 12; m++){ const a = sumMes(F1.filter(x => x.mes === m)), b = sumMes(F2.filter(x => x.mes === m)); const tr = el("tr", m > RR.hasta ? "pto-fuera" : null);
-    tr.append(el("td",null,MESC[m-1]), el("td","n",eur(a)), el("td","n",eur(b)), difTd(b, a), varTd(b, a)); tb.append(tr); }
-  const p1 = sumMes(F1, RR.hasta), p2 = sumMes(F2, RR.hasta);
-  const t1 = el("tr","wk"); t1.append(el("td",null,`ene–${MESC[RR.hasta-1]}`), el("td","n",eur(p1)), el("td","n",eur(p2)), difTd(p2, p1), varTd(p2, p1)); tb.append(t1);
-  const t2 = el("tr","wk"); t2.append(el("td",null,"Año"), el("td","n",eur(sumMes(F1))), el("td","n",eur(sumMes(F2))), el("td"), el("td")); tb.append(t2);
-  f.append(w);
-  const provs = [...new Set([...F1, ...F2].map(x => x.proveedor || "(sin proveedor)"))];
-  if (provs.length > 1 || (provs.length === 1 && provs[0] !== "(sin proveedor)")){
-    f.append(el("h3","pto-h3","Por proveedor"));
-    const w2 = el("div","tblwrap"), t2b = el("table","tbl"); w2.append(t2b);
-    const h2 = el("tr"); for (const h of ["Proveedor", `${RR.a1} año`, `${RR.a1} ene–${MESC[RR.hasta-1]}`, `${RR.a2} ene–${MESC[RR.hasta-1]}`, "Var."]) h2.append(el("th", h === "Proveedor" ? null : "n", h)); t2b.createTHead().append(h2);
-    const b2 = el("tbody"); t2b.append(b2);
-    const filas = provs.map(pv => { const A = F1.filter(x => (x.proveedor || "(sin proveedor)") === pv), B = F2.filter(x => (x.proveedor || "(sin proveedor)") === pv); return { pv, y1:sumMes(A), p1:sumMes(A, RR.hasta), p2:sumMes(B, RR.hasta) }; }).sort((a, b) => b.p2 + b.y1 - a.p2 - a.y1);
-    for (const x of filas.filter(x => Math.abs(x.y1) + Math.abs(x.p1) + Math.abs(x.p2) >= 0.5)){ const tr = el("tr"); tr.append(el("td",null,x.pv), el("td","n",eur(x.y1)), el("td","n",eur(x.p1)), el("td","n",eur(x.p2)), varTd(x.p2, x.p1)); b2.append(tr); }
-    f.append(w2);
-  }
-  f.append(el("p","hint", `En gris, meses posteriores a ${MESC[RR.hasta-1]} (no entran en la comparación).` + (RR.R2 && RR.R2.meta && RR.R2.meta.nota ? " " + RR.R2.meta.nota : "")));
-  const a = el("div","actions"); const c = el("button","btn primary","Cerrar"); c.type = "button"; c.addEventListener("click", () => dlg.close()); a.append(c); f.append(a);
-  dlg.showModal();
 }
 // Proveedor del detalle del presupuesto ↔ proveedor de contabilidad: por palabras del proveedor o del concepto
 const normTxt = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ");
@@ -645,7 +617,7 @@ function tabGastos(box, D){
     const fd = el("div","fld"); const s = el("select"); s.dataset.k = "pto-hasta";
     for (let m = 1; m <= 12; m++) s.append(new Option(`enero – ${["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"][m-1]}`, m));
     s.value = RR.hasta; s.addEventListener("change", () => { P.hasta = +s.value; render(); });
-    fd.append(el("span",null,`Real ${RR.a1} y ${RR.a2}: meses comparados`), s); ctl.append(fd);
+    fd.append(el("span",null,`Real ${RR.a2}: meses`), s); ctl.append(fd);
   }
   box.append(ctl);
   if (RR && RR.R2 && RR.R2.meta && RR.R2.meta.nota) box.append(el("p","hint",`Real ${RR.a2}: ${RR.R2.meta.nota}`));
@@ -653,7 +625,7 @@ function tabGastos(box, D){
   const w = el("div","tblwrap pto-scroll"), t = el("table","tbl pto-gas"); w.append(t);
   const mc = RR ? MESC[RR.hasta - 1] : "";
   const H = [["Cuenta",0],["Descripción",0],["Base",1],["%",1],["Calculado",1],["Importe a mano",1],["Anual",1,"pto"],["Mes de referencia",1,"pto"]];
-  if (RR) H.push([`Real ${RR.a1} ene–${mc}`,1],[`Real ${RR.a2} ene–${mc}`,1],["Var.",1]);
+  if (RR) H.push([`Real ${RR.a2} ene–${mc}`,1]);
   if (B) H.push(["Base del año",1],["Dif.",1]); H.push(["Proveedores",0]);
   // Cabecera en dos filas: «Presupuesto AAAA» agrupa Anual y Mes de referencia
   const thead = t.createTHead(), hr = el("tr","pto-h1"), hr2 = el("tr","pto-h2"); let grp = false;
@@ -667,7 +639,7 @@ function tabGastos(box, D){
   const enPto = new Set(D.gastos.map(g => g.cuenta));
   // Cuentas con gasto real (fijo) que no están en el presupuesto
   const fuera = new Map();
-  if (RR) for (const [cta, F] of [...RR.c1, ...RR.c2]) if (cta.startsWith("62") && !enPto.has(cta) && !F.every(x => ANALITICA_VARIABLE.has(x.analitica))) fuera.set(cta, F[0].cuenta_nombre);
+  if (RR) for (const [cta, F] of RR.c2) if (cta.startsWith("62") && !enPto.has(cta) && !F.every(x => ANALITICA_VARIABLE.has(x.analitica))) fuera.set(cta, F[0].cuenta_nombre);
   const grupos = [...new Set([...D.gastos.map(g => g.grupo), ...[...fuera.keys()].map(c => c.slice(0,3))])].sort();
   let tot = 0, totB = 0; const TR = { y1:0, p1:0, p2:0 };
   for (const gr of grupos){
@@ -700,7 +672,7 @@ function tabGastos(box, D){
       tr.append(el("td","n" + (g.importe_manual != null ? " pto-tachado" : ""), eur(c.calculado)));
       tr.append(celdaNum(g.importe_manual, ed, async n => { if (await guardar("pto_gastos", g.id, { importe_manual:n }, D)){ g.importe_manual = n; render(); } }, { vacio:true, ph:"—", title:"Importe anual a dedo; vacío = el calculado", key:`m${g.id}`, cls: g.importe_manual != null ? "pto-propio" : "" }));
       tr.append(el("td","n pto-b",eur(c.importe)), el("td","n",eur(c.importe / 12)));
-      if (RR){ const r = celdasReal(tr, RR, g.cuenta, g.descripcion || nomCont); RG.y1 += r.y1; RG.p1 += r.p1; RG.p2 += r.p2; }
+      if (RR){ const r = celdasReal(tr, RR, g.cuenta, nomCont || g.descripcion, D); RG.y1 += r.y1; RG.p1 += r.p1; RG.p2 += r.p2; }
       if (B){ const b = B.gastos.get(g.cuenta); tr.append(el("td","n", b == null ? "nueva" : eur(b)), difTd(c.importe, b ?? 0)); }
       // Solo las cuentas con subnivel (detalle por proveedor) se despliegan
       const tdv = el("td","pto-prov");
@@ -722,21 +694,21 @@ function tabGastos(box, D){
         tda.append(ba); }
       const tdc2 = el("td","pto-cta-cod pto-click",cta); tdc2.title = "Ver el detalle por meses, proveedores y asientos"; tdc2.addEventListener("click", () => dlgDesglose(D, cta, nm));
       tr.append(tdc2, td2, tda);
-      const r = celdasReal(tr, RR, cta, nm); RG.y1 += r.y1; RG.p1 += r.p1; RG.p2 += r.p2;
+      const r = celdasReal(tr, RR, cta, nm, D); RG.y1 += r.y1; RG.p1 += r.p1; RG.p2 += r.p2;
       if (B) tr.append(el("td"), el("td")); tr.append(el("td"));
       filasGrupo.push(tr);
     }
-    if (RR){ trg.append(el("td","n",eur(RG.p1)), el("td","n",eur(RG.p2)), varTd(RG.p2, RG.p1)); TR.y1 += RG.y1; TR.p1 += RG.p1; TR.p2 += RG.p2; }
+    if (RR){ trg.append(el("td","n",eur(RG.p2))); TR.y1 += RG.y1; TR.p1 += RG.p1; TR.p2 += RG.p2; }
     if (B) trg.append(el("td","n",eur(bG)), difTd(sG, bG)); trg.append(el("td"));
     tb.append(trg); if (!P.plegGas.has(gr)) tb.append(...filasGrupo);
   }
   const tf = el("tr","wk"); const tdt = el("td",null,"Total gastos de explotación"); tdt.colSpan = 6; tf.append(tdt, el("td","n",eur(tot)), el("td","n",eur(tot / 12)));
-  if (RR) tf.append(el("td","n",eur(TR.p1)), el("td","n",eur(TR.p2)), varTd(TR.p2, TR.p1));
+  if (RR) tf.append(el("td","n",eur(TR.p2)));
   if (B) tf.append(el("td","n",eur(totB)), difTd(tot, totB)); tf.append(el("td")); tb.append(tf);
   box.append(w);
   box.append(el("p","hint",`Presupuesto anual = importe a mano si lo hay; si no, base × (1 + %). El % vacío toma el del presupuesto (${pctf(p.ipc_pct)}). En azul, valores propios de la cuenta. La base puede ser anual o el importe de un mes (× 12). Pulsa la cuenta para ver su detalle del año anterior por meses, proveedores y asientos.` +
-    (RR ? ` Real = gasto contabilizado (ficheros «Cierre ${RR.a1}» y «Cierre ${RR.a2}», hoja Combinar1, sin el asiento de cierre). Se comparan los mismos meses de los dos años (enero a ${mc}); pulsa un importe real para verlo por meses y por proveedor. Las cuentas de comisiones, transportes de ventas y promociones no salen aquí: son gastos variables.` : "") +
-    " Las cuentas con detalle por proveedor se despliegan en «Proveedores» con la comparación por proveedor."));
+    (RR ? ` Real = gasto contabilizado de ${RR.a2} de enero a ${mc} (fichero «Cierre ${RR.a2}», hoja Combinar1); pulsa el importe o la cuenta para verlo por meses, proveedores y asientos. Las cuentas de comisiones, transportes de ventas y promociones no salen aquí: son gastos variables.` : "") +
+    " Las cuentas con detalle por proveedor se despliegan en «Proveedores» con el real por proveedor."));
 }
 // Base de la cuenta: importe anual, o el de un mes (× 12), como en el Excel de presupuesto
 function celdaBase(D, g, ed){
@@ -756,11 +728,9 @@ function celdaBase(D, g, ed){
 }
 // Detalle real de una cuenta por meses: proveedor ▸ asiento y texto (como la tabla dinámica del cierre)
 async function dlgDesglose(D, cuenta, nombre){
-  const anios = [D.p.anio - 1, D.p.anio - 2];
-  let anio = P.desgAnio && anios.includes(P.desgAnio) ? P.desgAnio : anios[0];
-  const { dlg, f } = dialogo("dlgPtoDesg", `${cuenta} ${(nombre || "").trim()}`, "Gasto contabilizado por meses (ficheros «Cierre», hoja Combinar1; gastos en positivo). Pulsa un proveedor para ver sus asientos.");
+  const anio = D.p.anio - 1;
+  const { dlg, f } = dialogo("dlgPtoDesg", `${cuenta} ${(nombre || "").trim()} · ${anio}`, `Gasto contabilizado de ${anio} por meses (fichero «Cierre ${anio}», hoja Combinar1; gastos en positivo). Pulsa un proveedor para ver sus asientos.`);
   dlg.style.maxWidth = "1400px"; dlg.style.width = "98vw";
-  const bar = el("div","pto-dbar"); const sel = el("select"); for (const a of anios) sel.append(new Option(String(a), a)); sel.value = anio; bar.append(el("span","hint","Año"), sel); f.append(bar);
   const cont = el("div"); f.append(cont);
   const ac = el("div","actions"); const c = el("button","btn primary","Cerrar"); c.type = "button"; c.addEventListener("click", () => dlg.close()); ac.append(c); f.append(ac);
   dlg.showModal();
@@ -788,7 +758,6 @@ async function dlgDesglose(D, cuenta, nombre){
     const tt = el("tr","wk"); const tdt = el("td",null,`Total ${cuenta}`); tdt.colSpan = 3; tt.append(tdt); celdas(tt, F); tb.append(tt);
     cont.append(w);
   };
-  sel.addEventListener("change", () => { anio = +sel.value; P.desgAnio = anio; abiertos.clear(); pinta(); });
   pinta();
 }
 const difTd = (a, b) => { const d = a - b; return el("td","n" + (d > 0.5 ? " pto-mas" : d < -0.5 ? " pto-menos" : ""), Math.abs(d) < 0.5 ? "" : (d > 0 ? "+" : "") + eur(d)); };
@@ -798,7 +767,7 @@ function filaDetalle(D, g, dets, c, nc, RR){
   const cab = el("tr","pto-det pto-dcab"); const tdx = el("td"); tdx.colSpan = nc; const box = el("div","pto-dbox");
   // Proveedores reales de la cuenta y su correspondencia con las líneas del presupuesto
   const F1 = RR ? RR.c1.get(g.cuenta) || [] : [], F2 = RR ? RR.c2.get(g.cuenta) || [] : [];
-  const provsReal = [...new Set([...F1, ...F2].map(x => x.proveedor).filter(Boolean))];
+  const provsReal = [...new Set(F2.map(x => x.proveedor).filter(Boolean))];
   const emp = RR ? emparejar(dets, provsReal) : new Map();
   const t = el("table","pto-dtbl"); const hr = el("tr");
   const HD = [["Proveedor",0],["Concepto",0],["Importe anual",1],["Mensual",1],["Nota",0]];
@@ -833,14 +802,14 @@ function filaDetalle(D, g, dets, c, nc, RR){
   if (RR && provsReal.length){
     box.append(el("h3","pto-h3",`Real por proveedor (contabilidad) y presupuesto`));
     const t2 = el("table","pto-dtbl"); const h2 = el("tr");
-    for (const [h, n] of [["Proveedor en contabilidad",0],[`${RR.a1} ene–${MESC[RR.hasta-1]}`,1],[`${RR.a2} ene–${MESC[RR.hasta-1]}`,1],["Var.",1],["Presupuesto (líneas)",1]]) h2.append(el("th", n ? "n" : null, h));
+    for (const [h, n] of [["Proveedor en contabilidad",0],[`Real ${RR.a2} ene–${MESC[RR.hasta-1]}`,1],["Presupuesto (líneas)",1]]) h2.append(el("th", n ? "n" : null, h));
     t2.createTHead().append(h2); const b2 = el("tbody"); t2.append(b2);
-    const filas = provsReal.map(pv => { const A = F1.filter(x => x.proveedor === pv), Bq = F2.filter(x => x.proveedor === pv);
-      const pres = dets.filter(d => emp.get(d.id) === pv); return { pv, y1:sumMes(A), p1:sumMes(A, RR.hasta), p2:sumMes(Bq, RR.hasta), pres, ppto:sum(pres, d => d.importe_anual) }; })
-      .sort((a, b2x) => (b2x.p2 + b2x.y1) - (a.p2 + a.y1));
-    for (const x of filas){ const tr = el("tr"); tr.append(el("td",null,x.pv), el("td","n",eur(x.p1)), el("td","n",eur(x.p2)), varTd(x.p2, x.p1), el("td","n", x.pres.length ? eur(x.ppto) : "—")); b2.append(tr); }
+    const filas = provsReal.map(pv => { const Bq = F2.filter(x => x.proveedor === pv);
+      const pres = dets.filter(d => emp.get(d.id) === pv); return { pv, p2:sumMes(Bq, RR.hasta), pres, ppto:sum(pres, d => d.importe_anual) }; })
+      .sort((a, b2x) => b2x.p2 - a.p2);
+    for (const x of filas){ const tr = el("tr"); tr.append(el("td",null,x.pv), el("td","n",eur(x.p2)), el("td","n", x.pres.length ? eur(x.ppto) : "—")); b2.append(tr); }
     const sinPar = dets.filter(d => !emp.get(d.id));
-    if (sinPar.length){ const tr = el("tr"); tr.append(el("td","pto-desc2",`Líneas del presupuesto sin proveedor en contabilidad: ${sinPar.map(d => d.proveedor || d.concepto || "—").join(", ")}`), el("td"), el("td"), el("td"), el("td","n",eur(sum(sinPar, d => d.importe_anual))));
+    if (sinPar.length){ const tr = el("tr"); tr.append(el("td","pto-desc2",`Líneas del presupuesto sin proveedor en contabilidad: ${sinPar.map(d => d.proveedor || d.concepto || "—").join(", ")}`), el("td"), el("td","n",eur(sum(sinPar, d => d.importe_anual))));
       tr.firstChild.colSpan = 1; b2.append(tr); }
     box.append(t2, el("p","hint","La correspondencia entre las líneas del presupuesto y los proveedores de contabilidad se hace por palabras del proveedor o del concepto (por ejemplo «Arval» con «ARVAL SERVICE LEASE, S.A.»). Si no coincide, cambia el nombre del proveedor en la línea."));
   }
