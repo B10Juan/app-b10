@@ -173,3 +173,8 @@ cabecera fija; los encargados de sección no se cargan (se presupuestan en M.O.D
 grupos de 3 dígitos, base anual o «mes × 12» (migración 37: `base_tipo`, `base_mes`), sin la columna del año N-2
 completo, nombre de cuenta de contabilidad (no editable) y, al pulsar la cuenta, el detalle por meses, proveedores y
 asientos (tabla `finanzas.real_apuntes`). Cabecera del presupuesto con los porcentajes junto al título.
+
+### v0.23.1
+Gastos de explotación: sin comparación con el año N-2; solo el real del año N-1 (enero al mes elegido). El importe real,
+la cuenta y la descripción abren el desglose del año N-1 por meses, proveedores y asientos. El detalle por proveedor
+compara las líneas del presupuesto con el real N-1.
