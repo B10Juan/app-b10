@@ -113,7 +113,7 @@ async function cargarDet(id){
       for (const x of bt.data || []) base.rrhh[x.clasificacion] += +x.coste_anual || 0;
     }
     const det = new Map(); for (const x of d.data){ numRow(x, ["importe_anual"]); if (!det.has(x.gasto_id)) det.set(x.gasto_id, []); det.get(x.gasto_id).push(x); }
-    try { await cargarReal([p.anio - 1]); } catch(e){ console.warn("Sin datos reales", e); }
+    try { await cargarReal([p.anio - 2, p.anio - 1]); } catch(e){ console.warn("Sin datos reales", e); }
     const [vv, vu] = await Promise.all([fz().from("pto_ventas").select("*").eq("presupuesto_id", id).maybeSingle(), fz().from("pto_ventas_uen").select("*").eq("presupuesto_id", id).order("orden").order("id")]);
     if (vv.error) throw vv.error; if (vu.error) throw vu.error;
     const ventas = { v: vv.data ? { ...vv.data, importe_anual:+vv.data.importe_anual || 0, dias:(vv.data.dias || []).map(x => +x || 0) } : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
@@ -326,7 +326,15 @@ function tabResumen(box, D){
   fila("Gastos variables", null, { cls:"wk", ...pend });
   fila("Consumos", null, { niv:1, ...pend });
   fila("M.O.D · mano de obra directa (con ETT)", null, { niv:1, ...pend });
-  fila("Otros: comisiones, transporte y promociones de venta", null, { niv:1, ...pend });
+  // Costes de ventas («E. Coste de Ventas» de la analítica): comisiones, promociones y transportes, por cuenta contable
+  fila("Costes de ventas", null, { niv:1, ...pend });
+  const ctasCV = new Map();   // analítica -> Map(cuenta -> nombre), con las cuentas que han tenido gasto en los años cargados
+  for (const R of [P.real.get(D.p.anio - 2), P.real.get(D.p.anio - 1)]) for (const x of (R ? R.filas : [])) if (ANALITICA_VARIABLE.has(x.analitica)){
+    if (!ctasCV.has(x.analitica)) ctasCV.set(x.analitica, new Map()); ctasCV.get(x.analitica).set(x.cuenta, (x.cuenta_nombre || "").trim()); }
+  for (const [an, lab] of [["3, Comisiones","Comisiones"],["4. Promociones","Promociones"],["5. Transportes Ventas","Transportes de ventas"]]){
+    fila(lab, null, { niv:2, pendTxt:"" });
+    for (const [cta, nom] of [...(ctasCV.get(an) || new Map())].sort()) fila(`${cta} · ${nom}`, null, { niv:3, pendTxt:"" });
+  }
   fila("Fijos", T.est + T.gas, { cls:"wk", base: B ? bEst + bGas : null });
   fila("Personal de estructura", T.est, { niv:1, cls:"pto-sub", base:bEst, link:"estructura" });
   fila(CLASIF_TXT["M.O.E"], T.rr["M.O.E"], { niv:2, base: B ? B.rrhh["M.O.E"] : null, nota: T.np["M.O.E"] ? `${T.np["M.O.E"]} ${T.np["M.O.E"] === 1 ? "persona" : "personas"}` : null });
