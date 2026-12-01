@@ -6,7 +6,7 @@
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 
-const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), hasta:null, plegEst:new Set(), plegGas:new Set(), apu:new Map() };
+const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), apu:new Map() };
 const fz = () => sb.schema("finanzas");
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const GRUPOS = { "621":"Arrendamientos y cánones", "622":"Reparaciones y conservación", "623":"Servicios de profesionales independientes",
@@ -557,11 +557,10 @@ async function cargarReal(anios){
 function realDe(D){
   const a1 = D.p.anio - 2, a2 = D.p.anio - 1, R1 = P.real.get(a1), R2 = P.real.get(a2);
   if (!R1 && !R2) return null;
-  const hastaDef = (R2 && R2.meta && R2.meta.hasta_mes) || 12;
-  const hasta = P.hasta || hastaDef;
+  const hasta = 12;   // todo lo que hay en el fichero del año
   const f1 = R1 ? R1.filas : [], f2 = R2 ? R2.filas : [];
   const idx = (F) => { const m = new Map(); for (const x of F){ if (!m.has(x.cuenta)) m.set(x.cuenta, []); m.get(x.cuenta).push(x); } return m; };
-  return { a1, a2, hasta, hastaDef, R1, R2, c1:idx(f1), c2:idx(f2) };
+  return { a1, a2, hasta, R1, R2, c1:idx(f1), c2:idx(f2) };
 }
 const sumMes = (F, hasta) => sum((F || []).filter(x => !hasta || x.mes <= hasta), x => x.importe);
 const MESC = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -602,25 +601,13 @@ function celdaNum(val, ed, onSave, o = {}){
 
 function tabGastos(box, D){
   const p = D.p, ed = puedeEd(), B = D.base, RR = realDe(D);
-  const ctl = el("div","ctrl");
-  if (ed){ const ab = el("button","btn","Añadir cuenta"); ab.addEventListener("click", () => dlgCuenta(D)); ctl.append(ab); }
-  const exp = el("button","btn", P.abiertas.size ? "Plegar todos los detalles" : "Desplegar los detalles");
-  exp.addEventListener("click", () => { if (P.abiertas.size) P.abiertas.clear(); else for (const g of D.gastos) if ((D.detalle.get(g.id) || []).length) P.abiertas.add(g.id); render(); }); ctl.append(exp);
-  const pg = el("button","btn", P.plegGas.size ? "Desplegar las cuentas" : "Plegar por grupos de 3 dígitos");
-  pg.addEventListener("click", () => { if (P.plegGas.size) P.plegGas.clear(); else for (const g of D.gastos) P.plegGas.add(g.grupo); render(); }); ctl.append(pg);
-  if (RR){
-    const fd = el("div","fld"); const s = el("select"); s.dataset.k = "pto-hasta";
-    for (let m = 1; m <= 12; m++) s.append(new Option(`enero – ${["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"][m-1]}`, m));
-    s.value = RR.hasta; s.addEventListener("change", () => { P.hasta = +s.value; render(); });
-    fd.append(el("span",null,`Real ${RR.a2}: meses`), s); ctl.append(fd);
-  }
-  box.append(ctl);
   if (RR && RR.R2 && RR.R2.meta && RR.R2.meta.nota) box.append(el("p","hint",`Real ${RR.a2}: ${RR.R2.meta.nota}`));
-  if (!D.gastos.length){ box.append(el("div","card empty", ed ? "Sin cuentas. Añádelas con «Añadir cuenta» o copia este presupuesto de la base." : "Sin cuentas.")); return; }
+  // «Añadir cuenta», debajo de la tabla
+  const pie = el("div","pto-dbar"); if (ed){ const ab = el("button","btn","Añadir cuenta"); ab.addEventListener("click", () => dlgCuenta(D)); pie.append(ab); }
+  if (!D.gastos.length){ box.append(el("div","card empty", ed ? "Sin cuentas. Añádelas con «Añadir cuenta» o copia este presupuesto de la base." : "Sin cuentas."), pie); return; }
   const w = el("div","tblwrap pto-scroll"), t = el("table","tbl pto-gas"); w.append(t);
-  const mc = RR ? MESC[RR.hasta - 1] : "";
   const H = [["Cuenta",0],["Descripción",0],["Base",1],["%",1],["Calculado",1],["Importe a mano",1],["Anual",1,"pto"],["Mes de referencia",1,"pto"]];
-  if (RR) H.push([`Real ${RR.a2} ene–${mc}`,1]);
+  if (RR) H.push([`Real ${RR.a2}`,1]);
   if (B) H.push(["Base del año",1],["Dif.",1]); H.push(["Proveedores",0]);
   // Cabecera en dos filas: «Presupuesto AAAA» agrupa Anual y Mes de referencia
   const thead = t.createTHead(), hr = el("tr","pto-h1"), hr2 = el("tr","pto-h2"); let grp = false;
@@ -700,9 +687,9 @@ function tabGastos(box, D){
   const tf = el("tr","wk"); const tdt = el("td",null,"Total gastos de explotación"); tdt.colSpan = 6; tf.append(tdt, el("td","n",eur(tot)), el("td","n",eur(tot / 12)));
   if (RR) tf.append(el("td","n",eur(TR.p2)));
   if (B) tf.append(el("td","n",eur(totB)), difTd(tot, totB)); tf.append(el("td")); tb.append(tf);
-  box.append(w);
+  box.append(w, pie);
   box.append(el("p","hint",`Presupuesto anual = importe a mano si lo hay; si no, base × (1 + %). El % vacío toma el del presupuesto (${pctf(p.ipc_pct)}). En azul, valores propios de la cuenta. La base puede ser anual o el importe de un mes (× 12). Pulsa la cuenta para ver su detalle del año anterior por meses, proveedores y asientos.` +
-    (RR ? ` Real = gasto contabilizado de ${RR.a2} de enero a ${mc} (fichero «Cierre ${RR.a2}», hoja Combinar1); pulsa el importe o la cuenta para verlo por meses, proveedores y asientos. Las cuentas de comisiones, transportes de ventas y promociones no salen aquí: son gastos variables.` : "") +
+    (RR ? ` Real = todo el gasto contabilizado de ${RR.a2} que hay en el fichero «Cierre ${RR.a2}» (hoja Combinar1); pulsa el importe o la cuenta para verlo por meses, proveedores y asientos. Las cuentas de comisiones, transportes de ventas y promociones no salen aquí: son gastos variables.` : "") +
     " Las cuentas con detalle por proveedor se despliegan en «Proveedores» con el real por proveedor."));
 }
 // Base de la cuenta: importe anual, o el de un mes (× 12), como en el Excel de presupuesto
@@ -766,7 +753,7 @@ function filaDetalle(D, g, dets, c, nc, RR){
   const emp = RR ? emparejar(dets, provsReal) : new Map();
   const t = el("table","pto-dtbl"); const hr = el("tr");
   const HD = [["Proveedor",0],["Concepto",0],["Importe anual",1],["Mensual",1],["Nota",0]];
-  if (RR) HD.push(["Proveedor en contabilidad",0],[`Real ${RR.a2} ene–${MESC[RR.hasta-1]}`,1]);
+  if (RR) HD.push(["Proveedor en contabilidad",0],[`Real ${RR.a2}`,1]);
   HD.push(["",0]);
   for (const [h, n] of HD) hr.append(el("th", n ? "n" : null, h)); t.createTHead().append(hr);
   const b = el("tbody"); t.append(b);
@@ -797,7 +784,7 @@ function filaDetalle(D, g, dets, c, nc, RR){
   if (RR && provsReal.length){
     box.append(el("h3","pto-h3",`Real por proveedor (contabilidad) y presupuesto`));
     const t2 = el("table","pto-dtbl"); const h2 = el("tr");
-    for (const [h, n] of [["Proveedor en contabilidad",0],[`Real ${RR.a2} ene–${MESC[RR.hasta-1]}`,1],["Presupuesto (líneas)",1]]) h2.append(el("th", n ? "n" : null, h));
+    for (const [h, n] of [["Proveedor en contabilidad",0],[`Real ${RR.a2}`,1],["Presupuesto (líneas)",1]]) h2.append(el("th", n ? "n" : null, h));
     t2.createTHead().append(h2); const b2 = el("tbody"); t2.append(b2);
     const filas = provsReal.map(pv => { const Bq = F2.filter(x => x.proveedor === pv);
       const pres = dets.filter(d => emp.get(d.id) === pv); return { pv, p2:sumMes(Bq, RR.hasta), pres, ppto:sum(pres, d => d.importe_anual) }; })
