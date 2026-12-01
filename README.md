@@ -138,3 +138,16 @@ La app se publica con **GitHub Pages** desde la rama `main` (carpeta raíz): htt
 Cada cambio que llega a `main` se publica solo en uno o dos minutos. El repositorio es público: no subas nunca
 datos de la empresa, contraseñas ni la clave secreta de Supabase. Los datos están protegidos por el inicio de
 sesión y las reglas RLS de Supabase.
+
+## Finanzas · Presupuestos (v0.21.0)
+
+Módulo `presupuestos` (migración 34, esquema `finanzas`, que hay que añadir a Settings > Data API > Exposed schemas).
+Presupuestos con nombre agrupados por año; cada año tiene una **Base** y los demás se crean copiándola (u otro
+presupuesto). Uno por año puede ser el **oficial**. Formato analítico; en esta versión, los **fijos**:
+- **Coste de estructura** (M.O.E + M.O.I): una línea por persona, cargada de su última nómina sin incidencias
+  (bruto + prorrata paga de verano, SS empresa). Coste = (bruto × (1 + % incremento) + SS) × meses; SS con el tipo de la
+  nómina, o fija si cotiza por el tope. El bruto se puede escribir a mano. El detalle por persona solo lo ven quienes
+  tienen también el permiso «rrhh».
+- **Gastos de explotación** (62x): base anual por cuenta × (1 + % IPC del presupuesto o de la cuenta), o importe a mano;
+  detalle opcional por proveedor/concepto, que puede ser la base de la cuenta.
+La base de la hoja «62» se carga con el script `34b_base_gastos_hoja62.sql` (son datos: no se sube al repositorio).
