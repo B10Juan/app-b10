@@ -192,3 +192,9 @@ desde las nóminas (bruto, IT, SS empresa, paga extra, indemnización y coste to
 ### v0.24.1
 Gastos de explotación: sin los botones de desplegar/plegar ni el selector de meses; el real del año N-1 toma todo lo
 contabilizado en el fichero del cierre. «Añadir cuenta» pasa debajo de la tabla. Cabeceras de la tabla en una sola línea.
+
+### v0.25.0
+Presupuestos: pestaña **Ventas**. Importe anual repartido por meses según los días laborables de cada mes (editables) y
+reparto por unidad de negocio en % con sublíneas (la línea con el % vacío se lleva el resto). El resumen analítico
+muestra las ventas y su reparto. Migración 39: `pto_ventas`, `pto_ventas_uen` y copia de las ventas al copiar un
+presupuesto.
