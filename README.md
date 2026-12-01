@@ -188,3 +188,7 @@ Personal de estructura: coste de cada persona por meses. Al pulsar una persona s
 presupuesto (el calculado, que se puede cambiar mes a mes, p. ej. una baja) y su coste real del año anterior por meses
 desde las nóminas (bruto, IT, SS empresa, paga extra, indemnización y coste total). Migración 38: `importes_mes`
 (12 importes; vacío = el calculado) y vistas `v_pto_personas` / `v_pto_personas_totales` con el coste anual por meses.
+
+### v0.24.1
+Gastos de explotación: sin los botones de desplegar/plegar ni el selector de meses; el real del año N-1 toma todo lo
+contabilizado en el fichero del cierre. «Añadir cuenta» pasa debajo de la tabla. Cabeceras de la tabla en una sola línea.
