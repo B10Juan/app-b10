@@ -779,6 +779,25 @@ function tabCostePuesto(box){
   box.append(el("p","hint",`Coste imputado = coste del mes (nómina con la prorrata de la paga de verano${R.indem ? " e indemnizaciones" : ""}; ETT: factura repartida por días de contrato, estimado) + ajuste de vacaciones + ajuste de bolsa de horas + ajuste por días efectivos (coste anual estimado / días laborables del año × días laborables del mes − nómina del mes; solo M.O.D). Se reparte entre los puestos por las horas efectivamente trabajadas en cada uno cada día (si un mes no trabajó, por su jornada en plantilla). Pulsa un importe para ver cómo se ha calculado; pulsa el nombre para abrir la ficha o agrupar. En rojo, importes negativos (meses de vacaciones o de recuperación de horas). El cuadre con la nómina y la provisión por secciones está en «Cuadre y provisión».`));
 }
 // ---------- Cuadre: de la nómina al coste imputado, por secciones, y provisión acumulada ----------
+// Cuadre: agrupar y desagrupar por conceptos. Un título pliega su apartado; una línea de total («= …») pliega las líneas que suma (las de encima).
+function plegarConceptos(tb, box){
+  if (!R.plegC) R.plegC = new Set();
+  const filas = [...tb.rows], grupos = []; let tit = null, pend = [];
+  for (const tr of filas){ const k = tr.dataset.k, lab = tr.cells[0].textContent.trim();
+    if (k === "tit"){ tit = { id:"t:" + lab, tr, hijos:[] }; grupos.push(tit); pend = []; continue; }
+    if (tit) tit.hijos.push(tr);
+    if (k === "b"){ if (pend.length){ grupos.push({ id:"b:" + lab, tr, hijos:pend }); } pend = []; } else pend.push(tr); }
+  const aplicar = () => { for (const tr of filas) tr.style.display = "";
+    for (const g of grupos){ const c = R.plegC.has(g.id); g.chev.textContent = c ? "▸ " : "▾ "; if (c) for (const h of g.hijos) h.style.display = "none"; } };
+  for (const g of grupos){ const td = g.tr.cells[0]; g.chev = el("span","chev"); td.prepend(g.chev); td.style.cursor = "pointer"; td.title = "Pulsa para agrupar o desagrupar";
+    td.addEventListener("click", e => { e.stopPropagation(); R.plegC.has(g.id) ? R.plegC.delete(g.id) : R.plegC.add(g.id); aplicar(); }); }
+  const cc = el("div"); cc.style.cssText = "display:flex;gap:8px;margin:0 0 8px";
+  const b1 = el("button","btn small","Desagrupar todo"); b1.type = "button"; b1.addEventListener("click", () => { R.plegC.clear(); aplicar(); });
+  const b2 = el("button","btn small","Solo totales"); b2.type = "button"; b2.title = "Agrupa las líneas de detalle bajo sus totales"; b2.addEventListener("click", () => { R.plegC.clear(); for (const g of grupos) if (g.id.startsWith("b:")) R.plegC.add(g.id); aplicar(); });
+  const b3 = el("button","btn small","Solo apartados"); b3.type = "button"; b3.addEventListener("click", () => { R.plegC.clear(); for (const g of grupos) if (g.id.startsWith("t:")) R.plegC.add(g.id); aplicar(); });
+  cc.append(b1, b2, b3); box.append(cc);
+  aplicar();
+}
 // tabla con su propio desplazamiento: la fila de títulos queda fija al bajar
 function fijarCabecera(tw){ tw.style.maxHeight = "calc(100vh - 150px)"; tw.style.overflow = "auto"; requestAnimationFrame(() => { for (const th of tw.querySelectorAll("thead th")){ th.style.position = "sticky"; th.style.top = "0"; th.style.zIndex = th.cellIndex === 0 ? "3" : "2"; } }); }
 function tabCuadre(box){
@@ -797,7 +816,7 @@ function tabCuadre(box){
   const mes = Hc.map(Hn => agC(Hn, [i0])), acu = Hc.map(Hn => agC(Hn, hasta)), mesT = agC(H, [i0]), acuT = agC(H, hasta);
   const tw = el("div","tblwrap"); fijarCabecera(tw); const t = el("table","tbl fija"); const hr = el("tr"); hr.append(el("th",null,`Cuadre de ${mesLab(F.mes)}`)); for (const k of cols) hr.append(el("th","n",k)); hr.append(el("th","n","Total")); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody");
-  const linea = (lab, f, o) => { o = o || {}; const tr = el("tr", o.b ? "wk" : null); const td = el("td",null,lab); if (o.sub) td.style.paddingLeft = "22px"; if (o.info) tr.style.color = "var(--ink-3)"; tr.append(td);
+  const linea = (lab, f, o) => { o = o || {}; const tr = el("tr", o.b ? "wk" : null); tr.dataset.k = o.b ? "b" : "sub"; const td = el("td",null,lab); if (o.sub) td.style.paddingLeft = "22px"; if (o.info) tr.style.color = "var(--ink-3)"; tr.append(td);
     const fm = v => v == null ? "" : o.h ? fmtH(v) : o.d ? num1(Math.round(v * 100) / 100) : o.e2 ? eur2(v) : eur(v);
     [...(o.acu ? acu : mes), o.acu ? acuT : mesT].forEach((a, j) => { const v = f(a); const x = el("td","n", fm(v)); if (v < -0.5 && !o.h) x.style.color = "var(--red)";
       if (v != null && Math.abs(v) > 0.004 && !o.e2){ x.style.cursor = "pointer"; x.title = "Ver de dónde sale"; x.addEventListener("click", () => {
@@ -805,7 +824,7 @@ function tabCuadre(box){
         for (const h of Hn) for (const i of idx){ const w = f(agC([h], [i])); if (w == null) continue; items.push({ lab:`${h.p.nombre}${idx.length > 1 ? " · " + mesLab(M[i]) : ""} · ${h.pk.pue || "sin puesto"}`, v:w, fmt:fm, det:H.det.get(`${h.p.id}|${M[i]}`), pk:h.pk }); }
         detalleGrupo(`${lab.replace(/^[+=] /, "")} · ${j < cols.length ? cols[j] : "Total"} · ${o.acu ? "acumulado a " : ""}${mesLab(F.mes)}`, items); }); }
       tr.append(x); }); tb.append(tr); };
-  const titulo = s => { const tr = el("tr"); const td = el("td",null,s); td.colSpan = cols.length + 2; td.style.cssText = "font-weight:700;padding-top:12px;border-bottom:1px solid var(--line-strong)"; tr.append(td); tb.append(tr); };
+  const titulo = s => { const tr = el("tr"); tr.dataset.k = "tit"; const td = el("td",null,s); td.colSpan = cols.length + 2; td.style.cssText = "font-weight:700;padding-top:12px;border-bottom:1px solid var(--line-strong)"; tr.append(td); tb.append(tr); };
   titulo("De la nómina al coste imputado");
   linea("Coste de empresa de las nóminas (sin indemnizaciones ni paga de verano de finiquitos)", a => a.nom, { sub:true });
   if (R.indem) linea("+ Indemnizaciones", a => a.ind, { sub:true });
@@ -837,6 +856,7 @@ function tabCuadre(box){
   linea("Libre disposición", a => a.cLibre, { sub:true });
   linea("Bajas (IT y otras): coste real de empresa de esos días", a => a.cBaja, { sub:true });
   linea("Total horas no trabajadas", a => a.cPerm + a.cLibre + a.cBaja, { b:true });
+  plegarConceptos(tb, box);
   t.append(tb); tw.append(t); box.append(tw);
   box.append(el("p","hint",`Pulsa cualquier importe para ver las personas que lo forman y, en cada una, cómo se ha calculado. Cada importe va a la sección (o departamento) del puesto en el que el trabajador ha estado ese mes, en proporción a sus horas efectivas en cada puesto. Ajuste de vacaciones: (días generados en el mes − días disfrutados) × horas/día × coste hora; ajuste de bolsa: horas × coste hora. El coste de las horas no trabajadas es informativo: permisos y libre disposición, horas × coste hora; bajas, el coste real de empresa del mes (fichero de costes) en proporción a las horas de baja.`));
 }
