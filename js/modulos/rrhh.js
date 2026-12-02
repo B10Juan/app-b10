@@ -37,7 +37,7 @@ async function cargar(){
   try{
     const [personas, nomina, deps, periodos, act, puestos, aus] = await Promise.all([
       todo(() => sch().from("personas").select("*").order("codigo")),
-      todo(() => sch().from("nomina_mensual").select("periodo,codigo,bruto,ss_empresa,coste_empresa,indemnizacion,it_enfermedad,vacaciones_finiquito,paga_extra,coste_total,coste_ordinario,horas_presencia,base_cc,ss_trabajador,irpf,otras_deducciones,liquido,paga_extra_irpf,paga_extra_liquido,prorrata_extra").order("periodo")),
+      todo(() => sch().from("nomina_mensual").select("periodo,codigo,bruto,ss_empresa,coste_empresa,indemnizacion,it_enfermedad,vacaciones_finiquito,paga_extra,coste_total,coste_ordinario,horas_presencia,base_cc,ss_trabajador,irpf,otras_deducciones,liquido,paga_extra_irpf,paga_extra_liquido,prorrata_extra,extra_finiquito").order("periodo")),
       sch().from("departamentos").select("*").order("orden").then(r => { if (r.error) throw r.error; return r.data; }),
       todo(() => sch().from("ett_periodos").select("*").order("fecha_inicio")),
       todo(() => sch().from("v_ett_activos_mes").select("*")),
@@ -187,17 +187,20 @@ async function dialogoCopias(){
 // (la de Navidad ya va prorrateada en cada nómina; la de junio se reparte con la «prorrata pagas extras» de cada mes).
 // Las indemnizaciones se incluyen o no según el selector.
 const indemn = n => R.indem ? n.indemnizacion : 0;
-const costeDev = n => n.coste_empresa - n.indemnizacion + indemn(n) + n.prorrata_extra;
+// Finiquitos: la paga de verano que se cobra en el finiquito (concepto 501 en la nómina ordinaria) ya se ha imputado mes a mes
+// con la prorrata, así que no es coste del mes (igual que la paga extra de junio).
+const efin = n => +n.extra_finiquito || 0;
+const costeDev = n => n.coste_empresa - n.indemnizacion - efin(n) + indemn(n) + n.prorrata_extra;
 const ORDEN_CLAS = ["M.O.E","M.O.I","M.O.D","ETT"];
 const clasDe = p => !p ? "Sin sección" : p.tipo_vinculo === "ETT" ? "ETT" : (p.clasificacion || "Sin sección");
 function serieMensual(){
   const M = meses(), D = R.data;
   return M.map(m => {
     const N = D.nomina.filter(n => n.periodo === m), ett = sum(Object.values(ettMes(m)), x => x);
-    const ord = sum(N, n => n.coste_empresa - n.indemnizacion), ind = sum(N, n => indemn(n)), ext = sum(N, n => n.prorrata_extra);
+    const ord = sum(N, n => n.coste_empresa - n.indemnizacion - efin(n)), efn = sum(N, efin), ind = sum(N, n => indemn(n)), ext = sum(N, n => n.prorrata_extra);
     const pers = new Set(N.filter(n => n.bruto || n.coste_empresa).map(n => n.codigo)).size;
     const ettN = new Set(D.act.filter(a => a.periodo === m).map(a => a.codigo)).size;
-    return { m, ord, ind, ext, nom: ord + ind + ext, ett, tot: ord + ind + ext + ett, pers, ettN };
+    return { m, ord, efn, ind, ext, nom: ord + ind + ext, ett, tot: ord + ind + ext + ett, pers, ettN };
   });
 }
 function ctrlIndem(box){
@@ -223,6 +226,7 @@ function tabResumen(box){
   const M = S.map(s => s.m), PV = R.anio === +(ultimoPeriodo() || "0").slice(0,4) ? prevision() : null, kp = PV ? PV.k : null;
   const filas = [ { lab:"Personas con nómina", v:S.map(s => s.pers), n:true, p:PV && PV.pers }, { lab:"Nómina ordinaria", v:S.map(s => s.ord), p:PV && PV.nom } ];
   if (R.indem) filas.push({ lab:"Indemnizaciones", v:S.map(s => s.ind), p:PV && 0 });
+  if (S.some(s => s.efn)) filas.push({ lab:"Pro memoria: paga de verano cobrada en finiquitos (no se suma: ya va en la prorrata)", v:S.map(s => s.efn), p:PV && 0 });
   filas.push({ lab:"Paga extra de verano (prorrata)", v:S.map(s => s.ext), p:PV && PV.ext }, { lab:"Total nómina", v:S.map(s => s.nom), b:true, p:PV && PV.nom + PV.ext },
     { lab:"ETT (base imponible)", v:S.map(s => s.ett), p:PV && PV.ett }, { lab:"Coste total personal", v:S.map(s => s.tot), b:true, p:PV && PV.tot });
   tablaMeses(box, null, filas, M, kp);
@@ -302,7 +306,7 @@ const MEDIDAS_EMP = { coste:"Coste empresa", bruto:"Bruto", liquido:"Líquido" }
 let AJE = null;
 const ajusteEmp = (cod, m) => { if (!AJE || R.fe.medida !== "coste") return 0; const p = R.data.porCodigo.get(cod), d = p && AJE.get(`${p.id}|${m}`); return d ? (R.fe.ajVac ? d.c.ajVac : 0) + (R.fe.ajBolsa ? d.c.ajBolsa : 0) + (R.fe.ajDias ? d.c.ajDias : 0) : 0; };
 const valEmpM = (cod, m, n) => valEmp(n) + ajusteEmp(cod, m);
-const valEmp = n => R.fe.medida === "bruto" ? n.bruto - n.indemnizacion + indemn(n) + n.prorrata_extra : R.fe.medida === "liquido" ? n.liquido + n.paga_extra_liquido : costeDev(n);
+const valEmp = n => R.fe.medida === "bruto" ? n.bruto - n.indemnizacion - efin(n) + indemn(n) + n.prorrata_extra : R.fe.medida === "liquido" ? n.liquido + n.paga_extra_liquido : costeDev(n);
 function tabEmpleado(box){
   ctrlIndem(box);
   { const c = box.lastChild, s = el("div","seg"); R.fe.medida = R.fe.medida || "coste";
@@ -611,7 +615,7 @@ function costeAnualRef(codigo, anio){
   const limpio = N.filter(n => n.bruto > 0 && !n.it_enfermedad && !n.indemnizacion && !n.vacaciones_finiquito), L = limpio.length ? limpio : N, ref = L[L.length - 1];
   return { coste: (ref.bruto + ref.prorrata_extra + ref.ss_empresa) * 12, ref:ref.periodo, n:ref, limpio:!!limpio.length };
 }
-const COMP = ["nom","ind","pro","ett","ajVac","ajBolsa","ajDias","diasEf","imp","hEf","base","hPerm","hLibre","hBaja","cPerm","cLibre","cBaja","vacGen","vacDis","bolsaH"];
+const COMP = ["nom","ind","pro","ett","efin","vfin","cancVac","cancDias","ajVac","ajBolsa","ajDias","diasEf","imp","hEf","base","hPerm","hLibre","hBaja","cPerm","cLibre","cBaja","vacGen","vacDis","bolsaH"];
 const vacioC = () => Object.fromEntries(COMP.map(k => [k, 0]));
 function costesPuesto(M){
   const D = R.data, PA = paramCostes(), filas = new Map(), anio = +M[0].slice(0,4), chCache = new Map(), det = new Map();
@@ -619,11 +623,14 @@ function costesPuesto(M){
   const sinFicha = { k:"sinficha", id:null, clas:null, dep:"Sin ficha", pue:"Sin puesto", ab:"—" };
   const refCache = new Map(), refDe = cod => { if (!refCache.has(cod)) refCache.set(cod, costeAnualRef(cod, anio)); return refCache.get(cod); };
   const labCache = new Map(), labAnio = (y, cc) => { const k = y + "|" + cc; if (!labCache.has(k)) labCache.set(k, diasDe(`${y}-01-01`, `${y}-12-31`).filter(d => D.K.laborable(d, cc) && !D.K.cierre(d, cc)).length); return labCache.get(k); };
+  const acumVac = new Map(), acumDias = new Map();   // provisión acumulada del año por persona (para cancelarla en el finiquito)
   const chDe = cod => { if (!chCache.has(cod)){ const r = costeAnualRef(cod, anio); chCache.set(cod, r && PA.horasConvenio ? r.coste / PA.horasConvenio : 0); } return chCache.get(cod); };
   M.forEach((m, i) => {
     const dias = diasDe(m, finMes(m)), per = new Map();
     const reg = cod => { let x = per.get(cod); if (!x){ x = vacioC(); per.set(cod, x); } return x; };
-    for (const n of D.nomina) if (n.periodo === m){ const x = reg(n.codigo); x.nom += n.coste_empresa - n.indemnizacion; x.ind += indemn(n); x.pro += n.prorrata_extra; }
+    for (const n of D.nomina) if (n.periodo === m){ const x = reg(n.codigo); x.nom += n.coste_empresa - n.indemnizacion - efin(n); x.ind += indemn(n); x.pro += n.prorrata_extra; x.efin += efin(n);
+      // vacaciones liquidadas en el finiquito, con su Seguridad Social de empresa (tipo del mes: SS empresa / base de contingencias comunes)
+      const vf = +n.vacaciones_finiquito || 0, tss = n.base_cc > 0 ? Math.min(0.4, n.ss_empresa / n.base_cc) : 0; x.vfin += vf; x.vfinCE = (x.vfinCE || 0) + vf * (1 + tss); x.fin = x.fin || !!(vf || efin(n) || n.indemnizacion); }
     const ettC = repartoEtt(m); for (const [cod, v] of ettC) reg(cod).ett += v;
     const fac = sum(Object.values(ettMes(m)), x => x), asig = sum([...ettC.values()], x => x);
     if (Math.abs(fac - asig) > 0.5){ const h = leaf({ k:"ettsin", id:null, clas:null, dep:"ETT", pue:"Facturas sin personas en contrato", ab:"—" }, { id:"ettsin", nombre:"Facturas ETT sin personas en contrato ese mes", tipo_vinculo:"ETT" }); h.v[i].ett += fac - asig; h.v[i].imp += fac - asig; }
@@ -644,16 +651,22 @@ function costesPuesto(M){
       const aj = esNom && p.clasificacion === "M.O.D";   // los ajustes de vacaciones y bolsa solo se aplican a la M.O.D
       const todoAnio = !p.fecha_alta || p.fecha_alta <= `${anio}-01-01`;
       const vacGen = aj ? (todoAnio ? PA.diasVacAnio / 12 : PA.diasVacMes) * enPl / dias.length : 0;
-      const ajVac = aj ? (vacGen - vacDis) * hd8 * ch : 0, ajBolsa = aj ? bolsaH * ch : 0;
+      const ajVacMes = aj ? (vacGen - vacDis) * hd8 * ch : 0, ajBolsa = aj ? bolsaH * ch : 0;
+      // finiquito (M.O.D): las vacaciones no disfrutadas se pagan en la nómina, así que se cancela la provisión acumulada; la diferencia queda como coste
+      const fin = aj && x.fin, cancVac = fin ? -((acumVac.get(p.id) || 0) + ajVacMes) : 0, ajVac = ajVacMes + cancVac;
+      acumVac.set(p.id, fin ? 0 : (acumVac.get(p.id) || 0) + ajVac);
       // días efectivos: el coste anual estimado se reparte por los días laborables del calendario (sin festivos ni cierre: 245 en 2026);
       // el ajuste es la diferencia con el coste contabilizado del mes (nómina + prorrata, sin indemnizaciones). Suma cero en el año.
       const refA = aj ? refDe(cod) : null, totLab = aj ? labAnio(anio, codC) : 0;
-      const ajDias = refA && totLab ? refA.coste / totLab * diasEf - (x.nom + x.pro) : 0;
+      // el coste contabilizado no incluye las vacaciones liquidadas en el finiquito (se compensan con la provisión de vacaciones)
+      const ajDiasMes = refA && totLab ? refA.coste / totLab * diasEf - (x.nom + x.pro - (x.vfinCE || 0)) : 0;
+      const cancDias = fin ? -((acumDias.get(p.id) || 0) + ajDiasMes) : 0, ajDias = ajDiasMes + cancDias;
+      acumDias.set(p.id, fin ? 0 : (acumDias.get(p.id) || 0) + ajDias);
       // reparto entre puestos: por horas efectivas; si no trabajó, por jornada en plantilla; si no, al puesto principal
       const L = [...acc.values()], tEf = sum(L, o => o.hEf), tBase = sum(L, o => o.base);
       // bajas: coste real de empresa del mes (fichero de costes, sin indemnizaciones) en proporción a las horas de baja sobre la jornada del mes
       const costeReal = x.nom + x.pro + x.ett, cBaja = tBase ? costeReal * Math.min(1, hBaja / tBase) : 0;
-      const c = { ...x, ajVac, ajBolsa, ajDias, diasEf: aj ? diasEf : 0, imp: costeMes + ajVac + ajBolsa + ajDias, hPerm, hLibre, hBaja, cPerm:hPerm * ch, cLibre:hLibre * ch, cBaja, vacGen, vacDis: aj ? vacDis : 0, bolsaH: aj ? bolsaH : 0 };
+      const c = { ...x, ajVac, ajBolsa, ajDias, cancVac, cancDias, ajVacMes, ajDiasMes, diasEf: aj ? diasEf : 0, imp: costeMes + ajVac + ajBolsa + ajDias, hPerm, hLibre, hBaja, cPerm:hPerm * ch, cLibre:hLibre * ch, cBaja, vacGen, vacDis: aj ? vacDis : 0, bolsaH: aj ? bolsaH : 0 };
       const partes = tEf > 0 ? L.map(o => [o, o.hEf / tEf]) : tBase > 0 ? L.map(o => [o, o.base / tBase]) : [[{ pk:pkPrincipal(p), base:0, hEf:0 }, 1]];
       for (const [o, f] of partes){ const v = leaf(o.pk, p).v[i]; for (const k of COMP) if (k !== "hEf" && k !== "base") v[k] += (c[k] || 0) * f; v.hEf += o.hEf; v.base += o.base; }
       det.set(`${p.id}|${m}`, { p, cod, m, x, c, ch, ref: esNom ? costeAnualRef(cod, anio) : null, aj, esNom, todoAnio, rate: todoAnio ? PA.diasVacAnio / 12 : PA.diasVacMes, enPl, nDias:dias.length, hd:hd8, vacDias,
@@ -678,7 +691,8 @@ function detalleCalculo(d, pkFoco){
     fila("Coste anual estimado (× 12)", e2(d.ref.coste), { sub:true });
     fila(`Coste hora = coste anual / ${eur(d.PA.horasConvenio)} h de convenio`, e2(ch) + "/h", { b:true }); }
   tit("2 · Coste del mes");
-  if (x.nom) fila("Coste de empresa de la nómina (sin indemnizaciones)", e2(x.nom), { sub:true });
+  if (x.nom) fila(`Coste de empresa de la nómina (sin indemnizaciones${x.efin ? " ni paga de verano del finiquito" : ""})`, e2(x.nom), { sub:true, nota: x.vfin ? `Incluye la liquidación de vacaciones del finiquito: ${eur2(x.vfin)} € (${eur2(x.vfinCE || x.vfin)} € con su Seguridad Social)` : null });
+  if (x.efin) fila("Pro memoria: paga de verano cobrada en el finiquito (no se suma)", e2(x.efin), { sub:true, nota:"Ya se ha imputado mes a mes con la prorrata de la paga de verano" });
   if (x.ind) fila("+ Indemnizaciones", e2(x.ind), { sub:true });
   if (x.pro) fila("+ Prorrata de la paga extra de verano", e2(x.pro), { sub:true });
   if (x.ett) fila("Factura ETT repartida por días de contrato (estimado)", e2(x.ett), { sub:true });
@@ -687,7 +701,8 @@ function detalleCalculo(d, pkFoco){
   if (!d.aj) fila(d.esNom ? "No se aplica: los ajustes solo son para la M.O.D" : "No se aplica (ETT)", "");
   else { fila(`Días generados = ${h2(d.rate)} días/mes${d.todoAnio ? ` (${h2(d.PA.diasVacAnio)} / 12, de alta todo el año)` : " (alta durante el año)"} × ${d.enPl} / ${d.nDias} días de alta del mes`, h2(c.vacGen), { sub:true });
     fila("Días disfrutados (laborables de vacaciones, incluido el cierre)", h2(c.vacDis), { sub:true, nota: d.vacDias.length ? d.vacDias.map(k => fec(k).slice(0,5)).join(", ") : "ninguno" });
-    fila(`Ajuste = (${h2(c.vacGen)} − ${h2(c.vacDis)}) días × ${h2(d.hd)} h × ${eur2(ch)} €/h`, e2(c.ajVac), { b:true }); }
+    fila(`Ajuste del mes = (${h2(c.vacGen)} − ${h2(c.vacDis)}) días × ${h2(d.hd)} h × ${eur2(ch)} €/h`, e2(c.ajVacMes), { b:!c.cancVac, sub:!!c.cancVac });
+    if (c.cancVac){ fila("Finiquito: se cancela la provisión de vacaciones acumulada en el año", e2(c.cancVac), { sub:true, nota:"Las vacaciones no disfrutadas se pagan en la nómina del finiquito: así no se cuentan dos veces" }); fila("Ajuste", e2(c.ajVac), { b:true }); } }
   tit("4 · Ajuste de bolsa de horas");
   if (!d.aj) fila(d.esNom ? "No se aplica: los ajustes solo son para la M.O.D" : "No se aplica (ETT)", "");
   else { for (const h of d.bolsa) fila(`${fec(h.fecha)} · ${h.tipo}${h.observaciones ? " · " + h.observaciones : ""}`, (signoHC(h) > 0 ? "+" : "") + h2(signoHC(h)) + " h", { sub:true });
@@ -697,7 +712,8 @@ function detalleCalculo(d, pkFoco){
   if (!d.aj) fila(d.esNom ? "No se aplica: los ajustes solo son para la M.O.D" : "No se aplica (ETT)", "");
   else if (!d.refA || !d.totLab) fila("Sin coste anual estimado o sin calendario laboral del año", "");
   else { fila(`Coste que corresponde al mes = coste anual estimado ${eur2(d.refA.coste)} / ${d.totLab} días laborables del año × ${c.diasEf} días laborables del mes`, e2(d.refA.coste / d.totLab * c.diasEf), { sub:true, nota:"Días laborables del calendario sin festivos ni cierre de empresa, mientras está de alta y sin contar los días de baja (IT u otras)" });
-    fila("− Coste contabilizado del mes (nómina + prorrata paga de verano, sin indemnizaciones)", e2(x.nom + x.pro), { sub:true });
+    fila(`− Coste contabilizado del mes (nómina + prorrata paga de verano, sin indemnizaciones${x.vfin ? " ni vacaciones del finiquito" : ""})`, e2(x.nom + x.pro - (x.vfinCE || 0)), { sub:true });
+    if (c.cancDias){ fila("= Ajuste del mes", e2(c.ajDiasMes), { sub:true }); fila("Finiquito: se cancela la provisión por días efectivos acumulada en el año", e2(c.cancDias), { sub:true }); }
     fila("Ajuste", e2(c.ajDias), { b:true }); }
   tit("6 · Coste imputado");
   fila("Coste del mes + ajustes de vacaciones, bolsa y días efectivos", e2(c.imp), { b:true, nota:`${eur2(x.nom + x.ind + x.pro + x.ett)} ${c.ajVac < 0 ? "−" : "+"} ${eur2(Math.abs(c.ajVac))} ${c.ajBolsa < 0 ? "−" : "+"} ${eur2(Math.abs(c.ajBolsa))} ${c.ajDias < 0 ? "−" : "+"} ${eur2(Math.abs(c.ajDias || 0))}` });
@@ -788,7 +804,7 @@ function tabCuadre(box){
       tr.append(x); }); tb.append(tr); };
   const titulo = s => { const tr = el("tr"); const td = el("td",null,s); td.colSpan = cols.length + 2; td.style.cssText = "font-weight:700;padding-top:12px;border-bottom:1px solid var(--line-strong)"; tr.append(td); tb.append(tr); };
   titulo("De la nómina al coste imputado");
-  linea("Coste de empresa de las nóminas (sin indemnizaciones)", a => a.nom, { sub:true });
+  linea("Coste de empresa de las nóminas (sin indemnizaciones ni paga de verano de finiquitos)", a => a.nom, { sub:true });
   if (R.indem) linea("+ Indemnizaciones", a => a.ind, { sub:true });
   linea("+ Prorrata de la paga extra de verano", a => a.pro, { sub:true });
   linea("= Coste de las nóminas del mes", a => a.nom + a.ind + a.pro, { b:true });
@@ -810,6 +826,9 @@ function tabCuadre(box){
   linea("Días de vacaciones disfrutados (incluye cierre)", a => a.vacDis, { info:true, d:true });
   linea("Horas de bolsa (+ a cuenta / − recuperadas)", a => a.bolsaH, { info:true, d:true });
   linea("Días laborables efectivos (M.O.D, suma de personas)", a => a.diasEf, { info:true, d:true });
+  linea("Finiquitos: paga de verano cobrada (no se suma: ya va en la prorrata)", a => a.efin, { info:true });
+  linea("Finiquitos: vacaciones liquidadas (incluidas en la nómina)", a => a.vfin, { info:true });
+  linea("Finiquitos: provisiones canceladas (incluidas en los ajustes, M.O.D)", a => a.cancVac + a.cancDias, { info:true });
   titulo("Coste de las horas no trabajadas (incluido en el coste imputado)");
   linea("Permisos retribuidos", a => a.cPerm, { sub:true });
   linea("Libre disposición", a => a.cLibre, { sub:true });
@@ -1693,12 +1712,12 @@ async function leerImputacion(file){
   const periodo = `${m[3]}-${m[2]}-01`, extra = /paga extra/i.test(titulo);
   const ids = H.slice(4, ti).map(c => txt(c).padStart(6, "0"));
   const nom = ids.map((_, i) => [A[hi+1], A[hi+2], A[hi+3]].map(r => txt((r || [])[4 + i])).filter(Boolean).join(" "));
-  const acc = ids.map(() => ({ bruto:0, ss_empresa:0, coste_empresa:0, indemnizacion:0, it_enfermedad:0, vacaciones_finiquito:0, horas_presencia:0, base_cc:0, ss_trabajador:0, irpf:0, liquido:0, deducciones:0, prorrata_extra:0 }));
+  const acc = ids.map(() => ({ bruto:0, ss_empresa:0, coste_empresa:0, indemnizacion:0, it_enfermedad:0, vacaciones_finiquito:0, horas_presencia:0, base_cc:0, ss_trabajador:0, irpf:0, liquido:0, deducciones:0, prorrata_extra:0, extra_finiquito:0 }));
   const conceptos = []; let fase = "devengo", orden = 0;
   for (const r of A.slice(hi + 4)){ if (!r) continue; const lab = txt(r[2]) || txt(r[1]); if (!lab || lab === "CONCEPTO") continue;
     const k = lab === "TOTAL BRUTO" ? "bruto" : lab === "SEGURIDAD SOCIAL EMPRESA" ? "ss_empresa" : lab === "COSTE EMPRESA" ? "coste_empresa" : /^Indemnizaci/i.test(lab) ? "indemnizacion"
       : lab === "HORAS PRESENCIA" ? "horas_presencia" : /^(Enfermedad|Prest\.Enfermedad|Complemento I\.T|Complemento Enfermedad)/i.test(lab) ? "it_enfermedad" : /^Parte Proporcional Vacaciones/i.test(lab) ? "vacaciones_finiquito" : lab === "BASE CONTINGENCIAS COMUNES" ? "base_cc" : /^Cotización/i.test(lab) ? "ss_trabajador"
-      : /^Tributación IRPF/i.test(lab) ? "irpf" : lab === "TOTAL LIQUIDO" ? "liquido" : lab === "TOTAL DEDUCCIONES" ? "deducciones" : lab === "PRORRATA PAGAS EXTRAS" ? "prorrata_extra" : null;
+      : /^Tributación IRPF/i.test(lab) ? "irpf" : lab === "TOTAL LIQUIDO" ? "liquido" : lab === "TOTAL DEDUCCIONES" ? "deducciones" : lab === "PRORRATA PAGAS EXTRAS" ? "prorrata_extra" : (!extra && /^Paga Extra Vera/i.test(lab)) ? "extra_finiquito" : null;
     const grupo = /^TOTAL (BRUTO|DEDUCCIONES|LIQUIDO)$/.test(lab) ? "total" : fase; orden++;
     ids.forEach((cod, i) => { const v = +r[4 + i]; if (!isFinite(v) || !v) return; if (k) acc[i][k] += v;
       conceptos.push({ periodo, codigo:cod, tipo_nomina: extra ? "extra" : "ordinaria", orden, cod_concepto: txt(r[2]) ? txt(r[1]) : null, concepto:lab, grupo, importe: Math.round(v * 100) / 100 }); });
@@ -1726,7 +1745,7 @@ async function cargarNominas(files){
       if (c.error) throw c.error;
       const rows = x.ids.map((cod, i) => x.extra ? { periodo:x.periodo, codigo:cod, paga_extra:round(x.acc[i].coste_empresa), paga_extra_irpf:round(x.acc[i].irpf), paga_extra_liquido:round(x.acc[i].liquido) }
         : (({ deducciones, ...a }) => Object.assign({ periodo:x.periodo, codigo:cod, carga_id:c.data.id, otras_deducciones:round(deducciones - a.ss_trabajador - a.irpf) }, Object.fromEntries(Object.entries(a).map(([k,v]) => [k, round(v)]))))(x.acc[i]));
-      if (!x.extra){ const del = await sch().from("nomina_mensual").update({ coste_empresa:0, bruto:0, ss_empresa:0, indemnizacion:0, it_enfermedad:0, vacaciones_finiquito:0, horas_presencia:0, base_cc:0, ss_trabajador:0, irpf:0, otras_deducciones:0, liquido:0, prorrata_extra:0 }).eq("periodo", x.periodo).not("codigo","in",`(${x.ids.map(v => `"${v}"`).join(",")})`); if (del.error) throw del.error; }
+      if (!x.extra){ const del = await sch().from("nomina_mensual").update({ coste_empresa:0, bruto:0, ss_empresa:0, indemnizacion:0, it_enfermedad:0, vacaciones_finiquito:0, horas_presencia:0, base_cc:0, ss_trabajador:0, irpf:0, otras_deducciones:0, liquido:0, prorrata_extra:0, extra_finiquito:0 }).eq("periodo", x.periodo).not("codigo","in",`(${x.ids.map(v => `"${v}"`).join(",")})`); if (del.error) throw del.error; }
       const up = await sch().from("nomina_mensual").upsert(rows, { onConflict:"periodo,codigo" }); if (up.error) throw up.error;
       const dc = await sch().from("nomina_conceptos").delete().eq("periodo", x.periodo).eq("tipo_nomina", x.extra ? "extra" : "ordinaria"); if (dc.error) throw dc.error;
       for (let i = 0; i < x.conceptos.length; i += 1000){ const r = await sch().from("nomina_conceptos").insert(x.conceptos.slice(i, i + 1000)); if (r.error) throw r.error; }
