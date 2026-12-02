@@ -549,11 +549,12 @@ async function ficha(p){
 }
 // Al cambiar la sección de una ficha: recalcular todos los meses con la nueva o mantener los anteriores con la de antes
 function cambioSeccion(p, nueva, desde){
+  const L = (Array.isArray(p) ? p : [p]).filter(x => (x.clasificacion || null) !== (nueva || null)); if (!L.length) return Promise.resolve(true);
   return new Promise(res => {
-    const D = R.data, hoy = (desde || hoyKey).slice(0,7) + "-01";
-    const meses0 = [...new Set((D.nomina || []).filter(n => n.codigo === p.codigo).map(n => n.periodo))].sort();
+    const D = R.data, hoy = (desde || hoyKey).slice(0,7) + "-01", cods = new Set(L.map(x => x.codigo));
+    const meses0 = [...new Set((D.nomina || []).filter(n => cods.has(n.codigo)).map(n => n.periodo))].sort();
     const dlg = el("dialog"); dlg.style.cssText = "max-width:560px;width:96vw"; document.body.append(dlg);
-    dlg.append(el("h2",null,"Cambio de sección"), el("p",null,`${p.nombre}: de ${p.clasificacion || "sin sección"} a ${nueva || "sin sección"}.`),
+    dlg.append(el("h2",null,"Cambio de sección"), el("p",null, L.length === 1 ? `${L[0].nombre}: de ${L[0].clasificacion || "sin sección"} a ${nueva || "sin sección"}.` : `${L.length} personas pasan a ${nueva || "sin sección"}: ${L.map(x => `${x.nombre} (ahora ${x.clasificacion || "sin sección"})`).join(", ")}.`),
       el("p","hint","La sección decide en qué asiento (640/642 MOD, MOI o MOE) y en qué sección del cuadre va su coste, y si se le aplican los ajustes de la M.O.D."));
     const opts = [...new Set([...meses0, hoy])].sort(); const sm = el("select"); for (const k of opts) sm.append(new Option(mesLab(k), k)); sm.value = hoy;
     const f = el("div","fld"); f.append(el("span",null,"Si no se recalculan, la nueva sección vale a partir de"), sm); dlg.append(f);
@@ -562,11 +563,11 @@ function cambioSeccion(p, nueva, desde){
     const b0 = el("button","btn","Cancelar"); b0.type = "button"; b0.addEventListener("click", () => fin(false));
     const b1 = el("button","btn","No, mantener los meses anteriores"); b1.type = "button";
     b1.addEventListener("click", async () => { const d = new Date(sm.value + "T00:00:00Z"); d.setUTCDate(0); const hasta = d.toISOString().slice(0,10);
-      const q = await sch().from("persona_clasif_hist").insert({ persona_id:p.id, clasificacion:p.clasificacion || null, hasta, observaciones:`Antes del cambio a ${nueva || "sin sección"}` });
+      const q = await sch().from("persona_clasif_hist").insert(L.map(x => ({ persona_id:x.id, clasificacion:x.clasificacion || null, hasta, observaciones:`Antes del cambio a ${nueva || "sin sección"}` })));
       if (q.error){ console.error(q.error); toast("No se ha podido guardar el histórico de la sección"); return; } fin(true); });
     const b2 = el("button","btn primary","Sí, recalcular los meses anteriores"); b2.type = "button";
-    b2.addEventListener("click", async () => { const q = await sch().from("persona_clasif_hist").delete().eq("persona_id", p.id);
-      if (q.error){ console.error(q.error); toast("No se ha podido borrar el histórico de la sección"); return; } fin(true); });
+    b2.addEventListener("click", async () => { for (const x of L){ const q = await sch().from("persona_clasif_hist").delete().eq("persona_id", x.id);
+      if (q.error){ console.error(q.error); toast("No se ha podido borrar el histórico de la sección"); return; } } fin(true); });
     acts.append(b0, b1, b2); dlg.append(acts); dlg.addEventListener("cancel", e => { e.preventDefault(); fin(false); }); dlg.showModal();
   });
 }
@@ -1687,9 +1688,27 @@ function editarDepartamento(dep){
   f.append(fld("Nombre", n), fld("Sección", c), el("p","hint","Si cambias la sección, sus puestos y las personas de esos puestos pasan a la nueva sección."));
   const acts = el("div","actions"); const cn = el("button","btn","Cancelar"); cn.type = "button"; cn.addEventListener("click", () => dlg.close()); const ok = el("button","btn primary","Guardar"); acts.append(cn, ok); f.append(acts);
   f.addEventListener("submit", async e => { e.preventDefault(); const nn = n.value.trim(); if (!nn) return n.focus();
+    if ((c.value || null) !== (dep.clasificacion || null)){ const ids = new Set(R.data.puestos.filter(x => x.departamento === dep.nombre).map(x => x.id)), afect = R.data.personas.filter(p => ids.has(p.puesto_id));
+      if (afect.length && !(await cambioSeccion(afect, c.value || null))) return; }
     const r = await sch().from("departamentos").update({ nombre:nn, clasificacion:c.value || null }).eq("nombre", dep.nombre);
     if (r.error){ toast(r.error.code === "23505" ? "Ya existe un departamento con ese nombre" : "No se ha podido guardar"); return; } dlg.close(); toast("Departamento guardado"); recargar(); });
   dlg.showModal();
+}
+// Al cambiar el nombre o el departamento de un puesto que tienen personas: cambiarlo para todas o crear un puesto nuevo (el de ahora no se toca)
+function elegirCambioPuesto(pu, nuevo, act, nBajas){
+  return new Promise(res => {
+    const dlg = el("dialog"); dlg.style.cssText = "max-width:600px;width:96vw"; document.body.append(dlg);
+    const fin = v => { dlg.close(); dlg.remove(); res(v); };
+    dlg.append(el("h2",null,"Este puesto tiene personas"),
+      el("p",null,`«${pu.departamento} › ${pu.nombre}» (${pu.clasificacion || "sin sección"}) lo tienen ${act.length} persona${act.length === 1 ? "" : "s"} en activo${nBajas ? ` y ${nBajas} de baja` : ""}${act.length ? ": " + act.map(p => p.nombre).join(", ") : ""}.`),
+      el("p",null,`Lo vas a cambiar a «${nuevo.departamento} › ${nuevo.nombre}» (${nuevo.clasificacion || "sin sección"}).`),
+      el("p","hint","Si lo que quieres es pasar a una o varias personas a otro puesto, crea un puesto nuevo y asígnaselo en su ficha: así las demás no cambian."));
+    const acts = el("div","actions");
+    const b0 = el("button","btn","Cancelar"); b0.type = "button"; b0.addEventListener("click", () => fin(null));
+    const b1 = el("button","btn", `Cambiarlo para todas (${act.length + nBajas})`); b1.type = "button"; b1.addEventListener("click", () => fin("todas"));
+    const b2 = el("button","btn primary","Crear un puesto nuevo"); b2.type = "button"; b2.addEventListener("click", () => fin("nuevo"));
+    acts.append(b0, b1, b2); dlg.append(acts); dlg.addEventListener("cancel", e => { e.preventDefault(); fin(null); }); dlg.showModal();
+  });
 }
 function editarPuesto(pu){
   let dlg = document.getElementById("dlgPuesto"); if (dlg) dlg.remove();
@@ -1699,9 +1718,21 @@ function editarPuesto(pu){
   const a = el("input"); a.type = "checkbox"; a.checked = pu.activo;
   const fld = (lab, node) => { const x = el("div","f"); x.append(el("label",null,lab), node); return x; };
   const la = el("label","chk"); la.append(a, " Activo (se puede asignar)");
-  f.append(fld("Nombre", n), fld("Abreviatura (cuadrante de la evolución por trabajador)", ab), fld("Departamento", d), la, el("p","hint","El puesto toma la sección de su departamento. Los cambios se aplican a todas las personas de este puesto."));
+  f.append(fld("Nombre", n), fld("Abreviatura (cuadrante de la evolución por trabajador)", ab), fld("Departamento", d), la, el("p","hint","El puesto toma la sección de su departamento. Si cambias el nombre o el departamento y el puesto tiene personas, la APP te preguntará si lo cambias para todas o creas un puesto nuevo."));
   const acts = el("div","actions"); const cn = el("button","btn","Cancelar"); cn.type = "button"; cn.addEventListener("click", () => dlg.close()); const ok = el("button","btn primary","Guardar"); acts.append(cn, ok); f.append(acts);
-  f.addEventListener("submit", async e => { e.preventDefault(); const dd = R.data.deps.find(x => x.nombre === d.value); const r = await sch().from("puestos").update({ nombre:n.value.trim(), departamento:d.value, clasificacion:(dd && dd.clasificacion) || pu.clasificacion, activo:a.checked, abreviatura:ab.value.trim() || null }).eq("id", pu.id);
+  f.addEventListener("submit", async e => { e.preventDefault(); const dd = R.data.deps.find(x => x.nombre === d.value);
+    const nuevo = { nombre:n.value.trim(), departamento:d.value, clasificacion:(dd && dd.clasificacion) || pu.clasificacion, activo:a.checked, abreviatura:ab.value.trim() || null };
+    if (!nuevo.nombre) return n.focus();
+    // proteger el puesto: si cambia lo que es (nombre o departamento) y lo tienen personas, preguntar
+    const cambiaQue = nuevo.nombre !== pu.nombre || nuevo.departamento !== pu.departamento;
+    const conEl = R.data.personas.filter(p => p.puesto_id === pu.id), act = conEl.filter(activa);
+    if (cambiaQue && conEl.length){
+      const op = await elegirCambioPuesto(pu, nuevo, act, conEl.length - act.length); if (!op) return;
+      if (op === "nuevo"){ const r = await sch().from("puestos").insert({ ...nuevo, abreviatura: nuevo.abreviatura && nuevo.abreviatura !== pu.abreviatura ? nuevo.abreviatura : nuevo.nombre.replace(/^pe[oó]n\s+/i, "").slice(0,4), orden:900 });
+        if (r.error){ toast(r.error.code === "23505" ? "Ya existe un puesto con ese nombre en ese departamento" : "No se ha podido crear el puesto"); return; }
+        dlg.close(); toast(`Puesto «${nuevo.departamento} › ${nuevo.nombre}» creado. Asígnalo en la ficha de cada persona (Puesto y día desde el que vale).`); recargar(); return; }
+      if ((nuevo.clasificacion || null) !== (pu.clasificacion || null) && !(await cambioSeccion(conEl, nuevo.clasificacion))) return; }
+    const r = await sch().from("puestos").update(nuevo).eq("id", pu.id);
     if (r.error){ toast("No se ha podido guardar"); return; } dlg.close(); toast("Puesto guardado"); recargar(); });
   dlg.showModal();
 }
