@@ -5,7 +5,7 @@
 // y la exportación a Excel en el formato que se comunica al cliente.
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, saveXlsx, sheet, safe, stamp } from "../util.js";
-import { calcular, valorColumna, CAMPOS, CAMPO_EXCEL, OPERADORES, EFECTOS, BASES, ID_CAMPOS } from "./rappels_calc.js";
+import { calcular, valorColumna, escalon, CAMPOS, CAMPO_EXCEL, OPERADORES, EFECTOS, BASES, ID_CAMPOS } from "./rappels_calc.js";
 
 const MOD = "rappels";
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -27,6 +27,27 @@ const ficha = () => (R.fichas || []).find(f => f.nombre === R.nombre && f.anio =
 const nombres = () => [...new Set((R.fichas || []).map(f => f.nombre))].sort((a, b) => a.localeCompare(b, "es"));
 const fichasDe = n => (R.fichas || []).filter(f => f.nombre === n).sort((a, b) => b.anio - a.anio);
 const pctTxt = v => eur(+v, 2).replace(/,00$/, "") + " %";
+const txtEscalado = E => E.map(e => `${e.desde == null || e.desde === "" ? "desde ¿?" : e.desde > 0 ? "desde " + eur(+e.desde, 0) + " €" : "desde 0"} ${pctTxt(e.pct)}`).join(" · ");
+// Tabla de escalones [{desde, pct}] (editable con la ficha en edición); info = escalón alcanzado, para marcarlo
+function tablaEscalado(E, edit, info){
+  const t = el("table","tbl rap-esc"); const h = el("tr"); for (const x of ["Desde volumen (€)","%",""]) h.append(el("th", x ? "n" : null, x)); const hd = el("thead"); hd.append(h); t.append(hd);
+  const b = el("tbody");
+  if (!E.length){ const r = el("tr"); const td = el("td","empty", edit ? "Sin escalones: añade uno (p. ej. desde 0, 3 %)." : "Sin escalones."); td.colSpan = 3; r.append(td); b.append(r); }
+  E.forEach((e, i) => {
+    const r = el("tr");
+    if (info && e.desde != null && +e.desde === info.desde && +e.pct === info.pct) r.classList.add("rap-esc-on");
+    if (edit){
+      const n = (k, ph) => { const td = el("td","n"); const ip = el("input"); ip.type = "number"; ip.step = "0.01"; ip.min = "0"; ip.className = "rap-num"; ip.placeholder = ph; ip.value = e[k] ?? "";
+        ip.addEventListener("change", () => { e[k] = ip.value === "" ? null : +ip.value; render(); }); td.append(ip); return td; };
+      const tq = el("td"); const q = el("button","btn small","Quitar"); q.type = "button"; q.addEventListener("click", () => { E.splice(i, 1); render(); }); tq.append(q);
+      r.append(n("desde", "pendiente"), n("pct", "%"), tq);
+    } else r.append(el("td","n", e.desde == null || e.desde === "" ? "pendiente de definir" : eur(+e.desde, 0) + " €"), el("td","n", pctTxt(e.pct)), el("td"));
+    b.append(r);
+  });
+  t.append(b); const w = el("div","rap-escw"); w.append(t);
+  if (edit){ const a = el("button","btn small","＋ Escalón"); a.type = "button"; a.addEventListener("click", () => { E.push({ desde:E.length ? null : 0, pct:null }); render(); }); w.append(a); }
+  return w;
+}
 const mesesPeriodo = () => R.modo === "acum" ? Array.from({ length:R.mes }, (_, i) => i + 1) : [R.mes];
 const txtPeriodo = () => R.modo === "acum" ? `enero–${MESL[R.mes-1]} ${R.anio}` : `${MESL[R.mes-1]} ${R.anio}`;
 const diasMes = (a, m) => new Date(a, m, 0).getDate();
@@ -35,16 +56,18 @@ const diasMes = (a, m) => new Date(a, m, 0).getDate();
 async function cargarFichas(){
   R.loading = true;
   try{
-    const [f, r, l, c, cg] = await Promise.all([
+    const [f, r, l, c, cg, pa] = await Promise.all([
       cm().from("rappel_fichas").select("*").order("nombre"),
       cm().from("rappel_reglas").select("*").order("orden"),
       cm().from("rappel_lineas").select("*").order("orden"),
       cm().from("rappel_clientes").select("*").order("cliente_cod"),
       sb.schema("core").from("cargas").select("id,fichero,periodo,filas,fecha_datos,cargado_en").eq("tipo","facturas_venta").order("cargado_en",{ ascending:false }).limit(50),
+      cm().from("rappel_particulares").select("*").order("orden"),
     ]);
-    for (const x of [f, r, l, c]) if (x.error) throw x.error;
+    for (const x of [f, r, l, c, pa]) if (x.error) throw x.error;
     R.fichas = f.data.map(x => ({ ...x, columnas: Array.isArray(x.columnas) && x.columnas.length ? x.columnas : COLS_DEF,
-      reglas:r.data.filter(y => y.ficha_id === x.id), lineas:l.data.filter(y => y.ficha_id === x.id), clientes:c.data.filter(y => y.ficha_id === x.id) }));
+      reglas:r.data.filter(y => y.ficha_id === x.id), lineas:l.data.filter(y => y.ficha_id === x.id), clientes:c.data.filter(y => y.ficha_id === x.id),
+      particulares:pa.data.filter(y => y.ficha_id === x.id), escalado_grupo:Array.isArray(x.escalado_grupo) ? x.escalado_grupo : [], escalado_asoc:Array.isArray(x.escalado_asoc) ? x.escalado_asoc : [] }));
     R.cargas = cg.data || [];
     // años: los que tienen facturas cargadas o condiciones guardadas
     const anios = [...new Set([...R.cargas.map(x => +x.periodo), ...R.fichas.map(x => x.anio)].filter(Boolean))].sort((a, b) => b - a);
@@ -62,7 +85,7 @@ async function cargarFilas(f, anio){
     const out = [];
     for (let i = 0; ; i += 1000){
       const q = sb.schema("ax").from("facturas_venta_lineas")
-        .select("id,factura,fecha,mes,cliente_cod,cliente,articulo_id,descripcion,cantidad,importe,producto,articulo_nombre,familia,pct_rappel_ax,tipo_doc")
+        .select("id,factura,fecha,mes,cliente_cod,cliente,nif,articulo_id,descripcion,cantidad,precio,dto_pct,importe,producto,articulo_nombre,familia,uen,tipo_doc")
         .eq("anio", anio).eq(f.campo_id, f.valor_id).order("fecha").order("id").range(i, i + 999);
       const { data, error } = await q; if (error) throw error; out.push(...data); if (data.length < 1000) break;
     }
@@ -110,7 +133,10 @@ export function renderRappels(app){
   for (const [v, t] of [["mes","Mes"],["acum","Acumulado del año"]]){ const b = el("button", null, t); b.type = "button"; b.setAttribute("aria-pressed", String(R.modo === v)); b.addEventListener("click", () => { R.modo = v; render(); }); sp.append(b); }
   fp.append(el("span",null,"Periodo"), sp); top.append(fp);
   const acc = el("div","acc");
-  if (f){ const ex = el("button","btn","Exportar a Excel"); ex.title = "Informe del periodo en el formato que se comunica, con el detalle de facturas y las condiciones"; ex.addEventListener("click", () => exportar(f)); acc.append(ex); }
+  if (f){
+    const ex = el("button","btn","Exportar por cliente"); ex.title = "Informe del periodo y hoja por cliente con su NIF (solo cabeceras), más las condiciones"; ex.addEventListener("click", () => exportar(f, false)); acc.append(ex);
+    const ex2 = el("button","btn","Exportar con facturas"); ex2.title = "Igual, pero debajo de cada cliente sus líneas de factura: factura, artículo, cantidad y precio unitario (filas agrupadas y plegables)"; ex2.addEventListener("click", () => exportar(f, true)); acc.append(ex2);
+  }
   if (ed()){
     const nf = el("button","btn","Nueva ficha"); nf.addEventListener("click", nuevaFicha); acc.append(nf);
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
@@ -138,10 +164,9 @@ export function renderRappels(app){
   const meses = new Set(mesesPeriodo());
   const filasP = R.filas.get(k).filter(x => meses.has(x.mes));
   const fc = R.draft || f;   // con la ficha en edición se ve el efecto de los cambios antes de guardar
-  // el mínimo de los asociados es anual: se mira con lo facturado en el año hasta el mes elegido
-  const acum = new Map(); if (fc.lineas.some(l => l.rappel_pct != null)){
-    const ra = calcular(fc, R.filas.get(k).filter(x => x.mes <= R.mes)); for (const L of ra.lineas) acum.set(L.id, L.b.computa); }
-  const res = calcular(fc, filasP, { acum });
+  // los escalones son anuales: sin volumen previsto, se elige con lo facturado en el año hasta el mes elegido
+  const ra = calcular(fc, R.filas.get(k).filter(x => x.mes <= R.mes)), acumL = new Map(); for (const L of ra.lineas) acumL.set(L.id, L.b.computa);
+  const res = calcular(fc, filasP, { acumL, acumGrupo:ra.total.computa });
   R._res = res;
   box.append(seccionFicha(f));
 
@@ -155,9 +180,16 @@ export function renderRappels(app){
     kp("Devenga rappel", eur(T.devenga) + " €", T.computa ? `${eur(T.devenga / T.computa * 100, 1)} % de lo que computa` : ""),
     kp("Computa sin devengo", eur(T.no_devenga) + " €", "productos de las reglas «no devenga»"));
   if (fc.clientes.some(c => c.marca_propia)) k2.append(kp("Marca propia", eur(T.marca_propia) + " €", "clientes marcados como marca propia"));
-  if (fc.pct_rappel != null) k2.append(kp(`Rappel del grupo (${pctTxt(fc.pct_rappel)})`, eur(T.devenga * fc.pct_rappel / 100) + " €", "sobre lo que devenga"));
-  if (fc.lineas.some(l => l.rappel_pct != null)){ const n = res.lineas.filter(L => L.rap && L.rap.llega && L.b.rappel_linea).length;
-    k2.append(kp("Rappel de asociados", eur(T.rappel_linea) + " €", `${n} asociado${n === 1 ? "" : "s"} con rappel en el periodo`)); }
+  const G = res.grupo;
+  if (G.definido){ const rr = G.real_esc;
+    const sub = G.base === "previsto" ? `escalón ${pctTxt(G.pct)} con el volumen previsto (${eur(G.previsto, 0)} €). Con lo facturado hasta ${MESL[R.mes-1]} (${eur(G.real, 0)} €) sería ${pctTxt(rr.pct)}`
+      : `escalón ${pctTxt(G.pct)} con lo facturado en el año hasta ${MESL[R.mes-1]} (${eur(G.real, 0)} €)${G.sig ? `; le faltan ${eur(G.falta, 0)} € para el ${pctTxt(G.sig.pct)}` : ""}. Sin volumen previsto en la ficha`;
+    k2.append(kp("Rappel del grupo", eur(T.rappel_grupo) + " €", sub, G.base === "previsto" && rr.pct !== G.pct ? "warn" : "")); }
+  if (res.hayAsoc){ const n = res.lineas.filter(L => L.b.rappel_linea).length;
+    k2.append(kp("Rappel de asociados", eur(T.rappel_linea) + " €", `${n} asociado${n === 1 ? "" : "s"} llegan a algún escalón de las condiciones generales`)); }
+  if ((fc.particulares || []).length) k2.append(kp("Descuentos particulares", eur(T.particular) + " €", `${fc.particulares.length} condición${fc.particulares.length === 1 ? "" : "es"} particular${fc.particulares.length === 1 ? "" : "es"}`));
+  const tot = T.rappel_grupo + T.rappel_linea + T.particular;
+  if (tot) k2.append(kp("Total a provisionar", eur(tot) + " €", `${txtPeriodo()}: rappel del grupo, de asociados y descuentos particulares`));
   box.append(k2);
 
   box.append(avisos(fc, res));
@@ -184,7 +216,7 @@ function seccionFicha(f){
   }
   cab.append(bts); card.append(cab);
   if (!R.verFicha && !edit){
-    card.append(el("p","hint rap-res", `${ID_CAMPOS[x.campo_id].split(" (")[0]} = ${x.valor_id} · ${x.reglas.length} regla${x.reglas.length === 1 ? "" : "s"} · ${x.lineas.length} líneas en el informe${x.pct_rappel != null ? " · " + pctTxt(x.pct_rappel) + " de rappel del grupo" : ""}${x.lineas.some(l => l.rappel_pct != null) ? " · " + x.lineas.filter(l => l.rappel_pct != null).length + " asociados con rappel" : ""} · ${x.periodicidad}`));
+    card.append(el("p","hint rap-res", `${ID_CAMPOS[x.campo_id].split(" (")[0]} = ${x.valor_id} · ${x.reglas.length} regla${x.reglas.length === 1 ? "" : "s"} · ${x.lineas.length} líneas en el informe${x.escalado_grupo.length ? " · rappel del grupo " + txtEscalado(x.escalado_grupo) : ""}${x.escalado_asoc.length ? " · asociados " + txtEscalado(x.escalado_asoc) : ""}${(x.particulares || []).length ? " · " + x.particulares.length + " condiciones particulares" : ""} · ${x.periodicidad}`));
     return card;
   }
   if (edit) card.append(el("p","hint","Los cambios se ven ya en el detalle de abajo; no se guardan hasta pulsar «Guardar»."));
@@ -198,12 +230,12 @@ function seccionFicha(f){
     const s = el("select"); for (const [v, t] of Object.entries(ID_CAMPOS)){ const o = el("option",null,t); o.value = v; o.selected = D.campo_id === v; s.append(o); }
     s.addEventListener("change", () => { D.campo_id = s.value; render(); });
     const w = el("div","rap-id"); w.append(s, el("span",null,"="), inpT("valor_id", "p. ej. IBERGROUP")); dato("Sus facturas son las que tienen", w);
-    const pi = inpT("pct_rappel", "opcional", "number"); pi.step = "0.01"; pi.min = "0"; dato("% de rappel del grupo sobre lo que devenga", pi);
+    const pi = inpT("volumen_previsto", "para provisionar", "number"); pi.step = "1"; pi.min = "0"; dato("Volumen previsto del año (€)", pi);
     dato("Periodicidad", inpT("periodicidad", "Mensual"));
     const ac = el("label","chk"); const ai = el("input"); ai.type = "checkbox"; ai.checked = D.activo; ai.addEventListener("change", () => { D.activo = ai.checked; }); ac.append(ai, " Ficha activa"); dato("Estado", ac);
   } else {
     dato("Sus facturas son las que tienen", `${ID_CAMPOS[x.campo_id].split(" (")[0]} = ${x.valor_id}`);
-    dato("% de rappel del grupo sobre lo que devenga", x.pct_rappel != null ? pctTxt(x.pct_rappel) : "—");
+    dato("Volumen previsto del año", x.volumen_previsto != null ? eur(+x.volumen_previsto, 0) + " €" : "sin previsión (se usa lo facturado)");
     dato("Periodicidad", x.periodicidad || "—");
     if (!x.activo) dato("Estado", "Inactiva");
   }
@@ -212,6 +244,15 @@ function seccionFicha(f){
   if (edit){ const t = el("textarea"); t.rows = 3; t.value = D.condiciones || ""; t.placeholder = "Acuerdo, tramos, forma de liquidar, a quién se envía…"; t.addEventListener("input", () => { D.condiciones = t.value; }); cd.append(t); }
   else cd.append(el("p",null, x.condiciones || "—"));
   card.append(cd);
+
+  // escalados: rappel del grupo y condiciones generales de los asociados
+  const ge = el("div","rap-esc2");
+  const res0 = R._res;
+  const g = el("div"); g.append(el("h3",null,"Rappel del grupo: escalado por volumen"), el("p","hint","El % del escalón alcanzado se aplica a todo lo que devenga el grupo. El volumen es la facturación que computa del año: la prevista para provisionar o, sin previsión, la real."));
+  g.append(tablaEscalado(x.escalado_grupo, edit, res0 && res0.grupo.definido ? res0.grupo : null)); ge.append(g);
+  const a = el("div"); a.append(el("h3",null,"Condiciones generales de los asociados"), el("p","hint","Se aplican a cada línea del informe (asociado) que llegue al escalón con su facturación del año; el % va sobre lo que devenga. Escalado vacío: sin rappel de asociados."));
+  a.append(tablaEscalado(x.escalado_asoc, edit, null)); ge.append(a);
+  card.append(ge);
 
   // 2 · reglas
   card.append(el("h3",null,"Reglas: qué no computa o no devenga"));
@@ -246,8 +287,8 @@ function seccionFicha(f){
   lt.addEventListener("click", () => { if (!edit){ R.verLineas = !R.verLineas; render(); } });
   card.append(lt);
   if (R.verLineas || edit){
-    card.append(el("p","hint","Cada línea es una fila del informe (p. ej. un asociado del grupo) y suma las facturas de sus clientes. Un cliente marcado como «marca propia» suma en su línea y, además, en la columna de marca propia. Las líneas sin clientes salen a cero. Rappel del asociado: % sobre lo que devenga la línea, si en el año su facturación (lo que computa, con lo que no devenga incluido) llega al mínimo; sin mínimo, se aplica siempre."));
-    const tl = el("table","tbl rap-lineas"); const h = el("tr"); for (const t of ["#","Línea del informe","Clientes de AX (código · nombre · marca propia)","Rappel asociado %","Mínimo de venta €",""]) h.append(el("th",/Rappel|Mínimo/.test(t) ? "n" : null,t));
+    card.append(el("p","hint","Cada línea es una fila del informe (p. ej. un asociado del grupo) y suma las facturas de sus clientes. Un cliente marcado como «marca propia» suma en su línea y, además, en la columna de marca propia. Las líneas sin clientes salen a cero. Volumen previsto (opcional): elige el escalón de las condiciones generales para provisionar; vacío = lo facturado en el año."));
+    const tl = el("table","tbl rap-lineas"); const h = el("tr"); for (const t of ["#","Línea del informe","Clientes de AX (código · nombre · marca propia)","Volumen previsto €",""]) h.append(el("th",/Volumen/.test(t) ? "n" : null,t));
     const hd = el("thead"); hd.append(h); tl.append(hd); const b2 = el("tbody");
     const lin = x.lineas.slice().sort((a, b) => a.orden - b.orden);
     lin.forEach((l, i) => {
@@ -266,7 +307,7 @@ function seccionFicha(f){
         tdc.append(add); row.append(tdc);
         const num = (k, ph) => { const td = el("td","n"); const i3 = el("input"); i3.type = "number"; i3.step = "0.01"; i3.min = "0"; i3.className = "rap-num"; i3.placeholder = ph; i3.value = l[k] ?? "";
           i3.addEventListener("change", () => { l[k] = i3.value === "" ? null : +i3.value; render(); }); td.append(i3); return td; };
-        row.append(num("rappel_pct", "sin rappel"), num("rappel_umbral", "sin mínimo"));
+        row.append(num("volumen_previsto", "real"));
         const tda = el("td","rap-ord");
         const up = el("button","btn small","↑"); up.type = "button"; up.disabled = i === 0; up.title = "Subir"; up.addEventListener("click", () => { [lin[i-1].orden, l.orden] = [l.orden, lin[i-1].orden]; render(); });
         const dn = el("button","btn small","↓"); dn.type = "button"; dn.disabled = i === lin.length - 1; dn.title = "Bajar"; dn.addEventListener("click", () => { [lin[i+1].orden, l.orden] = [l.orden, lin[i+1].orden]; render(); });
@@ -276,7 +317,7 @@ function seccionFicha(f){
         row.append(el("td",null,l.nombre));
         const tdc = el("td","rap-cls"); if (!cls.length) tdc.append(el("span","hint","sin clientes"));
         cls.forEach(c => { const sp = el("span","rap-cl"); sp.append(el("b",null,c.cliente_cod), " ", c.cliente_nombre || ""); if (c.marca_propia) sp.append(" ", el("span","tag mod","marca propia")); tdc.append(sp); });
-        row.append(tdc, el("td","n", l.rappel_pct != null ? pctTxt(l.rappel_pct) : ""), el("td","n", l.rappel_pct != null ? (l.rappel_umbral != null ? eur(+l.rappel_umbral, 0) + " €" : "sin mínimo") : ""), el("td"));
+        row.append(tdc, el("td","n", l.volumen_previsto != null ? eur(+l.volumen_previsto, 0) + " €" : ""), el("td"));
       }
       b2.append(row);
     });
@@ -293,7 +334,41 @@ function seccionFicha(f){
     }
   }
 
-  // 4 · columnas del informe
+  // 4 · condiciones particulares
+  card.append(el("h3",null,"Condiciones particulares de clientes"));
+  card.append(el("p","hint","Descuento adicional de un cliente sobre la facturación de unos productos (o de todos), devenguen o no el rappel del grupo. Se suma a la columna «Descuentos particulares»."));
+  const PA = x.particulares || [];
+  const tp = el("table","tbl rap-part"); const hp = el("tr"); for (const t of ["Cliente","Descripción","Productos","Condición","Valor","%", res ? `Base · importe en ${txtPeriodo()}` : "", ""]) hp.append(el("th", /%|Base/.test(t) ? "n" : null, t));
+  const hdp = el("thead"); hdp.append(hp); tp.append(hdp); const bp = el("tbody");
+  if (!PA.length){ const r0 = el("tr"); const td = el("td","empty","Sin condiciones particulares."); td.colSpan = 8; r0.append(td); bp.append(r0); }
+  PA.forEach((pp, i) => {
+    const row = el("tr");
+    if (edit){
+      const tdc = el("td"); const ic = el("input"); ic.value = pp.cliente_cod ? `${pp.cliente_cod} ${pp.cliente_nombre || ""}`.trim() : ""; ic.placeholder = "código de cliente"; ic.setAttribute("list","rap-dl-cli2"); ic.size = 26;
+      ic.addEventListener("change", () => { const cod = ic.value.trim().split(" ")[0]; pp.cliente_cod = cod; pp.cliente_nombre = nombreCliente(cod) || (x.clientes.find(c => c.cliente_cod === cod) || {}).cliente_nombre || null; render(); }); tdc.append(ic);
+      const tdd = el("td"); const idd = el("input"); idd.value = pp.descripcion || ""; idd.placeholder = "p. ej. 2 % adicional en platos"; idd.addEventListener("change", () => { pp.descripcion = idd.value; }); tdd.append(idd);
+      const sel = (map, k, extra) => { const ss = el("select"); for (const [v, t] of Object.entries({ ...(extra || {}), ...map })){ const o = el("option",null,t); o.value = v; o.selected = (pp[k] || "") === v; ss.append(o); } ss.addEventListener("change", () => { pp[k] = ss.value; render(); }); const td = el("td"); td.append(ss); return td; };
+      const tdv = el("td"); const iv = el("input"); iv.value = pp.valor || ""; iv.disabled = pp.campo === "todos"; iv.addEventListener("change", () => { pp.valor = iv.value; render(); }); tdv.append(iv);
+      const tdp = el("td","n"); const ip = el("input"); ip.type = "number"; ip.step = "0.01"; ip.className = "rap-num"; ip.value = pp.pct ?? ""; ip.addEventListener("change", () => { pp.pct = ip.value === "" ? null : +ip.value; render(); }); tdp.append(ip);
+      const tdo = sel(OPERADORES, "operador"); if (pp.campo === "todos") tdo.querySelector("select").disabled = true;
+      row.append(tdc, tdd, sel(CAMPOS, "campo", { todos:"Todos los productos" }), tdo, tdv, tdp, el("td"));
+      const tdq = el("td"); const q = el("button","btn small","Quitar"); q.type = "button"; q.addEventListener("click", () => { D.particulares.splice(i, 1); render(); }); tdq.append(q); row.append(tdq);
+    } else {
+      const a2 = res && res.porPart.get(pp);
+      row.append(el("td",null,`${pp.cliente_cod} ${pp.cliente_nombre || ""}`), el("td",null,pp.descripcion || ""), el("td",null, pp.campo === "todos" ? "Todos los productos" : CAMPOS[pp.campo]),
+        el("td",null, pp.campo === "todos" ? "" : OPERADORES[pp.operador] || ""), el("td",null, pp.campo === "todos" ? "" : pp.valor || ""), el("td","n", pctTxt(pp.pct)),
+        el("td","n", a2 ? `${eur(a2.base)} € · ${eur(a2.importe)} €` : "—"), el("td"));
+    }
+    bp.append(row);
+  });
+  tp.append(bp); const twp = el("div","tblwrap"); twp.append(tp); card.append(twp);
+  if (edit){
+    const dl2 = el("datalist"); dl2.id = "rap-dl-cli2"; for (const [cod, nom] of clientesGrupo()){ const o = el("option"); o.value = `${cod} ${nom}`; dl2.append(o); } card.append(dl2);
+    const b = el("button","btn small","＋ Añadir condición particular"); b.type = "button";
+    b.addEventListener("click", () => { D.particulares.push({ cliente_cod:"", cliente_nombre:null, descripcion:"", campo:"todos", operador:"igual", valor:"", pct:null }); render(); }); card.append(b);
+  }
+
+  // 5 · columnas del informe
   card.append(el("h3",null,"Columnas del informe"));
   if (edit){
     const tc = el("table","tbl rap-cols"); const h = el("tr"); for (const t of ["Título de la columna","Qué importe lleva",""]) h.append(el("th",null,t));
@@ -337,9 +412,9 @@ function avisos(fc, res){
   const sa = res.sinAsignar;
   if (sa.n) caja("sa","bad",`${sa.hijos.size} cliente${sa.hijos.size === 1 ? "" : "s"} del grupo sin línea en el informe (${eur(sa.b.computa)} €): asígnalos en la ficha`,
     () => tabla([...sa.hijos.values()], [["Código", c => c.cod || ""], ["Cliente", c => c.nombre], ["Computa", c => eur(c.b.computa), "n"], ["Devenga", c => eur(c.b.devenga), "n"]]));
-  if (res.difAx.length) caja("ax","warn",`${res.difAx.length} línea${res.difAx.length === 1 ? "" : "s"} en las que AX dice lo contrario que la ficha sobre si devenga (${eur(res.difAx.reduce((s, r) => s + (+r.importe || 0), 0))} €)`,
-    () => tabla(res.difAx, [["Factura", r => r.factura], ["Fecha", r => fec(r.fecha)], ["Cliente", r => r.cliente], ["Producto", r => r.producto], ["Artículo", r => r.articulo_nombre || ""], ["Importe", r => eur(+r.importe), "n"],
-      ["% rappel AX", r => eur(+r.pct_rappel_ax * 100, 2) + " %", "n"], ["Según la ficha", r => r.devenga ? "devenga" : "no devenga"]]));
+  const pend = [fc.escalado_grupo, fc.escalado_asoc].some(E => E.some(e => e.pct != null && e.pct !== "" && (e.desde == null || e.desde === "")));
+  if (pend) caja("pe","warn","Hay escalones sin «desde volumen»: están pendientes de definir y no se aplican hasta que se complete la ficha", () => el("p","hint","Edita la ficha y pon el volumen desde el que se aplica cada escalón."));
+  if (!fc.escalado_grupo.length) caja("sg","info","La ficha no tiene escalado de rappel del grupo: el rappel del grupo sale a 0", () => el("p","hint","Edita la ficha y añade al menos un escalón (p. ej. desde 0 €, 6,5 %)."));
   if (res.excluidas.length) caja("ex","info",`${res.excluidas.length} línea${res.excluidas.length === 1 ? "" : "s"} excluida${res.excluidas.length === 1 ? "" : "s"} por reglas «no computa» (${eur(res.excluidas.reduce((s, r) => s + (+r.importe || 0), 0))} €)`,
     () => tabla(res.excluidas, [["Factura", r => r.factura], ["Fecha", r => fec(r.fecha)], ["Cliente", r => r.cliente], ["Producto", r => r.producto], ["Artículo", r => r.articulo_nombre || ""], ["Importe", r => eur(+r.importe), "n"]]));
   return w;
@@ -359,7 +434,7 @@ function tablaDetalle(fc, res){
   th.append(hr); t.append(th);
   const tb = el("tbody");
   const abierto = (path, d) => R.tog.has(path) ? R.tog.get(path) : d < R.det;
-  const celdas = (tr, b) => { for (const c of cols){ const v = valorColumna(b, c, fc); const td = el("td","n" + (v < 0 ? " neg" : ""), v ? eur(v) : "0,00"); if (!v) td.classList.add("cero"); tr.append(td); } };
+  const celdas = (tr, b) => { for (const c of cols){ const v = valorColumna(b, c, res); const td = el("td","n" + (v < 0 ? " neg" : ""), v ? eur(v) : "0,00"); if (!v) td.classList.add("cero"); tr.append(td); } };
   const fila = (d, path, etiqueta, b, tiene, extra) => {
     const open = tiene && abierto(path, d);
     const tr = el("tr","rap-l" + d + (open ? " open" : "") + (tiene ? " clic" : ""));
@@ -373,11 +448,11 @@ function tablaDetalle(fc, res){
     const pL = "L" + L.id;
     const eL = el("b",null,L.nombre); const xL = L.id == null ? el("span","tag bad","asignar") : L.n ? el("small",null,` ${L.hijos.size} cliente${L.hijos.size === 1 ? "" : "s"} · ${L.n} líneas`) : null;
     const sx = el("span"); if (xL) sx.append(" ", xL);
-    if (L.rap){ const t = L.rap.llega ? `rappel ${pctTxt(L.rap.pct)}` : `rappel ${pctTxt(L.rap.pct)} · le faltan ${eur(L.rap.falta, 0)} €`;
-      const tg = el("span","tag " + (L.rap.llega ? "ok" : "neutral"), t); tg.title = L.rap.umbral == null ? "Sin mínimo de venta" : `Mínimo ${eur(L.rap.umbral, 0)} € de facturación en el año; lleva ${eur(L.rap.base, 0)} € hasta ${MESL[R.mes-1]}`; sx.append(" ", tg); }
+    if (L.rap && L.rap.definido && (L.n || L.rap.pct)){ const t = L.rap.pct ? `asociado ${pctTxt(L.rap.pct)}` : `le faltan ${eur(L.rap.falta, 0)} € para el ${pctTxt(L.rap.sig ? L.rap.sig.pct : 0)}`;
+      const tg = el("span","tag " + (L.rap.pct ? "ok" : "neutral"), t); tg.title = `${L.rap.base === "previsto" ? "Volumen previsto" : "Facturado en el año hasta " + MESL[R.mes-1]}: ${eur(L.rap.volumen, 0)} €${L.rap.pct && L.rap.sig ? `; le faltan ${eur(L.rap.falta, 0)} € para el ${pctTxt(L.rap.sig.pct)}` : ""}`; sx.append(" ", tg); }
     if (!fila(1, pL, eL, L.b, L.n > 0, sx)) continue;
     for (const C of [...L.hijos.values()].sort((a, b) => b.b.computa - a.b.computa)){
-      const pC = pL + "|" + C.id; const ex = el("small",null,` ${C.cod}`); const s = el("span"); s.append(ex); if (C.marca_propia) s.append(" ", el("span","tag mod","marca propia"));
+      const pC = pL + "|" + C.id; const ex = el("small",null,` ${C.cod}${C.nif ? " · NIF " + C.nif : ""}`); const s = el("span"); s.append(ex); if (C.marca_propia) s.append(" ", el("span","tag mod","marca propia"));
       if (!fila(2, pC, C.nombre, C.b, true, s)) continue;
       for (const P of [...C.hijos.values()].sort((a, b) => b.b.computa - a.b.computa)){
         const pP = pC + "|" + P.id; const s2 = el("span"); s2.append(el("small",null,` ${P.filas.length} líneas`));
@@ -406,19 +481,24 @@ async function guardar(btn){
   if (D.reglas.some(r => !String(r.valor || "").trim())) return err("Hay reglas sin valor: complétalas o quítalas.");
   if (D.lineas.some(l => !String(l.nombre || "").trim())) return err("Hay líneas del informe sin nombre.");
   if (!D.columnas.length || D.columnas.some(c => !String(c.titulo || "").trim())) return err("Revisa las columnas del informe: todas necesitan título.");
+  if ([...D.escalado_grupo, ...D.escalado_asoc].some(e => e.pct == null || e.pct === "")) return err("Hay escalones sin %: complétalos o quítalos.");
+  if (D.particulares.some(p => !p.cliente_cod || p.pct == null || p.pct === "" || (p.campo !== "todos" && !String(p.valor || "").trim()))) return err("Hay condiciones particulares incompletas (cliente, productos o %).");
   btn.disabled = true;
   try{
-    const u = await cm().from("rappel_fichas").update({ nombre:D.nombre.trim(), campo_id:D.campo_id, valor_id:D.valor_id.trim(), pct_rappel:D.pct_rappel ?? null,
+    const u = await cm().from("rappel_fichas").update({ nombre:D.nombre.trim(), campo_id:D.campo_id, valor_id:D.valor_id.trim(), escalado_grupo:limpiaEsc(D.escalado_grupo), escalado_asoc:limpiaEsc(D.escalado_asoc), volumen_previsto:D.volumen_previsto ?? null,
       periodicidad:(D.periodicidad || "").trim() || "Mensual", condiciones:D.condiciones || null, columnas:D.columnas, activo:!!D.activo, actualizado_en:new Date().toISOString() }).eq("id", f.id);
     if (u.error) throw u.error;
     // reglas, líneas y clientes: se sustituyen
     let x = await cm().from("rappel_reglas").delete().eq("ficha_id", f.id); if (x.error) throw x.error;
     if (D.reglas.length){ x = await cm().from("rappel_reglas").insert(D.reglas.map((r, i) => ({ ficha_id:f.id, efecto:r.efecto, campo:r.campo, operador:r.operador, valor:String(r.valor).trim(), nota:r.nota || null, orden:i + 1 }))); if (x.error) throw x.error; }
+    x = await cm().from("rappel_particulares").delete().eq("ficha_id", f.id); if (x.error) throw x.error;
+    if (D.particulares.length){ x = await cm().from("rappel_particulares").insert(D.particulares.map((p, i) => ({ ficha_id:f.id, cliente_cod:p.cliente_cod, cliente_nombre:p.cliente_nombre || null, descripcion:p.descripcion || null,
+      campo:p.campo || "todos", operador:p.campo === "todos" ? null : (p.operador || "igual"), valor:p.campo === "todos" ? null : String(p.valor).trim(), pct:+p.pct, orden:i + 1 }))); if (x.error) throw x.error; }
     x = await cm().from("rappel_lineas").delete().eq("ficha_id", f.id); if (x.error) throw x.error;   // borra también sus clientes
     const lin = D.lineas.slice().sort((a, b) => a.orden - b.orden);
     if (lin.length){
       const ins = await cm().from("rappel_lineas").insert(lin.map((l, i) => ({ ficha_id:f.id, nombre:l.nombre.trim(), orden:i + 1,
-        rappel_pct:l.rappel_pct ?? null, rappel_umbral:l.rappel_pct == null ? null : (l.rappel_umbral ?? null) }))).select("id,orden");
+        volumen_previsto:l.volumen_previsto ?? null }))).select("id,orden");
       if (ins.error) throw ins.error;
       const nuevo = new Map(lin.map((l, i) => [l.id, ins.data.find(z => z.orden === i + 1).id]));
       const cl = D.clientes.filter(c => nuevo.has(c.linea_id)).map(c => ({ ficha_id:f.id, linea_id:nuevo.get(c.linea_id), cliente_cod:c.cliente_cod, cliente_nombre:c.cliente_nombre || null, marca_propia:!!c.marca_propia }));
@@ -427,6 +507,9 @@ async function guardar(btn){
     R.draft = null; toast("Ficha guardada"); await cargarFichas();
   } catch(e){ console.error(e); err("No se ha podido guardar: " + (e.message || "error")); }
 }
+
+const limpiaEsc = E => (E || []).filter(e => e.pct != null && e.pct !== "").map(e => ({ desde: e.desde == null || e.desde === "" ? null : +e.desde, pct:+e.pct }))
+  .sort((a, b) => (a.desde == null ? 1e15 : a.desde) - (b.desde == null ? 1e15 : b.desde));
 
 async function nuevaFicha(){
   const nombre = (prompt(`Nombre de la ficha (grupo o cliente), p. ej. «Ibergroup». Se crean las condiciones de ${R.anio}:`) || "").trim(); if (!nombre) return;
@@ -455,46 +538,71 @@ async function copiarFicha(f, anio, btn){
 }
 
 // ---------------- Exportación a Excel (formato que se comunica) ----------------
-function exportar(f){
+// conLineas = false: por cliente con su NIF (cabeceras); true: además, debajo de cada cliente sus líneas de factura
+function exportar(f, conLineas){
   const res = R._res; if (!res){ toast("Todavía se están cargando los datos"); return; }
   const fc = R.draft || f, cols = fc.columnas, wb = XLSX.utils.book_new(), r2 = v => Math.round((v || 0) * 100) / 100;
   const ms = mesesPeriodo(), a = R.anio, d1 = `01/${p2(ms[0])}/${a}`, d2 = `${p2(diasMes(a, ms[ms.length-1]))}/${p2(ms[ms.length-1])}/${a}`;
-  // Hoja 1: el informe (una fila por línea; los totales con fórmulas)
+  const letra = i => XLSX.utils.encode_col(i), val = (b, c) => Math.round(valorColumna(b, c, res) * 1e6) / 1e6;   // sin redondear: el formato muestra 2 decimales y los totales cuadran
+  // Hoja 1: el informe que se comunica (una fila por línea; totales con fórmulas)
   const A = [[], ["", "Periodo:"], ["", `${d1} - ${d2}`], [], ["", "ASOCIADO", ...cols.map(c => c.titulo)]];
   const ini = 6; const L = res.lineas.filter(l => l.id != null);
-  for (const l of L) A.push(["", l.nombre, ...cols.map(c => r2(valorColumna(l.b, c, fc)))]);
-  if (res.sinAsignar.n) A.push(["", "SIN ASIGNAR (revisar)", ...cols.map(c => r2(valorColumna(res.sinAsignar.b, c, fc)))]);
+  for (const l of L) A.push(["", l.nombre, ...cols.map(c => val(l.b, c))]);
+  if (res.sinAsignar.n) A.push(["", "SIN ASIGNAR (revisar)", ...cols.map(c => val(res.sinAsignar.b, c))]);
   const fin = ini + L.length - 1 + (res.sinAsignar.n ? 1 : 0);
-  const letra = i => XLSX.utils.encode_col(i);
   A.push(["", "TOTAL", ...cols.map((c, i) => ({ f:`SUBTOTAL(9,${letra(i + 2)}${ini}:${letra(i + 2)}${fin})` }))]);
   const ws = sheet(A, [3, 26, ...cols.map(() => 20)]);
   for (let r = ini; r <= fin + 1; r++) cols.forEach((c, i) => { const cell = ws[letra(i + 2) + r]; if (cell) cell.z = "#,##0.00"; });
-  const nomHoja = R.modo === "acum" ? `ene-${MES[R.mes-1]}` : MES[R.mes-1];
-  XLSX.utils.book_append_sheet(wb, ws, nomHoja);
-  // Hoja 2: detalle de las líneas de factura con su clasificación
-  const lin = new Map(fc.lineas.map(l => [l.id, l.nombre])), cli = new Map(fc.clientes.map(c => [c.cliente_cod, c]));
-  const B = [["Línea del informe","Código cliente","Cliente","Factura","Fecha","Producto","Artículo","Nombre del artículo","Cantidad","Importe (sin DPP)","Computa","Devenga","Marca propia","Regla aplicada","% rappel AX"]];
-  const todas = []; for (const l of res.lineas) for (const c of l.hijos.values()) for (const p of c.hijos.values()) for (const r of p.filas) todas.push([l, c, p, r]);
-  for (const [l, c, p, r] of todas.sort((x, y) => (x[0].orden - y[0].orden) || String(x[3].fecha).localeCompare(String(y[3].fecha)))){
-    const cl = cli.get(r.cliente_cod);
-    B.push([l.id == null ? "SIN ASIGNAR" : lin.get(l.id) || l.nombre, r.cliente_cod, r.cliente, r.factura, r.fecha ? new Date(r.fecha + "T00:00:00") : "", r.producto, r.articulo_id || "", r.articulo_nombre || "",
-      r.cantidad == null ? "" : +r.cantidad, r2(+r.importe), "Sí", r.devenga ? "Sí" : "No", cl && cl.marca_propia ? "Sí" : "", p.regla ? `${EFECTOS[p.regla.efecto]}: ${CAMPO_EXCEL[p.regla.campo]} ${OPERADORES[p.regla.operador]} ${p.regla.valor}` : "", r.pct_rappel_ax == null ? "" : +r.pct_rappel_ax]);
+  XLSX.utils.book_append_sheet(wb, ws, R.modo === "acum" ? `ene-${MES[R.mes-1]}` : MES[R.mes-1]);
+  // Hoja 2: por línea › cliente (con NIF) › líneas de factura. Filas agrupadas (se pliegan con los botones 1-2-3 de Excel)
+  const det = conLineas ? ["Factura","Fecha","Artículo","Descripción","Cantidad","Precio unitario","Dto. %"] : [];
+  const H = ["Línea del informe","Código cliente","Cliente","NIF", ...det, ...cols.map(c => c.titulo)];
+  const B = [H], rows = [{}], nDet = det.length, c0 = 4 + nDet, subt = [];
+  const vacios = n => Array(n).fill("");
+  for (const l of res.lineas){
+    if (!l.n) continue;
+    B.push([l.id == null ? "SIN ASIGNAR" : l.nombre, "", "", "", ...vacios(nDet), ...cols.map(c => val(l.b, c))]); rows.push({}); subt.push(B.length);
+    for (const C of [...l.hijos.values()].sort((x, y) => y.b.computa - x.b.computa)){
+      B.push(["", C.cod || "", C.nombre, C.nif || "", ...vacios(nDet), ...cols.map(c => val(C.b, c))]); rows.push({ level:1 });
+      if (!conLineas) continue;
+      const F = []; for (const P of C.hijos.values()) for (const r of P.filas) F.push(r);
+      F.sort((x, y) => String(x.fecha).localeCompare(String(y.fecha)) || String(x.factura).localeCompare(String(y.factura)));
+      for (const r of F){
+        B.push(["", "", "", "", r.factura || "", r.fecha ? new Date(r.fecha + "T00:00:00") : "", r.articulo_id || "", r.articulo_nombre || r.descripcion || "",
+          r.cantidad == null ? "" : +r.cantidad, r.precio == null ? "" : +r.precio, r.dto_pct == null ? "" : +r.dto_pct / 100, ...cols.map(c => val(r.b, c))]); rows.push({ level:2 });
+      }
+    }
   }
-  for (const r of res.excluidas) B.push(["(excluida)", r.cliente_cod, r.cliente, r.factura, r.fecha ? new Date(r.fecha + "T00:00:00") : "", r.producto, r.articulo_id || "", r.articulo_nombre || "", r.cantidad == null ? "" : +r.cantidad, r2(+r.importe), "No", "No", "", r.regla ? `${EFECTOS[r.regla.efecto]}: ${CAMPO_EXCEL[r.regla.campo]} ${OPERADORES[r.regla.operador]} ${r.regla.valor}` : "", r.pct_rappel_ax == null ? "" : +r.pct_rappel_ax]);
-  const wsB = sheet(B, [22,10,36,14,11,12,14,34,9,14,8,8,11,44,10]);
-  for (let r = 2; r <= B.length; r++){ const c = wsB["J" + r]; if (c) c.z = "#,##0.00"; const e = wsB["E" + r]; if (e) e.z = "dd/mm/yyyy"; const o = wsB["O" + r]; if (o) o.z = "0.0%"; }
-  XLSX.utils.book_append_sheet(wb, wsB, "Detalle facturas");
+  // total: suma de las filas de línea del informe (las que tienen nombre en la columna A)
+  const ult0 = B.length;
+  B.push(["TOTAL", "", "", "", ...vacios(nDet), ...cols.map((c, i) => ({ f:`SUMIF($A$2:$A$${ult0},"?*",${letra(c0 + i)}2:${letra(c0 + i)}${ult0})` }))]); rows.push({});
+  const wsB = sheet(B, [24, 10, 38, 13, ...(conLineas ? [14, 11, 16, 36, 9, 12, 8] : []), ...cols.map(() => 16)]);
+  for (let r = 2; r <= B.length; r++){
+    cols.forEach((c, i) => { const cell = wsB[letra(c0 + i) + r]; if (cell) cell.z = "#,##0.00"; });
+    if (conLineas){ const e = wsB["F" + r]; if (e && e.t !== "s") e.z = "dd/mm/yyyy"; const pu = wsB["J" + r]; if (pu && pu.t === "n") pu.z = "#,##0.00"; const dt = wsB["K" + r]; if (dt && dt.t === "n") dt.z = "0.0%"; }
+  }
+  wsB["!rows"] = rows; wsB["!outline"] = { above:true };
+  XLSX.utils.book_append_sheet(wb, wsB, conLineas ? "Clientes y facturas" : "Por cliente");
   // Hoja 3: condiciones de la ficha
-  const ult = R.ultima.get(a);
-  const C = [[`Condiciones de rappel ${fc.anio} · ${fc.nombre}`], [], ["Sus facturas son las que tienen", `${ID_CAMPOS[fc.campo_id]} = ${fc.valor_id}`], ["% de rappel del grupo sobre lo que devenga", fc.pct_rappel == null ? "" : +fc.pct_rappel / 100],
-    ["Periodicidad", fc.periodicidad || ""], ["Condiciones del acuerdo", fc.condiciones || ""], [], ["Reglas"], ["Efecto","Campo","Condición","Valor","Nota"],
-    ...fc.reglas.map(r => [EFECTOS[r.efecto], CAMPO_EXCEL[r.campo], OPERADORES[r.operador], r.valor, r.nota || ""]), [], ["Columnas del informe"], ...cols.map(c => [c.titulo, BASES[c.base]]), [],
-    ["Líneas del informe","Clientes de AX","Rappel asociado %","Mínimo de venta €"], ...fc.lineas.slice().sort((x, y) => x.orden - y.orden).map(l => [l.nombre, fc.clientes.filter(c => c.linea_id === l.id).map(c => `${c.cliente_cod} ${c.cliente_nombre || ""}${c.marca_propia ? " (marca propia)" : ""}`).join(" · "),
-      l.rappel_pct == null ? "" : +l.rappel_pct / 100, l.rappel_pct == null ? "" : (l.rappel_umbral == null ? "sin mínimo" : +l.rappel_umbral)]), [],
-    ["Origen de los datos", `Facturas de venta de AX (b10_lineas_de_factura_anual_${a}, hoja AC.Facturas). Importe = LINEAMOUNTsinDPP.${ult ? " Última factura cargada: " + fec(ult) + "." : ""}`], ["Exportado", new Date().toLocaleString("es-ES") + (ctx.me ? " · " + (ctx.me.nombre || ctx.me.email) : "")]];
-  const wsC = sheet(C, [34, 90]); if (wsC.B4 && wsC.B4.t === "n") wsC.B4.z = "0.00%";
+  const ult = R.ultima.get(a), escT = E => E.length ? E.map(e => [e.desde == null ? "pendiente" : +e.desde, +e.pct / 100]) : [["sin escalones", ""]];
+  const C = [[`Condiciones de rappel ${fc.anio} · ${fc.nombre}`], [], ["Sus facturas son las que tienen", `${ID_CAMPOS[fc.campo_id]} = ${fc.valor_id}`],
+    ["Volumen previsto del año (provisión)", fc.volumen_previsto == null ? "sin previsión: se usa lo facturado" : +fc.volumen_previsto],
+    ["Periodicidad", fc.periodicidad || ""], ["Condiciones del acuerdo", fc.condiciones || ""], [],
+    ["Rappel del grupo: desde volumen (€)", "%"], ...escT(fc.escalado_grupo), [],
+    ["Condiciones generales de asociados: desde volumen (€)", "%"], ...escT(fc.escalado_asoc), [],
+    ["Reglas"], ["Efecto","Campo","Condición","Valor","Nota"],
+    ...fc.reglas.map(r => [EFECTOS[r.efecto], CAMPO_EXCEL[r.campo], OPERADORES[r.operador], r.valor, r.nota || ""]), [],
+    ["Condiciones particulares"], ["Cliente","Descripción","Productos","%"],
+    ...(fc.particulares || []).map(p => [`${p.cliente_cod} ${p.cliente_nombre || ""}`, p.descripcion || "", p.campo === "todos" ? "todos los productos" : `${CAMPO_EXCEL[p.campo]} ${OPERADORES[p.operador] || ""} ${p.valor || ""}`, +p.pct / 100]), [],
+    ["Columnas del informe"], ...cols.map(c => [c.titulo, BASES[c.base]]), [],
+    ["Líneas del informe","Clientes de AX","Volumen previsto €"], ...fc.lineas.slice().sort((x, y) => x.orden - y.orden).map(l => [l.nombre, fc.clientes.filter(c => c.linea_id === l.id).map(c => `${c.cliente_cod} ${c.cliente_nombre || ""}${c.marca_propia ? " (marca propia)" : ""}`).join(" · "),
+      l.volumen_previsto == null ? "" : +l.volumen_previsto]), [],
+    ["Origen de los datos", `Facturación de AX (b10_lineas_de_factura_anual_${a}, hoja AC.Facturas, LINEAMOUNTsinDPP); el rappel sale de estas condiciones.${ult ? " Última factura cargada: " + fec(ult) + "." : ""}`],
+    ["Exportado", new Date().toLocaleString("es-ES") + (ctx.me ? " · " + (ctx.me.nombre || ctx.me.email) : "")]];
+  const wsC = sheet(C, [44, 70, 30, 10]);
+  for (const k of Object.keys(wsC)) if (k[0] !== "!" && wsC[k].t === "n") wsC[k].z = /^[BD]/.test(k) && +wsC[k].v <= 1 ? "0.00%" : "#,##0";
   XLSX.utils.book_append_sheet(wb, wsC, "Condiciones");
-  saveXlsx(wb, `Rappel_${safe(fc.nombre)}_${a}_${R.modo === "acum" ? "acumulado_" : ""}${MES[R.mes-1]}_${stamp()}.xlsx`);
+  saveXlsx(wb, `Rappel_${safe(fc.nombre)}_${a}_${R.modo === "acum" ? "acumulado_" : ""}${MES[R.mes-1]}_${conLineas ? "facturas" : "clientes"}_${stamp()}.xlsx`);
 }
 
 // ---------------- Carga del Excel de líneas de factura ----------------
