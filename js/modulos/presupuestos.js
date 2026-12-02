@@ -66,7 +66,7 @@ export function calcVentas(V){
   return { anual, dias, td, peso, meses, nodos, avisos };
 }
 // Gastos variables sobre ventas (consumo, M.O.D): ventas brutas del mes × %, o el importe puesto a mano en el mes
-export const VARIABLES = [["consumo","Consumos"],["mod","M.O.D · mano de obra directa (con ETT)"],["transporte","Transportes de ventas"]];
+export const VARIABLES = [["consumo","Consumos"],["mod","M.O.D · mano de obra directa (con ETT)"],["transporte","Transportes de ventas"],["comision","Comisiones"],["promocion","Promociones"]];
 export function calcVariable(V, k){
   const CV = calcVentas(V), pct = V.v ? V.v[k + "_pct"] : null, ov = V.v ? V.v[k + "_mes"] : null;
   const def = CV.meses.map(m => pct == null ? 0 : m * pct / 100), porMes = def.map((d, i) => ov && ov[i] != null ? ov[i] : d);
@@ -125,7 +125,7 @@ async function cargarDet(id){
     const [vv, vu] = await Promise.all([fz().from("pto_ventas").select("*").eq("presupuesto_id", id).maybeSingle(), fz().from("pto_ventas_uen").select("*").eq("presupuesto_id", id).order("orden").order("id")]);
     if (vv.error) throw vv.error; if (vu.error) throw vu.error;
     const arr = a => Array.isArray(a) ? a.map(x => x == null ? null : +x) : null;
-    const ventas = { v: vv.data ? { ...vv.data, importe_anual:+vv.data.importe_anual || 0, dias:(vv.data.dias || []).map(x => +x || 0), consumo_pct:nz(vv.data.consumo_pct), consumo_mes:arr(vv.data.consumo_mes), mod_pct:nz(vv.data.mod_pct), mod_mes:arr(vv.data.mod_mes), transporte_pct:nz(vv.data.transporte_pct), transporte_mes:arr(vv.data.transporte_mes) } : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
+    const ventas = { v: vv.data ? { ...vv.data, importe_anual:+vv.data.importe_anual || 0, dias:(vv.data.dias || []).map(x => +x || 0), consumo_pct:nz(vv.data.consumo_pct), consumo_mes:arr(vv.data.consumo_mes), mod_pct:nz(vv.data.mod_pct), mod_mes:arr(vv.data.mod_mes), transporte_pct:nz(vv.data.transporte_pct), transporte_mes:arr(vv.data.transporte_mes), comision_pct:nz(vv.data.comision_pct), comision_mes:arr(vv.data.comision_mes), promocion_pct:nz(vv.data.promocion_pct), promocion_mes:arr(vv.data.promocion_mes) } : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
     P.det.set(id, { p, ventas, gastos:g.data.map(x => numRow(x, ["base_anual","pct","importe_manual"])), detalle:det, personas, totales, base });
   } catch(e){ console.error(e); toast("No se ha podido cargar el presupuesto."); P.det.set(id, { error:true }); }
   finally { P.cargando.delete(id); render(); }
@@ -335,19 +335,21 @@ function tabResumen(box, D){
   for (const n of CV.nodos) fila(n.u.nombre, n.anual, { niv:1 + n.niv, nota:`${pctf(n.pct)}${n.resto ? " (resto)" : ""}` });
   const VR = VARIABLES.map(([k, lab]) => ({ k, lab, C:calcVariable(D.ventas, k) })), hayVar = VR.filter(x => x.C.hay);
   const notaVar = x => CV.anual ? `${pctf(Math.round(x.C.anual / CV.anual * 10000) / 100)} de las ventas${x.C.aMano ? " (con meses a mano)" : ""}` : null;
-  const faltan = [...VR.filter(x => !x.C.hay).map(x => x.lab.split(" ·")[0]), "comisiones", "promociones"];
-  if (hayVar.length) fila("Gastos variables", sum(hayVar, x => x.C.anual), { cls:"wk", link:"variables", nota:"falta presupuestar: " + faltan.join(", ") });
+  const faltan = VR.filter(x => !x.C.hay).map(x => x.lab.split(" ·")[0].toLowerCase());
+  if (hayVar.length) fila("Gastos variables", sum(hayVar, x => x.C.anual), { cls:"wk", link:"variables", nota: faltan.length ? "falta presupuestar: " + faltan.join(", ") : null });
   else fila("Gastos variables", null, { cls:"wk", ...pend });
-  for (const x of VR.filter(x => x.k !== "transporte")) if (x.C.hay) fila(x.lab, x.C.anual, { niv:1, nota:notaVar(x) }); else fila(x.lab, null, { niv:1, ...pend });
+  const CDV = ["comision","promocion","transporte"];   // costes de ventas
+  for (const x of VR.filter(x => !CDV.includes(x.k))) if (x.C.hay) fila(x.lab, x.C.anual, { niv:1, nota:notaVar(x) }); else fila(x.lab, null, { niv:1, ...pend });
   // Costes de ventas («E. Coste de Ventas» de la analítica): comisiones, promociones y transportes, por cuenta contable
-  const TR = VR.find(x => x.k === "transporte");
-  if (TR.C.hay) fila("Costes de ventas", TR.C.anual, { niv:1, link:"variables", nota:"solo transportes; comisiones y promociones pendientes" }); else fila("Costes de ventas", null, { niv:1, ...pend });
+  const CVs = VR.filter(x => CDV.includes(x.k)), CVh = CVs.filter(x => x.C.hay), porAn = { "3, Comisiones":"comision", "4. Promociones":"promocion", "5. Transportes Ventas":"transporte" };
+  if (CVh.length) fila("Costes de ventas", sum(CVh, x => x.C.anual), { niv:1, link:"variables", nota: CVh.length < CVs.length ? "falta: " + CVs.filter(x => !x.C.hay).map(x => x.lab.toLowerCase()).join(", ") : (CV.anual ? `${pctf(Math.round(sum(CVh, x => x.C.anual) / CV.anual * 10000) / 100)} de las ventas` : null) }); else fila("Costes de ventas", null, { niv:1, ...pend });
   const ctasCV = new Map();   // analítica -> Map(cuenta -> nombre), con las cuentas que han tenido gasto en los años cargados
   for (const R of [P.real.get(D.p.anio - 2), P.real.get(D.p.anio - 1)]) for (const x of (R ? R.filas : [])) if (ANALITICA_VARIABLE.has(x.analitica)){
     if (!ctasCV.has(x.analitica)) ctasCV.set(x.analitica, new Map()); ctasCV.get(x.analitica).set(x.cuenta, (x.cuenta_nombre || "").trim()); }
   for (const [an, lab] of [["3, Comisiones","Comisiones"],["4. Promociones","Promociones"],["5. Transportes Ventas","Transportes de ventas"]]){
-    if (an === "5. Transportes Ventas" && TR.C.hay) fila(lab, TR.C.anual, { niv:2, nota:notaVar(TR) }); else fila(lab, null, { niv:2, pendTxt:"" });
-    for (const [cta, nom] of [...(ctasCV.get(an) || new Map())].sort()) fila(`${cta} · ${nom}`, null, { niv:3, pendTxt:"" });
+    const X = VR.find(x => x.k === porAn[an]);
+    if (X && X.C.hay) fila(lab, X.C.anual, { niv:2, nota:notaVar(X) }); else fila(lab, null, { niv:2, pendTxt:"" });
+    for (const [cta, nom] of [...(ctasCV.get(an) || new Map())].sort()) fila(`${cta} · ${nom}`, null, { niv:3, pendTxt: X && X.C.hay ? "en el % del grupo" : "" });
   }
   fila("Fijos", T.est + T.gas, { cls:"wk", base: B ? bEst + bGas : null });
   fila("Personal de estructura", T.est, { niv:1, cls:"pto-sub", base:bEst, link:"estructura" });
@@ -379,10 +381,10 @@ async function guardarVentas(D, patch){
   V.v = { presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...(V.v || {}), ...patch }; P.lista = null; render();
 }
 
-// ---------- Gastos variables: consumo y M.O.D como % de las ventas brutas, mes a mes ----------
+// ---------- Gastos variables: consumo, M.O.D y costes de ventas como % de las ventas brutas, mes a mes ----------
 function tabVariables(box, D){
   const p = D.p, ed = puedeEd(), V = D.ventas, CV = calcVentas(V);
-  if (!V.v || !CV.anual) box.append(el("p","pto-aviso","Primero indica las ventas del año en la pestaña Ventas: los consumos, la M.O.D y los transportes se calculan como % de las ventas."));
+  if (!V.v || !CV.anual) box.append(el("p","pto-aviso","Primero indica las ventas del año en la pestaña Ventas: los consumos, la M.O.D y los costes de ventas se calculan como % de las ventas."));
   for (const [k, lab] of VARIABLES){
     const C = calcVariable(V, k), sec = el("div","card pto-var"); box.append(sec);
     const cab = el("div","pto-dbar"), plg = P.plegVar.has(k), tg = el("button","pto-tog", plg ? "▸" : "▾"); tg.type = "button"; tg.title = plg ? "Desplegar" : "Plegar";
@@ -411,7 +413,7 @@ function tabVariables(box, D){
     sec.append(w);
     if (ed && C.aMano){ const bq = el("button","btn small","Volver al calculado en todos los meses"); bq.addEventListener("click", () => guardarVentas(D, { [k + "_mes"]:null })); const bb = el("div","pto-dbar"); bb.append(bq); sec.append(bb); }
   }
-  box.append(el("p","hint",`Cada mes = ventas brutas del mes (pestaña Ventas) × %. Puedes escribir otro importe en cualquier mes (queda en azul); vacío = el calculado. Comisiones y promociones (resto de costes de ventas) están pendientes.`));
+  box.append(el("p","hint",`Cada mes = ventas brutas del mes (pestaña Ventas) × %. Puedes escribir otro importe en cualquier mes (queda en azul); vacío = el calculado. Transportes, comisiones y promociones son los costes de ventas del resumen analítico.`));
 }
 
 // ---------- Ventas: anual × días laborables de cada mes; reparto por unidad de negocio ----------
