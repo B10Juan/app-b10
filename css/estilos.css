@@ -1117,3 +1117,8 @@ dialog.crm-dlg textarea{width:100%;box-sizing:border-box;font:inherit}
 @media (max-width:720px){ .crm-tbl th:nth-child(5),.crm-tbl td:nth-child(5),.crm-tbl th:nth-child(6),.crm-tbl tr.crm-doc td:nth-child(6){display:none} }
 dialog.crm-dlg .f2{align-items:start}
 dialog.crm-dlg textarea{border:1px solid var(--line-strong);border-radius:6px;padding:7px 10px;background:var(--surface-2)}
+/* v0.30.0 · CRM: acuerdos de grupo */
+.crm-tbl tr.crm-grp .tag{margin-right:2px}
+.crm-tbl td.crm-vig{font-size:13px}
+dialog.crm-dlg .seg button{font-size:13.5px}
+dialog.crm-dlg .chk{display:flex;align-items:center;gap:6px;font-size:14px;margin:4px 0 6px}
