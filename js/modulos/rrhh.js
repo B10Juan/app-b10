@@ -44,15 +44,16 @@ async function cargar(){
       sch().from("puestos").select("*").order("orden").then(r => { if (r.error) throw r.error; return r.data; }),
       todo(() => sch().from("ausencias").select("*").order("fecha_inicio")),
     ]);
-    let fact = [], perm = [], pp = [], hc = [], cal = { cals:[], fest:[], saldos:[], cl:[], cd:[] };
+    let fact = [], perm = [], pp = [], hc = [], ch = [], cal = { cals:[], fest:[], saldos:[], cl:[], cd:[] };
     try { perm = await todo(() => sch().from("permisos").select("*").order("fecha_inicio")); } catch(e){ console.warn("Sin permisos", e); }
     try { pp = await todo(() => sch().from("persona_puestos").select("*").order("desde")); } catch(e){ console.warn("Sin reparto de puestos", e); }
     try { hc = await todo(() => sch().from("horas_compensar").select("*").order("fecha")); } catch(e){ console.warn("Sin horas a compensar", e); }
+    try { ch = await todo(() => sch().from("persona_clasif_hist").select("*").order("hasta")); } catch(e){ console.warn("Sin histórico de secciones", e); }
     try { cal = await cargarCal(); } catch(e){ console.warn("Sin calendario laboral", e); }
     try { fact = await todo(() => sch().from("v_ett_facturas").select("*").order("fecha_factura")); }
     catch(e){ console.warn("Sin facturas ETT", e); }
     const num = r => { for (const k of ["bruto","ss_empresa","coste_empresa","indemnizacion","it_enfermedad","vacaciones_finiquito","paga_extra","coste_total","coste_ordinario","horas_presencia","base_cc","ss_trabajador","irpf","otras_deducciones","liquido","paga_extra_irpf","paga_extra_liquido","prorrata_extra"]) r[k] = +r[k] || 0; return r; };
-    R.data = { personas, nomina: nomina.map(num), deps, periodos, act, puestos, aus, perm, pp, hc, cal, fact: fact.map(f => ({ ...f, base_imponible:+f.base_imponible || 0, importe_total:+f.importe_total || 0 })) };
+    R.data = { personas, nomina: nomina.map(num), deps, periodos, act, puestos, aus, perm, pp, hc, ch, cal, fact: fact.map(f => ({ ...f, base_imponible:+f.base_imponible || 0, importe_total:+f.importe_total || 0 })) };
     indices();
     R.data.porCodigo = new Map(personas.map(p => [p.codigo, p]));
     const anios = [...new Set(nomina.map(n => +n.periodo.slice(0,4)))].sort();
@@ -192,7 +193,10 @@ const indemn = n => R.indem ? n.indemnizacion : 0;
 const efin = n => +n.extra_finiquito || 0;
 const costeDev = n => n.coste_empresa - n.indemnizacion - efin(n) + indemn(n) + n.prorrata_extra;
 const ORDEN_CLAS = ["M.O.E","M.O.I","M.O.D","ETT"];
-const clasDe = p => !p ? "Sin sección" : p.tipo_vinculo === "ETT" ? "ETT" : (p.clasificacion || "Sin sección");
+// sección de una persona en un mes: la de la ficha, salvo que al cambiarla se decidiera mantener los meses anteriores con la sección de antes
+// (rrhh.persona_clasif_hist: «hasta tal fecha estuvo en tal sección»)
+function clasEn(p, m){ if (!p) return null; if (m){ const k = String(m).slice(0,10); for (const h of (R.data.ch || [])) if (h.persona_id === p.id && h.hasta >= k) return h.clasificacion || null; } return p.clasificacion || null; }
+const clasDe = (p, m) => !p ? "Sin sección" : p.tipo_vinculo === "ETT" ? "ETT" : (clasEn(p, m) || "Sin sección");
 function serieMensual(){
   const M = meses(), D = R.data;
   return M.map(m => {
@@ -236,14 +240,14 @@ function tabResumen(box){
     box.append(c); }
   // por sección: M.O.E, M.O.I, M.O.D y ETT
   const D = R.data, G = {};
-  for (const n of D.nomina) if (M.includes(n.periodo)){ const g = clasDe(D.porCodigo.get(n.codigo)); (G[g] = G[g] || {})[n.periodo] = (G[g][n.periodo] || 0) + costeDev(n); }
+  for (const n of D.nomina) if (M.includes(n.periodo)){ const g = clasDe(D.porCodigo.get(n.codigo), n.periodo); (G[g] = G[g] || {})[n.periodo] = (G[g][n.periodo] || 0) + costeDev(n); }
   G.ETT = Object.fromEntries(M.map(m => [m, sum(Object.values(ettMes(m)), x => x)]));
   const grupos = [...ORDEN_CLAS, ...Object.keys(G).filter(g => !ORDEN_CLAS.includes(g))].filter(g => G[g]);
   const F2 = grupos.map(g => ({ lab:g, v:M.map(m => G[g][m] || 0), p: PV ? (PV.porClas[g] || 0) : null }));
   F2.push({ lab:"Coste total personal", v:M.map((m,i) => sum(F2, f => f.v[i])), b:true, p: PV ? PV.tot : null });
   tablaMeses(box, "Coste por sección", F2, M, kp);
   const P2 = grupos.map(g => ({ lab:g, n:true, v:M.map(m => g === "ETT" ? new Set(D.act.filter(a => a.periodo === m).map(a => a.codigo)).size
-    : new Set(D.nomina.filter(n => n.periodo === m && (n.bruto || n.coste_empresa) && clasDe(D.porCodigo.get(n.codigo)) === g).map(n => n.codigo)).size), p: PV ? (PV.persClas[g] || 0) : null }));
+    : new Set(D.nomina.filter(n => n.periodo === m && (n.bruto || n.coste_empresa) && clasDe(D.porCodigo.get(n.codigo), m) === g).map(n => n.codigo)).size), p: PV ? (PV.persClas[g] || 0) : null }));
   tablaMeses(box, "Personas por sección", P2, M, kp);
   const avisos = avisosEtt(S); if (avisos.length){ const c = el("div","card"); c.append(el("h3",null,"A revisar")); const ul = el("ul"); for (const a of avisos) ul.append(el("li",null,a)); c.append(ul); box.append(c); }
   box.append(el("p","hint","Nómina ordinaria = coste de empresa del mes sin indemnizaciones. Paga extra de verano = la prorrata mensual que calcula la nómina (la paga se cobra en junio pero se devenga todo el año; su Seguridad Social ya va en la cotización de cada mes). ETT = facturas de las ETT en Tesorería, por mes de la factura y sin IVA. Personas ETT según los contratos de cada ficha."));
@@ -534,12 +538,37 @@ async function ficha(p){
       if (!r.error && ett && val.fecha_alta) await sch().from("ett_periodos").insert({ persona_id:r.data.id, empresa_ett:val.empresa_ett, fecha_inicio:val.fecha_alta, fecha_fin:finPrev.value || null }); }
     else {
       if (fCambio && (row.puesto_id || null) !== (p.puesto_id || null)){ if (!fCambio.value){ err.textContent = "Pon desde qué día vale el cambio de puesto."; return; } if (!(await historicoPuesto(p, fCambio.value))) return; }
+      // cambio de sección: preguntar si se recalculan los costes de los meses anteriores
+      if ((p.clasificacion || null) !== (row.clasificacion || null)){ const ok = await cambioSeccion(p, row.clasificacion, fCambio && fCambio.value); if (!ok) return; }
       r = await sch().from("personas").update(row).eq("id", p.id); }
     if (r.error){ console.error(r.error); err.textContent = r.error.code === "23505" ? "Ya existe una persona con ese código." : "No se ha podido guardar: " + r.error.message; return; }
     const etq = { clasificacion:"sección", departamento:"departamento", tipo_contrato:"contrato", fecha_alta:"fecha de alta" };
     toast((nueva ? "Persona dada de alta" : "Ficha guardada") + (pend.length ? ". Pendiente: " + pend.map(k => etq[k]).join(", ") : "")); dlg.close(); recargar();
   });
   dlg.showModal();
+}
+// Al cambiar la sección de una ficha: recalcular todos los meses con la nueva o mantener los anteriores con la de antes
+function cambioSeccion(p, nueva, desde){
+  return new Promise(res => {
+    const D = R.data, hoy = (desde || hoyKey).slice(0,7) + "-01";
+    const meses0 = [...new Set((D.nomina || []).filter(n => n.codigo === p.codigo).map(n => n.periodo))].sort();
+    const dlg = el("dialog"); dlg.style.cssText = "max-width:560px;width:96vw"; document.body.append(dlg);
+    dlg.append(el("h2",null,"Cambio de sección"), el("p",null,`${p.nombre}: de ${p.clasificacion || "sin sección"} a ${nueva || "sin sección"}.`),
+      el("p","hint","La sección decide en qué asiento (640/642 MOD, MOI o MOE) y en qué sección del cuadre va su coste, y si se le aplican los ajustes de la M.O.D."));
+    const opts = [...new Set([...meses0, hoy])].sort(); const sm = el("select"); for (const k of opts) sm.append(new Option(mesLab(k), k)); sm.value = hoy;
+    const f = el("div","fld"); f.append(el("span",null,"Si no se recalculan, la nueva sección vale a partir de"), sm); dlg.append(f);
+    const acts = el("div","actions");
+    const fin = v => { dlg.close(); dlg.remove(); res(v); };
+    const b0 = el("button","btn","Cancelar"); b0.type = "button"; b0.addEventListener("click", () => fin(false));
+    const b1 = el("button","btn","No, mantener los meses anteriores"); b1.type = "button";
+    b1.addEventListener("click", async () => { const d = new Date(sm.value + "T00:00:00Z"); d.setUTCDate(0); const hasta = d.toISOString().slice(0,10);
+      const q = await sch().from("persona_clasif_hist").insert({ persona_id:p.id, clasificacion:p.clasificacion || null, hasta, observaciones:`Antes del cambio a ${nueva || "sin sección"}` });
+      if (q.error){ console.error(q.error); toast("No se ha podido guardar el histórico de la sección"); return; } fin(true); });
+    const b2 = el("button","btn primary","Sí, recalcular los meses anteriores"); b2.type = "button";
+    b2.addEventListener("click", async () => { const q = await sch().from("persona_clasif_hist").delete().eq("persona_id", p.id);
+      if (q.error){ console.error(q.error); toast("No se ha podido borrar el histórico de la sección"); return; } fin(true); });
+    acts.append(b0, b1, b2); dlg.append(acts); dlg.addEventListener("cancel", e => { e.preventDefault(); fin(false); }); dlg.showModal();
+  });
 }
 // Retribución de una persona de nómina: estimación anual con el último mes «limpio» y real del año
 const TOPE_BASE = 5101.2;
@@ -648,7 +677,7 @@ function costesPuesto(M){
         for (const { pk, w } of r.rep){ let o = acc.get(pk.k); if (!o){ o = { pk, base:0, hEf:0 }; acc.set(pk.k, o); } o.base += r.hd * w; o.hEf += r.hEf * w; } }
       const bolsaH = (D.hc || []).filter(h => h.persona_id === p.id && h.fecha.slice(0,7) === m.slice(0,7)).reduce((t, h) => t + signoHC(h), 0);
       // días generados: quien está de alta desde el inicio del año genera sus días del año / 12 (34 / 12 = 2,83); quien entra durante el año, N al mes
-      const aj = esNom && p.clasificacion === "M.O.D";   // los ajustes de vacaciones y bolsa solo se aplican a la M.O.D
+      const aj = esNom && clasEn(p, m) === "M.O.D";   // los ajustes de vacaciones y bolsa solo se aplican a la M.O.D
       const todoAnio = !p.fecha_alta || p.fecha_alta <= `${anio}-01-01`;
       const vacGen = aj ? (todoAnio ? PA.diasVacAnio / 12 : PA.diasVacMes) * enPl / dias.length : 0;
       const ajVacMes = aj ? (vacGen - vacDis) * hd8 * ch : 0, ajBolsa = aj ? bolsaH * ch : 0;
@@ -681,7 +710,7 @@ function detalleCalculo(d, pkFoco){
   let dlg = document.getElementById("dlgCalc"); if (dlg) dlg.remove();
   dlg = el("dialog"); dlg.id = "dlgCalc"; dlg.style.cssText = "max-width:760px;width:96vw;max-height:92vh;overflow:auto"; document.body.append(dlg);
   const { p, x, c, ch } = d, e2 = v => eur2(v) + " €", h2 = v => num1(Math.round(v * 100) / 100);
-  dlg.append(el("h2",null,`${p.nombre} · ${mesLab(d.m)}`), el("p","sub",`${p.codigo} · ${p.tipo_vinculo}${p.clasificacion ? " · " + p.clasificacion : ""} · cómo se calcula cada importe`));
+  dlg.append(el("h2",null,`${p.nombre} · ${mesLab(d.m)}`), el("p","sub",`${p.codigo} · ${p.tipo_vinculo}${clasEn(p, d.m) ? " · " + clasEn(p, d.m) : ""} · cómo se calcula cada importe`));
   const t = el("table","tbl"); const tb = el("tbody"); t.append(tb); dlg.append(t);
   const tit = s => { const tr = el("tr"); const td = el("td",null,s); td.colSpan = 2; td.style.cssText = "font-weight:700;padding-top:12px;border-bottom:1px solid var(--line-strong)"; tr.append(td); tb.append(tr); };
   const fila = (lab, v, o) => { o = o || {}; const tr = el("tr", o.b ? "wk" : null); const td = el("td",null,lab); if (o.sub) td.style.paddingLeft = "22px"; if (o.nota){ td.append(el("br"), el("small",null,o.nota)); } tr.append(td, el("td","n", v)); tb.append(tr); };
@@ -868,7 +897,7 @@ function asientoNomina(box, m){
   const D = R.data, N = D.nomina.filter(n => n.periodo === m && (n.bruto || n.coste_empresa));
   if (!N.length) return;
   const CL = [["M.O.D","100","MOD"],["M.O.I","200","MOI"],["M.O.E","300","MOE"]];
-  const clas = n => { const p = D.porCodigo.get(n.codigo), c = p && p.clasificacion; return CL.some(x => x[0] === c) ? c : "Sin clasificación"; };
+  const clas = n => { const p = D.porCodigo.get(n.codigo), c = clasEn(p, m); return CL.some(x => x[0] === c) ? c : "Sin clasificación"; };
   const nomP = n => { const p = D.porCodigo.get(n.codigo); return p ? p.nombre : n.codigo; };
   const r2 = v => Math.round(v * 100) / 100, e2 = v => eur2(v);
   const pintar = (titulo, filas, nota) => {
@@ -904,7 +933,7 @@ function asientoNomina(box, m){
 function cuadreTrabajador(box, H, M, i0, hasta){
   const por = new Map(); for (const h of H){ if (!h.p || String(h.p.id).startsWith("c") || h.p.id === "ettsin") continue; let x = por.get(h.p.id); if (!x){ x = { p:h.p, H:[] }; por.set(h.p.id, x); } x.H.push(h); }
   const PA = paramCostes(), anio = +M[0].slice(0,4);
-  const L = [...por.values()].filter(x => x.p.tipo_vinculo !== "ETT" && x.p.clasificacion === "M.O.D").sort((a, b) => a.p.nombre.localeCompare(b.p.nombre, "es"));
+  const L = [...por.values()].filter(x => x.p.tipo_vinculo !== "ETT" && clasEn(x.p, M[i0]) === "M.O.D").sort((a, b) => a.p.nombre.localeCompare(b.p.nombre, "es"));
   const tw = el("div","tblwrap"); fijarCabecera(tw); const t = el("table","tbl fija"); const hr = el("tr");
   for (const h of ["Trabajador","Coste hora","Coste del mes","Ajuste vacaciones","Ajuste bolsa","Ajuste días efectivos","Coste imputado","Horas efectivas","Prov. vacaciones acumulada","Días vac. pendientes","Prov. bolsa acumulada","Horas bolsa pendientes","Prov. días efectivos acumulada"]) hr.append(el("th", h === "Trabajador" ? null : "n", h)); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody"), T = vacioC(), TA = vacioC();
@@ -1103,7 +1132,8 @@ function tabEstructura(box){
   const tw2 = el("div","tblwrap"); const t2 = el("table","tbl"); const h2 = el("tr"); for (const h of ["Código","Nombre","Sección actual","Departamento actual","Asignar puesto"]) h2.append(el("th",null,h)); t2.append(el("thead")); t2.tHead.append(h2);
   const b2 = el("tbody");
   for (const p of sin){ const tr = el("tr"); const s = selectPuesto(p.puesto_id); s.disabled = !ed;
-    s.addEventListener("change", async () => { if (!s.value) return; const r = await sch().from("personas").update({ puesto_id:+s.value }).eq("id", p.id); if (r.error){ toast("No se ha podido asignar"); return; } toast(`${p.nombre}: puesto asignado`); recargar(); });
+    s.addEventListener("change", async () => { if (!s.value) return; const pu = D.puestos.find(x => x.id === +s.value); if (pu && (pu.clasificacion || null) !== (p.clasificacion || null) && !(await cambioSeccion(p, pu.clasificacion))){ s.value = ""; return; }
+      const r = await sch().from("personas").update({ puesto_id:+s.value }).eq("id", p.id); if (r.error){ toast("No se ha podido asignar"); return; } toast(`${p.nombre}: puesto asignado`); recargar(); });
     const td = el("td"); td.append(s); tr.append(el("td",null,p.codigo), el("td",null,p.nombre), el("td",null,p.clasificacion || "—"), el("td",null,p.departamento || "—"), td); b2.append(tr); }
   t2.append(b2); tw2.append(t2); box.append(tw2);
 }
@@ -1375,6 +1405,7 @@ function tarjetaPuestos(p, ed, tras){
   const g = el("div","f2"); g.append(fld("Nuevo puesto principal", sp), fld("A partir del día", df)); c2.append(g);
   if (ed){ const b = el("button","btn small primary","Cambiar puesto principal"); b.type = "button";
     b.addEventListener("click", async () => { const nuevo = sp.value ? +sp.value : null; if (nuevo === (p.puesto_id || null)) return toast("Es el mismo puesto"); if (!df.value) return df.focus();
+      const puN = nuevo && R.data.puestos.find(x => x.id === nuevo); if (puN && (puN.clasificacion || null) !== (p.clasificacion || null) && !(await cambioSeccion(p, puN.clasificacion, df.value))) return;
       if (!(await historicoPuesto(p, df.value))) return;
       const r = await sch().from("personas").update({ puesto_id:nuevo }).eq("id", p.id); if (r.error){ console.error(r.error); return toast("No se ha podido guardar"); }
       toast(`Puesto principal cambiado desde el ${fec(df.value)}`); tras(); });
