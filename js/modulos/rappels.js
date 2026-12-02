@@ -252,11 +252,11 @@ function seccionFicha(f){
     dato("Periodicidad", x.periodicidad || "—");
     if (!x.activo) dato("Estado", "Inactiva");
   }
-  card.append(g1);
+  if (edit) card.append(g1);
   const cd = el("div","rap-cond"); const cdh = el("small",null,"Condiciones del acuerdo"); cd.append(cdh);
   if (edit){ const t = el("textarea"); t.rows = 3; t.value = D.condiciones || ""; t.placeholder = "Acuerdo, tramos, forma de liquidar, a quién se envía…"; t.addEventListener("input", () => { D.condiciones = t.value; }); cd.append(t); }
   else if (x.condiciones) cd.append(ayuda("cond", cdh, x.condiciones)); else cd.append(el("p",null,"—"));
-  card.append(cd);
+  if (edit) card.append(cd);
 
   // escalados: rappel del grupo y condiciones generales de los asociados
   const ge = el("div","rap-esc2");
@@ -265,7 +265,8 @@ function seccionFicha(f){
   g.append(tablaEscalado(x.escalado_grupo, edit, res0 && res0.grupo.definido ? res0.grupo : null)); ge.append(g);
   const a = el("div"); { const h = el("h3",null,"Condiciones generales de los asociados"); a.append(h, ayuda("esa", h, "Se aplican a cada línea del informe (asociado) que llegue al escalón con su facturación del año; el % va sobre lo que devenga. Escalado vacío: sin rappel de asociados.")); }
   a.append(tablaEscalado(x.escalado_asoc, edit, null)); ge.append(a);
-  card.append(ge);
+  if (edit) card.append(ge);
+  else { const top = el("div","rap-top"); top.append(g1, ge); card.append(top, cd); }
 
   // 2 · reglas
   { const h = el("h3",null,"Reglas: qué no computa o no devenga"); card.append(h, ayuda("reg", h, "Todo lo facturado computa y devenga salvo lo que cumpla una de estas reglas. «Computa pero no devenga»: suma en la cifra del rappel, pero no genera rappel. «No computa»: no se tiene en cuenta en nada.")); }
