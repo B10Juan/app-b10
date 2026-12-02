@@ -249,7 +249,8 @@ function tabPyg(box, Y, H){
 }
 
 // ================= Estados según el PGC (modelo normal) =================
-const comoDe = a => { const d = D(a), m = new Map(); if (d) for (const c of d.cuentas.values()) if (c.como) m.set(c.cuenta, c.como); return m; };
+// Cuenta cuya partida del PGC se usa: regla «solo PGC» o «tratar como»
+const comoDe = a => { const d = D(a), m = new Map(); if (d) for (const c of d.cuentas.values()) if (c.pgc || c.como) m.set(c.cuenta, c.pgc || c.como); return m; };
 // Saldos acumulados por cuenta a fin del mes h (h = 0: apertura = 31/12 del año anterior)
 function saldosA(a, h){ const B = bal(a), m = new Map(); if (B) for (const [c, acu] of B.acu) m.set(c, acu[h]); return m; }
 // Importes de gastos e ingresos (debe +) de los meses d..h
@@ -618,13 +619,13 @@ function cargaBox(box){
 async function leerReglas(){ const { data, error } = await fz().from("cierre_reglas").select("*").order("cuenta"); if (error) throw error; return C.reglas = data; }
 function reglasBox(d){
   const w = el("div","cie-reglas"); d.append(w);
-  w.append(el("h4",null,"Reglas de cuentas"), el("p","hint","Se aplican al cargar cada fichero. «Mover a»: los apuntes pasan a la otra cuenta (corrige un número erróneo). «Tratar como»: la cuenta conserva su número, pero toma la estructura del Excel y la partida del PGC de la otra cuenta."));
+  w.append(el("h4",null,"Reglas de cuentas"), el("p","hint","Se aplican al cargar cada fichero. «Mover a»: los apuntes pasan a la otra cuenta (corrige un número erróneo). «Tratar como»: la cuenta conserva su número, pero toma la estructura del Excel y la partida del PGC de la otra cuenta. «Solo en el PGC»: la analítica no cambia; en el balance y la PyG oficiales se clasifica como la otra cuenta."));
   if (!C.reglas){ leerReglas().then(render).catch(e => { console.error(e); C.reglas = []; }); w.append(el("p","hint","Cargando…")); return; }
   if (!C.reglas.length){ w.append(el("p","hint","No hay reglas.")); return; }
   const t = el("table","tbl cie-tbl"); const hr = el("tr"); for (const h of ["Cuenta","Regla","Cuenta destino","Motivo",""]) hr.append(el("th",null,h)); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
   for (const r of C.reglas){
-    const tr = el("tr"); tr.append(el("td",null,r.cuenta), el("td",null, r.tipo === "mover" ? "Mover a" : "Tratar como"), el("td",null,r.destino), el("td",null,r.nota || ""));
+    const tr = el("tr"); tr.append(el("td",null,r.cuenta), el("td",null, r.tipo === "mover" ? "Mover a" : r.tipo === "pgc" ? "Solo en el PGC, como" : "Tratar como"), el("td",null,r.destino), el("td",null,r.nota || ""));
     const td = el("td"); const b = el("button","btn small","Quitar"); b.type = "button";
     b.addEventListener("click", async () => { const { error } = await fz().from("cierre_reglas").delete().eq("cuenta", r.cuenta); if (error){ toast("No se ha podido quitar la regla."); return; } toast(`Regla de la cuenta ${r.cuenta} quitada: se aplicará en la próxima carga.`); C.reglas = null; render(); });
     td.append(b); tr.append(td); tb.append(tr);
