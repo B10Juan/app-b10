@@ -217,3 +217,7 @@ y «Exportar a Excel» (informe con totales en fórmulas, detalle de facturas y 
 Datos: líneas de factura de venta en `ax.facturas_venta_lineas`, hoja «AC.Facturas» de b10_lineas_de_factura_anual_AAAA; se suben con
 «Actualizar facturas con Excel» y sustituyen las de ese año. Importe = LINEAMOUNTsinDPP. Ficha inicial: Ibergroup (no devengan PS-ICT, PS-SSZ, PS-RAM;
 Manau Diva = marca propia de Manau).
+v0.27.0 (migración 41): las condiciones se guardan **por año** (una ficha por grupo o cliente y año; «Copiar a AAAA+1» o crear las del año
+copiando las de otro con `comercial.copiar_ficha_rappel`). Rappel por **asociado** en cada línea del informe: % sobre lo que devenga y mínimo de venta
+anual (se compara con lo que computa en el año hasta el mes elegido). Columnas nuevas: rappel del asociado y rappel del grupo. Ficha Gamma 2025
+(7 % grupo; 3 % a 7 asociados, mínimo por definir; Quo computa pero no devenga).
