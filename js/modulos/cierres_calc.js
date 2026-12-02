@@ -38,9 +38,14 @@ const refsDe = t => (String(t || "").match(/\b(?:f[cC][lLiI]|gen|fp|fr|fc)\d{5,7
 /**
  * Convierte las filas de la hoja en apuntes y cuentas.
  * @param {Array[]} filas  filas de la hoja (header:1)
- * @returns {{ anio, hasta, apuntes, cuentas, inmueble:{asientos, motivo}, avisos, descartadas }}
+ * @param {Array} reglas   reglas de cuentas (tabla cierre_reglas): { cuenta, tipo:"mover"|"como", destino }
+ *   «mover»: los apuntes de la cuenta se llevan a la cuenta destino (p. ej. 000000001 → 768000000, error del sistema).
+ *   «como»: la cuenta conserva su número pero toma la estructura (y la partida del PGC) de la cuenta destino.
+ * @returns {{ anio, hasta, apuntes, cuentas, inmueble:{asientos, motivo}, avisos, descartadas, sinClasificar }}
  */
-export function procesarCombinar(filas){
+export function procesarCombinar(filas, reglas = []){
+  const mover = new Map(reglas.filter(r => r.tipo === "mover").map(r => [String(r.cuenta), String(r.destino)]));
+  const como = new Map(reglas.filter(r => r.tipo === "como").map(r => [String(r.cuenta), String(r.destino)]));
   if (!filas || filas.length < 2) throw new Error("La hoja está vacía.");
   // La cabecera puede no estar en la primera fila: se busca la que tenga ACCOUNTNUM
   let h = filas.findIndex((f, i) => i < 15 && (f || []).some(c => nrm(c) === "accountnum"));
@@ -64,6 +69,7 @@ export function procesarCombinar(filas){
     const r = { cuenta, asiento, texto, fecha, importe: Math.round(+imp * 100) / 100, nombre: txt(g(f, "nombre")), tipo: tipoTxt === "apertura" ? "A" : "E",
       origen: txt(g(f, "origen")) || "AX", marca: txt(g(f, "marca_inm")),
       cls: ["nombre_cta","n1","n2","n3","n4","g1","g2","nof","capex","deuda1","deuda2","banco"].map(k => txt(g(f, k))) };
+    if (mover.has(cuenta)){ r.cuenta_origen = cuenta; r.cuenta = mover.get(cuenta); }
     crudos.push(r);
     if (r.tipo === "E"){ const a = fecha.getUTCFullYear(); porAnio.set(a, (porAnio.get(a) || 0) + 1); }
   }
@@ -76,18 +82,35 @@ export function procesarCombinar(filas){
   // Cuentas: clasificación más frecuente de cada cuenta en el fichero
   const votos = new Map();
   for (const r of crudos){
+    if (r.cuenta_origen) continue;   // los apuntes movidos no votan la estructura de la cuenta destino
     const k = r.cls.join("\u0001"); let m = votos.get(r.cuenta); if (!m){ m = new Map(); votos.set(r.cuenta, m); } m.set(k, (m.get(k) || 0) + 1);
   }
   const cuentas = [...votos].map(([cuenta, m]) => {
     const c = [...m].sort((a, b) => b[1] - a[1])[0][0].split("\u0001");
-    return { anio, cuenta, nombre:c[0], n1:c[1], n2:c[2], n3:c[3], n4:c[4], g1:c[5], g2:c[6], nof:c[7], capex:c[8], deuda1:c[9], deuda2:c[10], banco:c[11] };
+    return { anio, cuenta, nombre:c[0], n1:c[1], n2:c[2], n3:c[3], n4:c[4], g1:c[5], g2:c[6], nof:c[7], capex:c[8], deuda1:c[9], deuda2:c[10], banco:c[11], como:null };
   }).sort((a, b) => a.cuenta.localeCompare(b.cuenta));
+  // Cuentas destino de «mover» que no tienen apuntes propios en el fichero
+  for (const d of new Set(crudos.filter(r => r.cuenta_origen).map(r => r.cuenta))) if (!votos.has(d))
+    cuentas.push({ anio, cuenta:d, nombre:"", n1:"", n2:"", n3:"", n4:"", g1:"", g2:"", nof:"", capex:"", deuda1:"", deuda2:"", banco:"", como:null });
+  const porCta = new Map(cuentas.map(c => [c.cuenta, c]));
+  // «como»: toma la estructura de la cuenta destino (si está en el fichero)
+  for (const c of cuentas){
+    const d = como.get(c.cuenta); if (!d) continue;
+    c.como = d;
+    // La cuenta destino o, si no tiene apuntes este año, la del fichero más parecida a ella (mismo prefijo más largo)
+    let x = porCta.get(d);
+    if (!x || sinEstructura(x)){ let mejor = 0; for (const o of cuentas){ if (o === c || o.como || sinEstructura(o)) continue; let p = 0; while (p < d.length && o.cuenta[p] === d[p]) p++; if (p > mejor){ mejor = p; x = o; } } if (mejor < 3) x = null; }
+    if (x) for (const k of ["n1","n2","n3","n4","g1","g2","nof","capex","deuda1","deuda2","banco"]) c[k] = x[k];
+    else avisos.push(`La cuenta ${c.cuenta} se clasifica como la ${d}, pero no hay ninguna cuenta parecida en el fichero.`);
+  }
+  cuentas.sort((a, b) => a.cuenta.localeCompare(b.cuenta));
+  for (const [o, d] of mover){ const n = crudos.filter(r => r.cuenta_origen === o).length; if (n) avisos.push(`${n} apuntes de la cuenta ${o} se llevan a la ${d}.`); }
 
   // Asientos de la venta del inmueble
   const inm = detectarInmueble(crudos);
 
   const mesDe = r => { const a = r.fecha.getUTCFullYear(); return r.tipo === "A" ? 1 : a < anio ? 1 : a > anio ? 12 : r.fecha.getUTCMonth() + 1; };
-  const apuntes = crudos.map(r => ({ anio, mes: mesDe(r), fecha: r.fecha.toISOString().slice(0, 10), cuenta: r.cuenta, asiento: r.asiento,
+  const apuntes = crudos.map(r => ({ anio, mes: mesDe(r), fecha: r.fecha.toISOString().slice(0, 10), cuenta: r.cuenta, cuenta_origen: r.cuenta_origen || null, asiento: r.asiento,
     texto: r.texto || null, nombre: r.nombre || null, tipo: r.tipo, origen: r.origen, importe: r.importe, inmueble: inm.asientos.has(r.asiento) }));
 
   // Último mes cerrado: el último con un volumen de apuntes normal (diciembre puede tener solo periodificaciones)
@@ -96,7 +119,8 @@ export function procesarCombinar(filas){
   let hasta = 12; while (hasta > 1 && n[hasta] < media * 0.3) hasta--;
   if (cierre) avisos.push(`No se carga el asiento «Cierre del ejercicio» (${cierre} líneas).`);
   if (descartadas) avisos.push(`${descartadas} líneas sin importe o sin fecha no se cargan.`);
-  return { anio, hasta, apuntes, cuentas, inmueble: { asientos:[...inm.asientos].sort(), motivo:inm.motivo }, avisos, porMes:n.slice(1), descartadas, cierre };
+  return { anio, hasta, apuntes, cuentas, inmueble: { asientos:[...inm.asientos].sort(), motivo:inm.motivo }, avisos, porMes:n.slice(1), descartadas, cierre,
+    sinClasificar: sinClasificar(cuentas, apuntes) };
 }
 
 /**
@@ -196,4 +220,24 @@ export function balanceAnio(saldos){
   const acu = new Map();
   for (const [c, a] of mov){ const b = Array(13).fill(0); let t = 0; for (let i = 0; i <= 12; i++){ t += a[i]; b[i] = t; } acu.set(c, b); }
   return { mov, acu };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cuentas sin estructura en «TABLA ESTRUCTURAS»: balance sin NIVEL 1, o gastos/ingresos sin G1 analítica.
+// Para cada una se proponen las cuentas clasificadas más parecidas (mismo prefijo y nombre parecido).
+// ---------------------------------------------------------------------------------------------
+const palabras = s => new Set(String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(w => w.length > 2));
+export const sinEstructura = c => !c.como && (/^[67]/.test(c.cuenta) ? !c.g1 : !c.n1);
+export function sinClasificar(cuentas, apuntes){
+  const imp = new Map(); for (const a of apuntes) imp.set(a.cuenta, (imp.get(a.cuenta) || 0) + a.importe);
+  const ok = cuentas.filter(c => !sinEstructura(c));
+  return cuentas.filter(sinEstructura).map(c => {
+    const pw = palabras(c.nombre);
+    const cand = ok.map(o => {
+      let pre = 0; while (pre < Math.min(o.cuenta.length, c.cuenta.length) && o.cuenta[pre] === c.cuenta[pre]) pre++;
+      let comun = 0; for (const w of palabras(o.nombre)) if (pw.has(w)) comun++;
+      return { cuenta:o.cuenta, nombre:o.nombre, pts: comun * 4 + Math.min(pre, 4) * 3 + (pre >= 9 ? 0 : 0) };
+    }).filter(o => o.pts > 0).sort((a, b) => b.pts - a.pts || a.cuenta.localeCompare(b.cuenta)).slice(0, 6);
+    return { cuenta:c.cuenta, nombre:c.nombre, importe:Math.round((imp.get(c.cuenta) || 0) * 100) / 100, propuestas:cand.map(({ cuenta, nombre }) => ({ cuenta, nombre })) };
+  });
 }
