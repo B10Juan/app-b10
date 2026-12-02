@@ -221,3 +221,8 @@ v0.27.0 (migración 41): las condiciones se guardan **por año** (una ficha por 
 copiando las de otro con `comercial.copiar_ficha_rappel`). Rappel por **asociado** en cada línea del informe: % sobre lo que devenga y mínimo de venta
 anual (se compara con lo que computa en el año hasta el mes elegido). Columnas nuevas: rappel del asociado y rappel del grupo. Ficha Gamma 2025
 (7 % grupo; 3 % a 7 asociados, mínimo por definir; Quo computa pero no devenga).
+v0.28.0 (migración 42): del Excel solo se toma la facturación; el rappel lo marca la ficha (se quita el aviso del % de AX). **Escalado** del rappel
+del grupo por volumen (el % del escalón alcanzado se aplica a todo lo que devenga) y **volumen previsto** del año para provisionar; **condiciones
+generales** de asociados (escalado para todas las líneas que lleguen); **condiciones particulares** por cliente (% adicional sobre la facturación de
+todos o de unos productos: Producto, ITEMNAME, Familia o UEN). Exportación «por cliente» (con NIF) o «con facturas» (factura, fecha, artículo,
+cantidad, precio unitario y dto. debajo de cada cliente, filas agrupadas).
