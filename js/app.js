@@ -12,6 +12,7 @@ import { renderRrhh, renderDatos } from "./modulos/rrhh.js";
 import { renderOrganigrama } from "./modulos/organigrama.js";
 import { renderVacaciones } from "./modulos/vacaciones.js";
 import { renderPresupuestos } from "./modulos/presupuestos.js";
+import { renderRappels } from "./modulos/rappels.js";
 import { logo, conImagen, icono, MARCA } from "./marca.js";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -39,6 +40,7 @@ const MODULOS = [
   { codigo:"vacaciones",   ruta:"vacaciones", titulo:"Vacaciones", texto:"Días de vacaciones por trabajador: del año, pendientes de años anteriores, disfrutados y pendientes, con calendario de festivos e informe en PDF.", listo:true },
   { codigo:"organigrama",  ruta:"organigrama", titulo:"Organigrama", texto:"Estructura de dirección, apoyo a la dirección, pilares y departamentos, vista como organigrama y exportable a PowerPoint.", listo:true },
   { codigo:"datos",        ruta:"datos",    titulo:"Formulario introducción de datos", texto:"Tablas maestras de la empresa: fichas de personas (altas, bajas, ausencias) y estructura de clasificación, departamentos y puestos.", listo:true, tambien:"rrhh" },
+  { codigo:"rappels",      ruta:"rappels",  titulo:"Rappels de clientes", texto:"Ficha de condiciones de rappel por grupo o cliente (qué computa y qué devenga) y cálculo mensual con exportación a Excel para comunicarlo.", clase:"buy", listo:true },
   { codigo:"crm",          ruta:null,       titulo:"CRM de clientes", texto:"Información de clientes para los delegados.", listo:false },
 ];
 
@@ -49,7 +51,7 @@ const INICIO = [
   { tipo:"usuarios" },
   { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes), presupuestos y, más adelante, inventario y cierres contables.", hijos:["tesoreria_prov","tesoreria_cli","presupuestos"] },
   { tipo:"carpeta", id:"personas",    titulo:"Personas",    texto:"Plantilla, ETT y costes de personal.", hijos:["rrhh","organigrama","datos","vacaciones"] },
-  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["demanda","crm"] },
+  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["demanda","rappels","crm"] },
 ];
 const carpetaDe = codigo => INICIO.find(x => x.tipo === "carpeta" && x.hijos.includes(codigo));
 export { INICIO, MODULOS };   // para Gestión de usuarios: árbol de áreas, módulos y submódulos
@@ -91,6 +93,7 @@ function draw(){
   else if (r === "usuarios" && isAdmin()) renderUsuarios(app);
   else if (r === "plan" && nivel("plan_accion")) drawPlan(app);
   else if (r === "demanda" && nivel("demanda")) renderDemanda(app);
+  else if (r === "rappels" && nivel("rappels")) renderRappels(app);
   else if (r === "tesoreria-proveedores" && nivel("tesoreria_prov")) renderTesoreria(app);
   else if (r === "tesoreria-clientes" && nivel("tesoreria_cli")) renderTesoreriaClientes(app);
   else if (r.startsWith("presupuesto") && nivel("presupuestos")) renderPresupuestos(app, r);
@@ -152,6 +155,7 @@ function estructuraMenu(r){
     ]},
     { grupo:"comercial", ic:"comercial", txt:tituloArea("comercial"), items:[
       m("Análisis de la demanda", "#demanda", nivel("demanda"), r === "demanda"),
+      m("Rappels de clientes", "#rappels", nivel("rappels"), r === "rappels"),
       m("CRM de clientes", null, isAdmin(), false, { pronto:true }),
     ]},
     { grupo:"admin", ic:"ajustes", txt:"Administración", items:[
