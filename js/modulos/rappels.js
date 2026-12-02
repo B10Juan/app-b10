@@ -4,8 +4,8 @@
 // Abajo, el detalle del mes (o acumulado) calculado con las facturas de venta (ax.facturas_venta_lineas, migración 40)
 // y la exportación a Excel en el formato que se comunica al cliente.
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
-import { el, toast, saveXlsx, sheet, safe, stamp } from "../util.js";
-import { calcular, valorColumna, escalon, CAMPOS, CAMPO_EXCEL, OPERADORES, EFECTOS, BASES, ID_CAMPOS } from "./rappels_calc.js";
+import { el, toast, safe, stamp } from "../util.js";
+import { calcular, valorColumna, escalon, CAMPOS, OPERADORES, EFECTOS, BASES, ID_CAMPOS } from "./rappels_calc.js";
 
 const MOD = "rappels";
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -147,8 +147,8 @@ export function renderRappels(app){
   fp.append(el("span",null,"Periodo"), sp); top.append(fp);
   const acc = el("div","acc");
   if (f){
-    const ex = el("button","btn","Exportar por cliente"); ex.title = "Informe del periodo y hoja por cliente con su NIF (solo cabeceras), más las condiciones"; ex.addEventListener("click", () => exportar(f, false)); acc.append(ex);
-    const ex2 = el("button","btn","Exportar con facturas"); ex2.title = "Igual, pero debajo de cada cliente sus líneas de factura: factura, artículo, cantidad y precio unitario (filas agrupadas y plegables)"; ex2.addEventListener("click", () => exportar(f, true)); acc.append(ex2);
+    const ex = el("button","btn","Exportar a Excel"); ex.title = "Dos hojas: informe resumido por cliente (con NIF) y detalle por cliente con sus facturas (filas agrupadas y plegables)";
+    ex.addEventListener("click", async () => { ex.disabled = true; try { await exportar(f); } catch (e){ console.error(e); toast("No se pudo exportar: " + (e.message || e)); } finally { ex.disabled = false; } }); acc.append(ex);
   }
   if (ed()){
     const nf = el("button","btn","Nueva ficha"); nf.addEventListener("click", nuevaFicha); acc.append(nf);
@@ -552,69 +552,76 @@ async function copiarFicha(f, anio, btn){
 
 // ---------------- Exportación a Excel (formato que se comunica) ----------------
 // conLineas = false: por cliente con su NIF (cabeceras); true: además, debajo de cada cliente sus líneas de factura
-function exportar(f, conLineas){
+// ExcelJS (permite dar formato a las celdas); se carga solo al exportar
+const EXCELJS = "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js";
+async function cargarExcelJS(){
+  if (window.ExcelJS) return window.ExcelJS;
+  await new Promise((ok, ko) => { const s = document.createElement("script"); s.src = EXCELJS; s.onload = ok; s.onerror = () => ko(new Error("no se pudo cargar la librería de Excel")); document.head.append(s); });
+  return window.ExcelJS;
+}
+
+// Exportación (formato acordado con Juan, «Listado_clientes»): hoja «Informe resumido» (una fila por cliente con NIF y total)
+// y hoja «Detalle por cliente» (cada cliente con sus líneas de factura debajo, agrupadas y plegables, y total al final)
+async function exportar(f){
   const res = R._res; if (!res){ toast("Todavía se están cargando los datos"); return; }
-  const fc = R.draft || f, cols = fc.columnas, wb = XLSX.utils.book_new(), r2 = v => Math.round((v || 0) * 100) / 100;
-  const ms = mesesPeriodo(), a = R.anio, d1 = `01/${p2(ms[0])}/${a}`, d2 = `${p2(diasMes(a, ms[ms.length-1]))}/${p2(ms[ms.length-1])}/${a}`;
-  const letra = i => XLSX.utils.encode_col(i), val = (b, c) => Math.round(valorColumna(b, c, res) * 1e6) / 1e6;   // sin redondear: el formato muestra 2 decimales y los totales cuadran
-  // Hoja 1: el informe que se comunica (una fila por línea; totales con fórmulas)
-  const A = [[], ["", "Periodo:"], ["", `${d1} - ${d2}`], [], ["", "ASOCIADO", ...cols.map(c => c.titulo)]];
-  const ini = 6; const L = res.lineas.filter(l => !l.auto || l.n);
-  for (const l of L) A.push(["", l.nombre, ...cols.map(c => val(l.b, c))]);
-  const fin = ini + L.length - 1;
-  A.push(["", "TOTAL", ...cols.map((c, i) => ({ f:`SUBTOTAL(9,${letra(i + 2)}${ini}:${letra(i + 2)}${fin})` }))]);
-  const ws = sheet(A, [3, 26, ...cols.map(() => 20)]);
-  for (let r = ini; r <= fin + 1; r++) cols.forEach((c, i) => { const cell = ws[letra(i + 2) + r]; if (cell) cell.z = "#,##0.00"; });
-  XLSX.utils.book_append_sheet(wb, ws, R.modo === "acum" ? `ene-${MES[R.mes-1]}` : MES[R.mes-1]);
-  // Hoja 2: por línea › cliente (con NIF) › líneas de factura. Filas agrupadas (se pliegan con los botones 1-2-3 de Excel)
-  const det = conLineas ? ["Factura","Fecha","Artículo","Descripción","Cantidad","Precio unitario","Dto. %"] : [];
-  const H = ["Línea del informe","Código cliente","Cliente","NIF", ...det, ...cols.map(c => c.titulo)];
-  const B = [H], rows = [{}], nDet = det.length, c0 = 4 + nDet, subt = [];
-  const vacios = n => Array(n).fill("");
-  for (const l of res.lineas){
-    if (!l.n) continue;
-    B.push([l.nombre, "", "", "", ...vacios(nDet), ...cols.map(c => val(l.b, c))]); rows.push({}); subt.push(B.length);
-    for (const C of [...l.hijos.values()].sort((x, y) => y.b.computa - x.b.computa)){
-      B.push(["", C.cod || "", C.nombre, C.nif || "", ...vacios(nDet), ...cols.map(c => val(C.b, c))]); rows.push({ level:1 });
-      if (!conLineas) continue;
-      const F = []; for (const P of C.hijos.values()) for (const r of P.filas) F.push(r);
-      F.sort((x, y) => String(x.fecha).localeCompare(String(y.fecha)) || String(x.factura).localeCompare(String(y.factura)));
-      for (const r of F){
-        B.push(["", "", "", "", r.factura || "", r.fecha ? new Date(r.fecha + "T00:00:00") : "", r.articulo_id || "", r.articulo_nombre || r.descripcion || "",
-          r.cantidad == null ? "" : +r.cantidad, r.precio == null ? "" : +r.precio, r.dto_pct == null ? "" : +r.dto_pct / 100, ...cols.map(c => val(r.b, c))]); rows.push({ level:2 });
-      }
+  const ExcelJS = await cargarExcelJS();
+  const fc = R.draft || f, cols = fc.columnas, a = R.anio;
+  const val = (b, c) => Math.round(valorColumna(b, c, res) * 1e6) / 1e6;   // sin redondear: el formato muestra 2 decimales y los totales cuadran
+  const letra = n => { let s = ""; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+  const ancho = t => Math.max(12, Math.round(String(t).length * 1.15 + 5));
+  // clientes en el orden del informe (líneas de la ficha y después los añadidos solos); dentro de cada línea, por facturación
+  const CL = [];
+  for (const l of res.lineas){ if (!l.n) continue; for (const C of [...l.hijos.values()].sort((x, y) => y.b.computa - x.b.computa)) CL.push(C); }
+
+  const FUENTE = { name:"Aptos Narrow", size:9, color:{ argb:"FF000000" } };
+  const CAB = { type:"pattern", pattern:"solid", fgColor:{ argb:"FF0F4761" } }, GRIS = { type:"pattern", pattern:"solid", fgColor:{ argb:"FFE8E8E8" } };
+  const NUM = "#,##0.00";
+  const wb = new ExcelJS.Workbook(); wb.creator = "APP B10"; wb.created = new Date();
+  const cabecera = (ws, H, centrar) => { const r = ws.addRow(H); r.eachCell((c, i) => { c.font = { ...FUENTE, color:{ argb:"FFFFFFFF" } }; c.fill = CAB; if (centrar(i)) c.alignment = { horizontal:"center" }; }); };
+  const estilo = (r, n, desde, fill) => { for (let i = 1; i <= n; i++){ const c = r.getCell(i); c.font = FUENTE; if (fill) c.fill = fill; if (i >= desde) c.numFmt = NUM; } };
+  const filaTotal = (ws, n, desde, formula) => {
+    const r = ws.addRow(["TOTAL"]);
+    for (let i = 1; i <= n; i++){ const c = r.getCell(i); c.font = FUENTE; c.fill = GRIS; c.border = { top:{ style:"thin" } };
+      if (i >= desde){ c.value = formula(i); c.numFmt = NUM; c.font = { ...FUENTE, bold:true }; } }
+  };
+
+  // Hoja 1 · Informe resumido
+  const w1 = wb.addWorksheet("Informe resumido"), n1 = 3 + cols.length;
+  w1.columns = [14.2, 43.5, 11, ...cols.map(c => ancho(c.titulo))].map(width => ({ width }));
+  cabecera(w1, ["Código cliente","Cliente","NIF", ...cols.map(c => c.titulo)], i => i > 3);
+  for (const C of CL) estilo(w1.addRow([C.cod || "", C.nombre, C.nif || "", ...cols.map(c => val(C.b, c))]), n1, 4);
+  const u1 = 1 + CL.length;
+  filaTotal(w1, n1, 4, i => { const L = letra(i - 1); return { formula:`SUM(${L}2:${L}${u1})`, result:CL.reduce((s, C) => s + val(C.b, cols[i - 4]), 0) }; });
+
+  // Hoja 2 · Detalle por cliente
+  const w2 = wb.addWorksheet("Detalle por cliente", { properties:{ outlineLevelRow:2, outlineProperties:{ summaryBelow:false } } });
+  const DET = ["Factura","Fecha","Artículo","Descripción","Cantidad","Precio unitario","Dto. %"], k0 = 3 + DET.length + 1, n2 = k0 - 1 + cols.length;
+  w2.columns = [16.7, 37, 11.8, 15.2, 12.2, 22.5, 49.2, 13.2, 17.2, 10.2, ...cols.map(c => ancho(c.titulo))].map(width => ({ width }));
+  cabecera(w2, ["Código cliente","Cliente","NIF", ...DET, ...cols.map(c => c.titulo)], () => true);
+  for (const C of CL){
+    const F = []; for (const P of C.hijos.values()) for (const r of P.filas) F.push(r);
+    F.sort((x, y) => String(x.fecha).localeCompare(String(y.fecha)) || String(x.factura).localeCompare(String(y.factura)) || (x.linea || 0) - (y.linea || 0));
+    const rc = w2.addRow([C.cod || "", C.nombre, C.nif || "", "", "", "", "", "", "", ""]); rc.outlineLevel = 1;
+    const ini = rc.number + 1, fin = rc.number + F.length;
+    cols.forEach((c, i) => { const L = letra(k0 - 1 + i); rc.getCell(k0 + i).value = { formula:`SUBTOTAL(9,${L}${ini}:${L}${fin})`, result:F.reduce((s, r) => s + val(r.b, c), 0) }; });
+    estilo(rc, n2, k0, GRIS);
+    for (const r of F){
+      const [y, m, d] = String(r.fecha || "").slice(0, 10).split("-").map(Number);
+      const rr = w2.addRow(["", "", "", r.factura || "", y ? new Date(Date.UTC(y, m - 1, d)) : "", r.articulo_id || "", r.articulo_nombre || r.descripcion || "",
+        r.cantidad == null ? "" : +r.cantidad, r.precio == null ? "" : +r.precio, r.dto_pct == null ? "" : +r.dto_pct / 100, ...cols.map(c => val(r.b, c))]);
+      rr.outlineLevel = 2; estilo(rr, n2, k0);
+      rr.getCell(5).numFmt = "dd/mm/yyyy"; rr.getCell(9).numFmt = NUM; rr.getCell(10).numFmt = "0.0%";
     }
   }
-  // total: suma de las filas de línea del informe (las que tienen nombre en la columna A)
-  const ult0 = B.length;
-  B.push(["TOTAL", "", "", "", ...vacios(nDet), ...cols.map((c, i) => ({ f:`SUMIF($A$2:$A$${ult0},"?*",${letra(c0 + i)}2:${letra(c0 + i)}${ult0})` }))]); rows.push({});
-  const wsB = sheet(B, [24, 10, 38, 13, ...(conLineas ? [14, 11, 16, 36, 9, 12, 8] : []), ...cols.map(() => 16)]);
-  for (let r = 2; r <= B.length; r++){
-    cols.forEach((c, i) => { const cell = wsB[letra(c0 + i) + r]; if (cell) cell.z = "#,##0.00"; });
-    if (conLineas){ const e = wsB["F" + r]; if (e && e.t !== "s") e.z = "dd/mm/yyyy"; const pu = wsB["J" + r]; if (pu && pu.t === "n") pu.z = "#,##0.00"; const dt = wsB["K" + r]; if (dt && dt.t === "n") dt.z = "0.0%"; }
-  }
-  wsB["!rows"] = rows; wsB["!outline"] = { above:true };
-  XLSX.utils.book_append_sheet(wb, wsB, conLineas ? "Clientes y facturas" : "Por cliente");
-  // Hoja 3: condiciones de la ficha
-  const ult = R.ultima.get(a), escT = E => E.length ? E.map(e => [e.desde == null ? "pendiente" : +e.desde, +e.pct / 100]) : [["sin escalones", ""]];
-  const C = [[`Condiciones de rappel ${fc.anio} · ${fc.nombre}`], [], ["Sus facturas son las que tienen", `${ID_CAMPOS[fc.campo_id]} = ${fc.valor_id}`],
-    ["Volumen previsto del año (provisión)", fc.volumen_previsto == null ? "sin previsión: se usa lo facturado" : +fc.volumen_previsto],
-    ["Periodicidad", fc.periodicidad || ""], ["Condiciones del acuerdo", fc.condiciones || ""], [],
-    ["Rappel del grupo: desde volumen (€)", "%"], ...escT(fc.escalado_grupo), [],
-    ["Condiciones generales de asociados: desde volumen (€)", "%"], ...escT(fc.escalado_asoc), [],
-    ["Reglas"], ["Efecto","Campo","Condición","Valor","Nota"],
-    ...fc.reglas.map(r => [EFECTOS[r.efecto], CAMPO_EXCEL[r.campo], OPERADORES[r.operador], r.valor, r.nota || ""]), [],
-    ["Condiciones particulares"], ["Cliente","Descripción","Productos","%"],
-    ...(fc.particulares || []).map(p => [`${p.cliente_cod} ${p.cliente_nombre || ""}`, p.descripcion || "", p.campo === "todos" ? "todos los productos" : `${CAMPO_EXCEL[p.campo]} ${OPERADORES[p.operador] || ""} ${p.valor || ""}`, +p.pct / 100]), [],
-    ["Columnas del informe"], ...cols.map(c => [c.titulo, BASES[c.base]]), [],
-    ["Líneas del informe","Clientes de AX","Volumen previsto €"], ...fc.lineas.slice().sort((x, y) => x.orden - y.orden).map(l => [l.nombre, fc.clientes.filter(c => c.linea_id === l.id).map(c => `${c.cliente_cod} ${c.cliente_nombre || ""}${c.marca_propia ? " (marca propia)" : ""}`).join(" · "),
-      l.volumen_previsto == null ? "" : +l.volumen_previsto]), [],
-    ["Origen de los datos", `Facturación de AX (b10_lineas_de_factura_anual_${a}, hoja AC.Facturas, LINEAMOUNTsinDPP); el rappel sale de estas condiciones.${ult ? " Última factura cargada: " + fec(ult) + "." : ""}`],
-    ["Exportado", new Date().toLocaleString("es-ES") + (ctx.me ? " · " + (ctx.me.nombre || ctx.me.email) : "")]];
-  const wsC = sheet(C, [44, 70, 30, 10]);
-  for (const k of Object.keys(wsC)) if (k[0] !== "!" && wsC[k].t === "n") wsC[k].z = /^[BD]/.test(k) && +wsC[k].v <= 1 ? "0.00%" : "#,##0";
-  XLSX.utils.book_append_sheet(wb, wsC, "Condiciones");
-  saveXlsx(wb, `Rappel_${safe(fc.nombre)}_${a}_${R.modo === "acum" ? "acumulado_" : ""}${MES[R.mes-1]}_${conLineas ? "facturas" : "clientes"}_${stamp()}.xlsx`);
+  const u2 = w2.rowCount;
+  filaTotal(w2, n2, k0, i => { const L = letra(i - 1); return { formula:`SUBTOTAL(9,${L}2:${L}${u2})`, result:CL.reduce((s, C) => s + val(C.b, cols[i - k0]), 0) }; });
+
+  const buf = await wb.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  const aEl = document.createElement("a"); aEl.href = url;
+  aEl.download = `Rappel_${safe(fc.nombre)}_${a}_${R.modo === "acum" ? "acumulado_" : ""}${MES[R.mes-1]}_${stamp()}.xlsx`;
+  document.body.append(aEl); aEl.click(); aEl.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast("Archivo exportado");
 }
 
 // ---------------- Carga del Excel de líneas de factura ----------------
