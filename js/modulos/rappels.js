@@ -29,6 +29,19 @@ const fichasDe = n => (R.fichas || []).filter(f => f.nombre === n).sort((a, b) =
 const pctTxt = v => eur(+v, 2).replace(/,00$/, "") + " %";
 const txtEscalado = E => E.map(e => `${e.desde == null || e.desde === "" ? "desde ¿?" : e.desde > 0 ? "desde " + eur(+e.desde, 0) + " €" : "desde 0"} ${pctTxt(e.pct)}`).join(" · ");
 // Tabla de escalones [{desde, pct}] (editable con la ficha en edición); info = escalón alcanzado, para marcarlo
+
+// «i» de ayuda: el texto explicativo queda plegado y se despliega al pulsar la «i»
+function ayuda(clave, cab, texto){
+  if (!R.info) R.info = new Set();
+  const p = el("p","hint rap-itxt", texto); p.hidden = !R.info.has(clave);
+  const b = el("span","rap-i","i"); b.setAttribute("role","button"); b.tabIndex = 0;
+  b.title = "Ver explicación"; b.setAttribute("aria-label","Ver explicación"); b.setAttribute("aria-expanded", String(!p.hidden));
+  const tog = e => { e.preventDefault(); e.stopPropagation(); p.hidden = !p.hidden; if (p.hidden) R.info.delete(clave); else R.info.add(clave); b.setAttribute("aria-expanded", String(!p.hidden)); b.classList.toggle("on", !p.hidden); };
+  b.classList.toggle("on", !p.hidden);
+  b.addEventListener("click", tog); b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") tog(e); });
+  cab.append(b); return p;
+}
+
 function tablaEscalado(E, edit, info){
   const t = el("table","tbl rap-esc"); const h = el("tr"); for (const x of ["Desde volumen (€)","%",""]) h.append(el("th", x ? "n" : null, x)); const hd = el("thead"); hd.append(h); t.append(hd);
   const b = el("tbody");
@@ -240,23 +253,22 @@ function seccionFicha(f){
     if (!x.activo) dato("Estado", "Inactiva");
   }
   card.append(g1);
-  const cd = el("div","rap-cond"); cd.append(el("small",null,"Condiciones del acuerdo"));
+  const cd = el("div","rap-cond"); const cdh = el("small",null,"Condiciones del acuerdo"); cd.append(cdh);
   if (edit){ const t = el("textarea"); t.rows = 3; t.value = D.condiciones || ""; t.placeholder = "Acuerdo, tramos, forma de liquidar, a quién se envía…"; t.addEventListener("input", () => { D.condiciones = t.value; }); cd.append(t); }
-  else cd.append(el("p",null, x.condiciones || "—"));
+  else if (x.condiciones) cd.append(ayuda("cond", cdh, x.condiciones)); else cd.append(el("p",null,"—"));
   card.append(cd);
 
   // escalados: rappel del grupo y condiciones generales de los asociados
   const ge = el("div","rap-esc2");
   const res0 = R._res;
-  const g = el("div"); g.append(el("h3",null,"Rappel del grupo: escalado por volumen"), el("p","hint","El % del escalón alcanzado se aplica a todo lo que devenga el grupo. El volumen es la facturación que computa del año: la prevista para provisionar o, sin previsión, la real."));
+  const g = el("div"); { const h = el("h3",null,"Rappel del grupo: escalado por volumen"); g.append(h, ayuda("esg", h, "El % del escalón alcanzado se aplica a todo lo que devenga el grupo. El volumen es la facturación que computa del año: la prevista para provisionar o, sin previsión, la real.")); }
   g.append(tablaEscalado(x.escalado_grupo, edit, res0 && res0.grupo.definido ? res0.grupo : null)); ge.append(g);
-  const a = el("div"); a.append(el("h3",null,"Condiciones generales de los asociados"), el("p","hint","Se aplican a cada línea del informe (asociado) que llegue al escalón con su facturación del año; el % va sobre lo que devenga. Escalado vacío: sin rappel de asociados."));
+  const a = el("div"); { const h = el("h3",null,"Condiciones generales de los asociados"); a.append(h, ayuda("esa", h, "Se aplican a cada línea del informe (asociado) que llegue al escalón con su facturación del año; el % va sobre lo que devenga. Escalado vacío: sin rappel de asociados.")); }
   a.append(tablaEscalado(x.escalado_asoc, edit, null)); ge.append(a);
   card.append(ge);
 
   // 2 · reglas
-  card.append(el("h3",null,"Reglas: qué no computa o no devenga"));
-  card.append(el("p","hint","Todo lo facturado computa y devenga salvo lo que cumpla una de estas reglas. «Computa pero no devenga»: suma en la cifra del rappel, pero no genera rappel. «No computa»: no se tiene en cuenta en nada."));
+  { const h = el("h3",null,"Reglas: qué no computa o no devenga"); card.append(h, ayuda("reg", h, "Todo lo facturado computa y devenga salvo lo que cumpla una de estas reglas. «Computa pero no devenga»: suma en la cifra del rappel, pero no genera rappel. «No computa»: no se tiene en cuenta en nada.")); }
   const res = R._res && !edit ? R._res : null;
   const tr = el("table","tbl rap-reglas"); const th = el("tr");
   for (const h of ["Efecto","Campo","Condición","Valor","Nota", res ? `Afecta en ${txtPeriodo()}` : "", ""]) th.append(el("th", /Afecta/.test(h) ? "n" : "", h));
@@ -283,11 +295,12 @@ function seccionFicha(f){
 
   // 3 · líneas del informe y clientes
   const lt = el("button","rap-tog sub"); lt.type = "button"; lt.setAttribute("aria-expanded", String(R.verLineas || edit));
-  lt.append(el("span","chev", R.verLineas || edit ? "▾" : "▸"), el("h3",null,`Líneas del informe y sus clientes de AX (${x.lineas.length})`));
+  const lth = el("h3",null,`Líneas del informe y sus clientes de AX (${x.lineas.length})`);
+  lt.append(el("span","chev", R.verLineas || edit ? "▾" : "▸"), lth);
   lt.addEventListener("click", () => { if (!edit){ R.verLineas = !R.verLineas; render(); } });
-  card.append(lt);
+  const ltp = ayuda("lin", lth, "Cada línea es una fila del informe (p. ej. un asociado del grupo) y suma las facturas de sus clientes. Un cliente marcado como «marca propia» suma en su línea y, además, en la columna de marca propia. Las líneas sin clientes salen a cero. Volumen previsto (opcional): elige el escalón de las condiciones generales para provisionar; vacío = lo facturado en el año.");
+  card.append(lt, ltp);
   if (R.verLineas || edit){
-    card.append(el("p","hint","Cada línea es una fila del informe (p. ej. un asociado del grupo) y suma las facturas de sus clientes. Un cliente marcado como «marca propia» suma en su línea y, además, en la columna de marca propia. Las líneas sin clientes salen a cero. Volumen previsto (opcional): elige el escalón de las condiciones generales para provisionar; vacío = lo facturado en el año."));
     const tl = el("table","tbl rap-lineas"); const h = el("tr"); for (const t of ["#","Línea del informe","Clientes de AX (código · nombre · marca propia)","Volumen previsto €",""]) h.append(el("th",/Volumen/.test(t) ? "n" : null,t));
     const hd = el("thead"); hd.append(h); tl.append(hd); const b2 = el("tbody");
     const lin = x.lineas.slice().sort((a, b) => a.orden - b.orden);
@@ -335,8 +348,7 @@ function seccionFicha(f){
   }
 
   // 4 · condiciones particulares
-  card.append(el("h3",null,"Condiciones particulares de clientes"));
-  card.append(el("p","hint","Descuento adicional de un cliente sobre la facturación de unos productos (o de todos), devenguen o no el rappel del grupo. Se suma a la columna «Descuentos particulares»."));
+  { const h = el("h3",null,"Condiciones particulares de clientes"); card.append(h, ayuda("par", h, "Descuento adicional de un cliente sobre la facturación de unos productos (o de todos), devenguen o no el rappel del grupo. Se suma a la columna «Descuentos particulares».")); }
   const PA = x.particulares || [];
   const tp = el("table","tbl rap-part"); const hp = el("tr"); for (const t of ["Cliente","Descripción","Productos","Condición","Valor","%", res ? `Base · importe en ${txtPeriodo()}` : "", ""]) hp.append(el("th", /%|Base/.test(t) ? "n" : null, t));
   const hdp = el("thead"); hdp.append(hp); tp.append(hdp); const bp = el("tbody");
@@ -424,10 +436,10 @@ function avisos(fc, res){
 // ---------------- Detalle del periodo ----------------
 function tablaDetalle(fc, res){
   const w = el("section","rap-det");
-  const h = el("div","rap-cab"); h.append(el("h2",null,`Detalle · ${txtPeriodo()}`));
+  const h = el("div","rap-cab"); const dh = el("h2",null,`Detalle · ${txtPeriodo()}`); h.append(dh);
   const ctl = el("div","fld rap-nivel"); const sg = el("div","seg");
   ["Línea","Cliente","Producto","Factura"].forEach((t, i) => { const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String(R.det === i + 1)); b.addEventListener("click", () => { R.det = i + 1; R.tog.clear(); render(); }); sg.append(b); });
-  ctl.append(el("span",null,"Desplegar hasta"), sg); h.append(ctl); w.append(h);
+  ctl.append(el("span",null,"Desplegar hasta"), sg); h.append(ctl); w.append(h, ayuda("det", dh, "Pulsa una fila para desplegarla. Las líneas del informe sin facturas en el periodo salen a cero, como en el informe que se comunica."));
   const cols = fc.columnas;
   const t = el("table","rtbl rap-tbl"); const th = el("thead"), hr = el("tr");
   hr.append(el("th","l fix","Línea del informe › cliente › producto › factura"));
@@ -469,7 +481,6 @@ function tablaDetalle(fc, res){
   t.append(tb);
   const tf = el("tfoot"), fr = el("tr"); fr.append(el("td","l fix","TOTAL")); celdas(fr, res.total); tf.append(fr); t.append(tf);
   const tw = el("div","rwrap"); tw.append(t); w.append(tw);
-  w.append(el("p","hint","Pulsa una fila para desplegarla. Las líneas del informe sin facturas en el periodo salen a cero, como en el informe que se comunica."));
   return w;
 }
 
