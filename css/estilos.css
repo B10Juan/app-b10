@@ -1084,3 +1084,9 @@ input.pin.pto-propio{color:var(--pend);font-weight:600;border-color:var(--pend)}
 .rap-ficha input.rap-num{width:120px;text-align:right}
 .rap-part td input{width:100%;min-width:90px;box-sizing:border-box}
 .kpi.warn b{color:var(--amber)}
+/* v0.28.2 · «i» de ayuda plegable */
+.rap-i{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:7px;border-radius:50%;border:1px solid var(--line-strong);color:var(--ink-3);font:italic 600 11px/1 Georgia,serif;cursor:pointer;vertical-align:middle;user-select:none}
+.rap-i:hover,.rap-i.on{background:var(--ink-3);color:var(--surface);border-color:var(--ink-3)}
+.rap-cond small .rap-i{margin-left:6px}
+.hint.rap-itxt{margin:2px 0 8px;max-width:70em}
+.rap-cond .hint.rap-itxt{white-space:pre-wrap;font-size:14px;color:var(--ink-2)}
