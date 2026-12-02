@@ -6,12 +6,13 @@
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { procesarCombinar, pygAnio, calcColumna, PYG_GRUPOS, PYG_CALC, suma, balanceAnio, MESES, MESES_L } from "./cierres_calc.js";
+import { BAL, PG, balancePGC, pygPGC } from "./cierres_pgc.js";
 
 const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", anio:null, hasta:null, vista:"mensual", inm:true,
-  balVista:"saldo", bancos:[], ab:new Map(), def:{}, msg:null };
+  balVista:"saldo", bancos:[], ab:new Map(), def:{}, msg:null, pgcVista:"acum", pgcVacias:false, reglas:null };
 const fz = () => sb.schema("finanzas");
 const puedeEd = () => nivel("cierres") === "editar";
-const TABS = [["pyg","Cuenta de resultados"],["balance","Balance"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]];
+const TABS = [["pyg","Cuenta de resultados analítica"],["pygpgc","Pérdidas y ganancias (PGC)"],["balpgc","Balance (PGC)"],["balance","Balance por estructura"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]];
 
 // ---------- Formatos ----------
 const eur = v => { if (v == null || !isFinite(v)) return ""; const r = Math.round(v); if (!r) return Math.abs(v) < 0.005 ? "" : "0";
@@ -67,7 +68,7 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
     const niv = f.niv || 0;
     if (oculto != null && niv > oculto) return; oculto = null;
     const hijos = !f.calc && filas[i + 1] && (filas[i + 1].niv || 0) > niv;
-    const ab = hijos ? abierto(f.key, niv, defNiv) : true;
+    const ab = hijos ? (C.ab.has(f.key) ? C.ab.get(f.key) : f.abrir != null && opts.tab && C.def[opts.tab] == null ? f.abrir : niv < defNiv) : true;
     const tr = el("tr", f.cls || null), td = el("td"); td.style.paddingLeft = (8 + 16 * niv) + "px";
     if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Plegar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab));
       b.addEventListener("click", () => { C.ab.set(f.key, !ab); render(); }); td.append(b); }
@@ -152,6 +153,8 @@ export function renderCierres(app){
   const cont = el("div","cie-cont"); box.append(cont);
   if (!D(Y) || (carga(Y - 1) && !D(Y - 1))){ cont.append(el("div","card empty","Cargando los saldos…")); cargaBox(box); return; }
   if (C.tab === "balance") tabBalance(cont, Y, H);
+  else if (C.tab === "balpgc") tabBalPGC(cont, Y, H);
+  else if (C.tab === "pygpgc") tabPygPGC(cont, Y, H);
   else if (C.tab === "fm") tabFM(cont, Y, H);
   else if (C.tab === "capex") tabCapex(cont, Y, H);
   else if (C.tab === "deuda") tabDeuda(cont, Y, H);
@@ -243,6 +246,86 @@ function tabPyg(box, Y, H){
   const sg = [...sinG].filter(([, v]) => Math.abs(v) >= 0.5);
   if (sg.length) box.append(el("p","cie-aviso", `Cuentas de resultados sin agrupación analítica en «TABLA ESTRUCTURAS» (no salen arriba): ${sg.map(([c, v]) => `${nomCta(c)} (${eur(v)} €)`).join("; ")}. Asígnales G1/G2 en el Excel y vuelve a cargar el fichero.`));
   box.append(el("p","hint", "Importes en euros: ingresos en positivo y gastos en negativo (como «Importe PyG»). Los % de margen y costes son sobre la cifra de negocio; el EBITDA y el resultado, sobre los ingresos de explotación. Var. %: positivo = mejora el resultado. Pulsa una cuenta para ver los apuntes por proveedor y mes." + (C.inm ? "" : " Venta del inmueble EXCLUIDA: no cuentan los asientos de la venta (ni en este año ni en el de comparación).")));
+}
+
+// ================= Estados según el PGC (modelo normal) =================
+const comoDe = a => { const d = D(a), m = new Map(); if (d) for (const c of d.cuentas.values()) if (c.como) m.set(c.cuenta, c.como); return m; };
+// Saldos acumulados por cuenta a fin del mes h (h = 0: apertura = 31/12 del año anterior)
+function saldosA(a, h){ const B = bal(a), m = new Map(); if (B) for (const [c, acu] of B.acu) m.set(c, acu[h]); return m; }
+// Importes de gastos e ingresos (debe +) de los meses d..h
+function importesPyg(a, d, h){ const B = bal(a), m = new Map(); if (B) for (const [c, mov] of B.mov) if (/^[67]/.test(c)) m.set(c, suma(mov, d, h)); return m; }
+function avisoSin(box, sin, que){
+  if (!sin.length) return;
+  box.append(el("p","cie-aviso cie-mal", `Cuentas sin partida del PGC en ${que}: ${sin.map(x => nomCta(x.cuenta)).join("; ")}. No pueden faltar: revisa el número de cuenta o añade una regla «tratar como» en «Actualizar datos».`));
+}
+function controlPGC(box, oks){
+  const d = el("div","cie-ctrlpgc");
+  for (const [ok, txt] of oks){ const s = el("span", ok ? "ok" : "mal", (ok ? "✓ " : "✗ ") + txt); d.append(s); }
+  box.append(d);
+}
+function tabBalPGC(box, Y, H){
+  const ctl = el("div","ctrl cie-sub");
+  const ch = el("label","cie-chk"); const cb = el("input"); cb.type = "checkbox"; cb.checked = C.pgcVacias; cb.addEventListener("change", () => { C.pgcVacias = cb.checked; render(); }); ch.append(cb, document.createTextNode(" Mostrar partidas sin importe"));
+  ctl.append(ch);
+  const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "balpgc", 99); ctl.append(acc); box.append(ctl);
+  const como = comoDe(Y);
+  const cols = [{ lab:`${String(new Date(Date.UTC(Y, H, 0)).getUTCDate()).padStart(2,"0")}/${String(H).padStart(2,"0")}/${Y}`, cls:"cie-acu" }, { lab:`31/12/${Y - 1}` }];
+  const E = [balancePGC(saldosA(Y, H), { como }), balancePGC(saldosA(Y, 0), { como, cierreAnterior:true })];
+  const Pr = pygPGC(importesPyg(Y, 1, H), { como });
+  const cuadra = E.every(e => Math.abs((e.val.get("ACT") || 0) - (e.val.get("PNP") || 0)) < 0.5);
+  const resOk = Math.abs((E[0].val.get("PN.A1.VII") || 0) - (Pr.val.get("A.5") || 0)) < 0.5;
+  controlPGC(box, [[cuadra, "Total activo = total patrimonio neto y pasivo en las dos fechas"], [resOk, `Resultado del ejercicio del balance = resultado de la cuenta de pérdidas y ganancias (${eur(Pr.val.get("A.5"))} €)`], [!E[0].sin.length && !E[1].sin.length, "Todas las cuentas tienen partida"]]);
+  avisoSin(box, [...E[0].sin, ...E[1].sin.filter(x => !E[0].sin.some(y => y.cuenta === x.cuenta))], "el balance");
+  const filas = [];
+  const hojaNiv = new Set(BAL.filter((b, i) => !(BAL[i + 1] && BAL[i + 1].niv > b.niv)).map(b => b.id));
+  for (const b of BAL){
+    const v = E.map(e => e.val.get(b.id) || 0);
+    if (!C.pgcVacias && b.niv > 0 && v.every(x => Math.abs(x) < 0.5)) continue;
+    filas.push({ key:"bp|" + b.id, niv:b.niv, lab:b.lab, vals:v, cls: b.niv === 0 ? "cie-calc" : b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null, abrir:true });
+    if (hojaNiv.has(b.id)){
+      const ctas = new Map(); E.forEach((e, i) => { for (const x of e.det.get(b.id) || []){ const key = /^[67]/.test(x.cuenta) ? "PYG" : x.cuenta; const a = ctas.get(key) || [0, 0]; a[i] += x.v; ctas.set(key, a); } });
+      const lst = [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((a, b) => a[0].localeCompare(b[0]));
+      if (lst.length) filas[filas.length - 1].abrir = false;
+      for (const [c, a] of lst) filas.push({ key:`bp|${b.id}|${c}`, niv:b.niv + 1, lab: c === "PYG" ? "Gastos e ingresos del periodo (grupos 6 y 7)" : nomCta(c) + (como.get(c) ? ` (tratada como ${como.get(c)})` : ""), vals:a, cls:"cie-lin",
+        click: c === "PYG" ? () => { C.tab = "pygpgc"; render(); } : () => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo: BAL.find(x => x.id === b.id).lado === "A" ? 1 : -1, apertura:true }), titleClick: c === "PYG" ? "Ver la cuenta de pérdidas y ganancias" : null });
+    }
+  }
+  tablaArbol(box, null, cols, filas, defNiv, { lab0:`Balance al cierre de ${MESES_L[H - 1]} de ${Y}`, tab:"balpgc", cls:"cie-pgc" });
+  box.append(el("p","hint", "Balance según el modelo normal del Plan General de Contabilidad, clasificando cada cuenta por su número (no por las agrupaciones del Excel). Por su saldo: tesorería acreedora → deudas con entidades de crédito; 551 y 5525 deudoras → otros activos financieros y acreedoras → otros pasivos financieros. Las retenciones y pagos a cuenta (473) van con los activos por impuesto corriente. En los cierres intermedios el resultado del año anterior aún sin aplicar (cuenta 129) va en «Resultados de ejercicios anteriores» y el del periodo en «Resultado del ejercicio»; en la columna del 31 de diciembre, la 129 es el resultado de ese año. Incluye la venta del inmueble. Pulsa ▸ en una partida para ver sus cuentas."));
+}
+function tabPygPGC(box, Y, H){
+  const Yp = D(Y - 1) && carga(Y - 1) ? Y - 1 : null;
+  const ctl = el("div","ctrl cie-sub");
+  ctl.append(fld("Vista", seg([["acum", Yp ? `Acumulado ${Y} y ${Yp}` : "Acumulado"],["mensual","Mensual"]], C.pgcVista, v => { C.pgcVista = v; render(); })));
+  const ch = el("label","cie-chk"); const cb = el("input"); cb.type = "checkbox"; cb.checked = C.pgcVacias; cb.addEventListener("change", () => { C.pgcVacias = cb.checked; render(); }); ch.append(cb, document.createTextNode(" Mostrar partidas sin importe"));
+  ctl.append(ch);
+  const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "pygpgc", 99); ctl.append(acc); box.append(ctl);
+  let cols, per;
+  if (C.pgcVista === "mensual"){ per = Array.from({ length:H }, (_, i) => [Y, i + 1, i + 1]); per.push([Y, 1, H]); cols = [...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y) })), { lab:`Acum. ${Y}`, cls:"cie-acu" }]; }
+  else { per = [[Y, 1, H]]; cols = [{ lab:`Ene-${MESES[H - 1]} ${Y}`, cls:"cie-acu" }]; if (Yp){ per.push([Yp, 1, H]); cols.push({ lab:`Ene-${MESES[H - 1]} ${Yp}` }, { lab:"Variación", fmt:"dif" }, { lab:"Var. %", fmt:"var" }); } }
+  const E = per.map(([a, d, h]) => pygPGC(importesPyg(a, d, h), { como:comoDe(a) }));
+  const iAcum = C.pgcVista === "mensual" ? H : 0;
+  const B = balancePGC(saldosA(Y, H), { como:comoDe(Y) });
+  controlPGC(box, [[Math.abs((B.val.get("PN.A1.VII") || 0) - (E[iAcum].val.get("A.5") || 0)) < 0.5, `Resultado del ejercicio = partida A-1.VII del balance a ${MESES_L[H - 1]} (${eur(E[iAcum].val.get("A.5"))} €)`], [E.every(e => !e.sin.length), "Todas las cuentas de gastos e ingresos tienen partida"]]);
+  const sinT = []; for (const e of E) for (const x of e.sin) if (!sinT.some(y => y.cuenta === x.cuenta)) sinT.push(x);
+  avisoSin(box, sinT, "la cuenta de pérdidas y ganancias");
+  const vals = id => { const v = E.map(e => e.val.get(id) || 0); if (C.pgcVista !== "mensual" && Yp) v.push(v[0] - v[1], v[0] && v[1] ? (v[0] - v[1]) / Math.abs(v[1]) : null); return v; };
+  const filas = [];
+  const conSub = new Set(PG.filter(r => r.id.includes(".") && !r.id.startsWith("A.")).map(r => r.id.split(".")[0]));
+  for (const r of PG){
+    const v = vals(r.id), nE = E.length;
+    if (!r.suma && !C.pgcVacias && v.slice(0, nE).every(x => Math.abs(x) < 0.5)) continue;
+    filas.push({ key:"pp|" + r.id, niv:r.niv, lab:r.lab, vals:v, cls: r.suma ? "cie-calc" : r.niv === 0 ? "wk" : null, calc: !!r.suma, abrir: conSub.has(r.id) });
+    if (r.suma || conSub.has(r.id)) continue;
+    const ctas = new Map(); E.forEach((e, i) => { for (const x of e.det.get(r.id) || []){ const a = ctas.get(x.cuenta) || Array(nE).fill(0); a[i] += x.v; ctas.set(x.cuenta, a); } });
+    const lst = [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((a, b) => a[0].localeCompare(b[0]));
+    if (lst.length) filas[filas.length - 1].abrir = false;
+    const como = comoDe(Y);
+    for (const [c, a] of lst){ const w = a.slice(); if (C.pgcVista !== "mensual" && Yp) w.push(a[0] - a[1], a[0] && a[1] ? (a[0] - a[1]) / Math.abs(a[1]) : null);
+      filas.push({ key:`pp|${r.id}|${c}`, niv:r.niv + 1, lab:nomCta(c) + (como.get(c) ? ` (tratada como ${como.get(c)})` : ""), vals:w, cls:"cie-lin", click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:-1, pyg:true }) }); }
+  }
+  tablaArbol(box, null, cols, filas, defNiv, { lab0:"Cuenta de pérdidas y ganancias", tab:"pygpgc", cls:"cie-pgc" });
+  box.append(el("p","hint","Cuenta de pérdidas y ganancias según el modelo normal del Plan General de Contabilidad, clasificando cada cuenta por su número (no por la analítica del Excel). Ingresos en positivo y gastos en negativo. Incluye la venta del inmueble (en la partida 11.b). Pulsa ▸ en una partida para ver sus cuentas."));
 }
 
 // ================= Balance =================
@@ -527,8 +610,57 @@ function cargaBox(box){
   const msg = C.msg || (C.msg = el("p","hint upmsg"));
   inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], msg, inp); });
   d.append(inp, msg);
+  reglasBox(d);
   if (C.cargas && C.cargas.length){ const ul = el("ul"); ul.style.cssText = "font-size:13px;color:var(--ink-2)"; for (const c of C.cargas) ul.append(el("li",null,`${c.anio}: ${c.fichero || ""}, ${(+c.filas || 0).toLocaleString("es-ES")} apuntes, cerrado hasta ${MESES_L[(c.hasta_mes || 12) - 1]}, cargado el ${fec((c.cargado_en || "").slice(0,10))}${(c.avisos || []).length ? " · " + c.avisos.join(" ") : ""}`)); d.append(ul); }
   box.append(d);
+}
+// Reglas de cuentas (tabla cierre_reglas): se aplican en cada carga
+async function leerReglas(){ const { data, error } = await fz().from("cierre_reglas").select("*").order("cuenta"); if (error) throw error; return C.reglas = data; }
+function reglasBox(d){
+  const w = el("div","cie-reglas"); d.append(w);
+  w.append(el("h4",null,"Reglas de cuentas"), el("p","hint","Se aplican al cargar cada fichero. «Mover a»: los apuntes pasan a la otra cuenta (corrige un número erróneo). «Tratar como»: la cuenta conserva su número, pero toma la estructura del Excel y la partida del PGC de la otra cuenta."));
+  if (!C.reglas){ leerReglas().then(render).catch(e => { console.error(e); C.reglas = []; }); w.append(el("p","hint","Cargando…")); return; }
+  if (!C.reglas.length){ w.append(el("p","hint","No hay reglas.")); return; }
+  const t = el("table","tbl cie-tbl"); const hr = el("tr"); for (const h of ["Cuenta","Regla","Cuenta destino","Motivo",""]) hr.append(el("th",null,h)); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  for (const r of C.reglas){
+    const tr = el("tr"); tr.append(el("td",null,r.cuenta), el("td",null, r.tipo === "mover" ? "Mover a" : "Tratar como"), el("td",null,r.destino), el("td",null,r.nota || ""));
+    const td = el("td"); const b = el("button","btn small","Quitar"); b.type = "button";
+    b.addEventListener("click", async () => { const { error } = await fz().from("cierre_reglas").delete().eq("cuenta", r.cuenta); if (error){ toast("No se ha podido quitar la regla."); return; } toast(`Regla de la cuenta ${r.cuenta} quitada: se aplicará en la próxima carga.`); C.reglas = null; render(); });
+    td.append(b); tr.append(td); tb.append(tr);
+  }
+  w.append(t);
+}
+// Cuentas sin estructura: propone la cuenta más parecida y devuelve las reglas elegidas (o null si se cancela)
+function dlgSinClasificar(lista){
+  return new Promise(resolve => {
+    const { dlg, f } = dialogo("dlgCieSin", "Cuentas que no están en la estructura", `El fichero trae ${lista.length} cuenta${lista.length === 1 ? "" : "s"} sin agrupación en «TABLA ESTRUCTURAS». Elige con qué cuenta se agrupa cada una (se propone la más parecida). La regla se guarda para las próximas cargas.`, "980px");
+    const t = el("table","tbl cie-tbl"); const hr = el("tr"); for (const h of ["Cuenta","Importe del año","Regla","Cuenta"]) hr.append(el("th", h === "Importe del año" ? "n" : null, h)); t.createTHead().append(hr);
+    const tb = el("tbody"); t.append(tb); const sel = [];
+    for (const x of lista){
+      const tr = el("tr"); tr.append(el("td",null,`${x.cuenta} · ${x.nombre || ""}`), el("td","n", eur(x.importe)));
+      const st = el("select"); st.append(new Option("Tratar como", "como"), new Option("Mover a", "mover"), new Option("Dejar sin estructura", ""));
+      const sc = el("select"); for (const p of x.propuestas) sc.append(new Option(`${p.cuenta} · ${p.nombre}`, p.cuenta)); sc.append(new Option("Otra cuenta…", "_otra"));
+      const ot = el("input"); ot.placeholder = "Nº de cuenta"; ot.style.display = x.propuestas.length ? "none" : ""; if (!x.propuestas.length) sc.value = "_otra";
+      sc.addEventListener("change", () => { ot.style.display = sc.value === "_otra" ? "" : "none"; });
+      st.addEventListener("change", () => { sc.disabled = ot.disabled = !st.value; });
+      const td3 = el("td"); td3.append(st); const td4 = el("td"); td4.append(sc, ot); tr.append(td3, td4); tb.append(tr);
+      sel.push({ x, st, sc, ot });
+    }
+    f.append(t);
+    const bar = el("div","cie-dlgbar"); const ok = el("button","btn","Guardar y seguir con la carga"); const no = el("button","btn small","Cancelar la carga");
+    ok.type = no.type = "button"; bar.append(ok, no); f.append(bar);
+    let hecho = false;
+    ok.addEventListener("click", () => {
+      const reglas = [];
+      for (const { x, st, sc, ot } of sel){ if (!st.value) continue; const d = sc.value === "_otra" ? ot.value.trim() : sc.value; if (!/^\d{3,}$/.test(d)){ toast(`Falta la cuenta destino de la ${x.cuenta}.`); return; }
+        reglas.push({ cuenta:x.cuenta, tipo:st.value, destino:d, nota:`Al cargar: ${x.nombre || ""}`.trim() }); }
+      hecho = true; dlg.close(); resolve(reglas);
+    });
+    no.addEventListener("click", () => { hecho = true; dlg.close(); resolve(null); });
+    dlg.addEventListener("close", () => { if (!hecho) resolve(null); });
+    dlg.showModal();
+  });
 }
 async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; };
@@ -542,7 +674,15 @@ async function cargarFichero(file, msg, inp){
     set(`Leyendo la hoja «${hoja}»…`); await new Promise(r => setTimeout(r, 30));
     const wb = XLSX.read(buf, { type:"array", sheets:[hoja], dense:true, cellFormula:false, cellHTML:false, cellText:false, cellStyles:false });
     const filas = XLSX.utils.sheet_to_json(wb.Sheets[hoja], { header:1, raw:true, defval:null });
-    const R = procesarCombinar(filas); anio = R.anio;
+    let reglas = await leerReglas();
+    let R = procesarCombinar(filas, reglas);
+    if (R.sinClasificar.length){
+      set(`Hay ${R.sinClasificar.length} cuenta(s) sin estructura: elige cómo agruparlas.`);
+      const nuevas = await dlgSinClasificar(R.sinClasificar);
+      if (nuevas === null){ set("Carga cancelada: no se ha cambiado nada."); inp.disabled = false; inp.value = ""; return; }
+      if (nuevas.length){ const r = await fz().from("cierre_reglas").upsert(nuevas); if (r.error) throw r.error; reglas = await leerReglas(); R = procesarCombinar(filas, reglas); }
+    }
+    anio = R.anio;
     carga = Date.now();
     const A = R.apuntes;
     for (let i = 0; i < A.length; i += 2000){
