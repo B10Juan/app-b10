@@ -409,9 +409,10 @@ function avisos(fc, res){
   };
   const tabla = (filas, cols) => { const t = el("table","tbl"); const h = el("tr"); for (const c of cols) h.append(el("th", c[2] || "", c[0])); const hd = el("thead"); hd.append(h); t.append(hd);
     const b = el("tbody"); for (const r of filas.slice(0, 300)){ const tr = el("tr"); for (const c of cols) tr.append(el("td", c[2] || "", c[1](r))); b.append(tr); } t.append(b); const tw = el("div","tblwrap rap-avt"); tw.append(t); return tw; };
-  const sa = res.sinAsignar;
-  if (sa.n) caja("sa","bad",`${sa.hijos.size} cliente${sa.hijos.size === 1 ? "" : "s"} del grupo sin línea en el informe (${eur(sa.b.computa)} €): asígnalos en la ficha`,
-    () => tabla([...sa.hijos.values()], [["Código", c => c.cod || ""], ["Cliente", c => c.nombre], ["Computa", c => eur(c.b.computa), "n"], ["Devenga", c => eur(c.b.devenga), "n"]]));
+  const au = res.autos.filter(a => a.n);
+  if (au.length) caja("sa","info",`${au.length} cliente${au.length === 1 ? "" : "s"} del grupo sin línea en la ficha: se ${au.length === 1 ? "ha" : "han"} añadido solo${au.length === 1 ? "" : "s"} al informe con su nombre (${eur(au.reduce((s2, a) => s2 + a.b.computa, 0))} €)`,
+    () => { const d = el("div"); d.append(el("p","hint","Todos los clientes con este " + (fc.campo_id === "shopgroup" ? "SHOPGROUPID" : "código") + " entran en el cálculo. Solo hace falta tocar la ficha si alguno es otro código de un asociado que ya existe (se añade su código en esa línea) o para fijar su orden en el informe."),
+      tabla(au, [["Código", c => c.cod || ""], ["Cliente", c => c.nombre], ["Computa", c => eur(c.b.computa), "n"], ["Devenga", c => eur(c.b.devenga), "n"]])); return d; });
   const pend = [fc.escalado_grupo, fc.escalado_asoc].some(E => E.some(e => e.pct != null && e.pct !== "" && (e.desde == null || e.desde === "")));
   if (pend) caja("pe","warn","Hay escalones sin «desde volumen»: están pendientes de definir y no se aplican hasta que se complete la ficha", () => el("p","hint","Edita la ficha y pon el volumen desde el que se aplica cada escalón."));
   if (!fc.escalado_grupo.length) caja("sg","info","La ficha no tiene escalado de rappel del grupo: el rappel del grupo sale a 0", () => el("p","hint","Edita la ficha y añade al menos un escalón (p. ej. desde 0 €, 6,5 %)."));
@@ -446,7 +447,7 @@ function tablaDetalle(fc, res){
   };
   for (const L of res.lineas){
     const pL = "L" + L.id;
-    const eL = el("b",null,L.nombre); const xL = L.id == null ? el("span","tag bad","asignar") : L.n ? el("small",null,` ${L.hijos.size} cliente${L.hijos.size === 1 ? "" : "s"} · ${L.n} líneas`) : null;
+    const eL = el("b",null,L.nombre); const xL = L.auto ? el("span","tag neutral","añadido solo") : L.n ? el("small",null,` ${L.hijos.size} cliente${L.hijos.size === 1 ? "" : "s"} · ${L.n} líneas`) : null;
     const sx = el("span"); if (xL) sx.append(" ", xL);
     if (L.rap && L.rap.definido && (L.n || L.rap.pct)){ const t = L.rap.pct ? `asociado ${pctTxt(L.rap.pct)}` : `le faltan ${eur(L.rap.falta, 0)} € para el ${pctTxt(L.rap.sig ? L.rap.sig.pct : 0)}`;
       const tg = el("span","tag " + (L.rap.pct ? "ok" : "neutral"), t); tg.title = `${L.rap.base === "previsto" ? "Volumen previsto" : "Facturado en el año hasta " + MESL[R.mes-1]}: ${eur(L.rap.volumen, 0)} €${L.rap.pct && L.rap.sig ? `; le faltan ${eur(L.rap.falta, 0)} € para el ${pctTxt(L.rap.sig.pct)}` : ""}`; sx.append(" ", tg); }
@@ -546,10 +547,9 @@ function exportar(f, conLineas){
   const letra = i => XLSX.utils.encode_col(i), val = (b, c) => Math.round(valorColumna(b, c, res) * 1e6) / 1e6;   // sin redondear: el formato muestra 2 decimales y los totales cuadran
   // Hoja 1: el informe que se comunica (una fila por línea; totales con fórmulas)
   const A = [[], ["", "Periodo:"], ["", `${d1} - ${d2}`], [], ["", "ASOCIADO", ...cols.map(c => c.titulo)]];
-  const ini = 6; const L = res.lineas.filter(l => l.id != null);
+  const ini = 6; const L = res.lineas.filter(l => !l.auto || l.n);
   for (const l of L) A.push(["", l.nombre, ...cols.map(c => val(l.b, c))]);
-  if (res.sinAsignar.n) A.push(["", "SIN ASIGNAR (revisar)", ...cols.map(c => val(res.sinAsignar.b, c))]);
-  const fin = ini + L.length - 1 + (res.sinAsignar.n ? 1 : 0);
+  const fin = ini + L.length - 1;
   A.push(["", "TOTAL", ...cols.map((c, i) => ({ f:`SUBTOTAL(9,${letra(i + 2)}${ini}:${letra(i + 2)}${fin})` }))]);
   const ws = sheet(A, [3, 26, ...cols.map(() => 20)]);
   for (let r = ini; r <= fin + 1; r++) cols.forEach((c, i) => { const cell = ws[letra(i + 2) + r]; if (cell) cell.z = "#,##0.00"; });
@@ -561,7 +561,7 @@ function exportar(f, conLineas){
   const vacios = n => Array(n).fill("");
   for (const l of res.lineas){
     if (!l.n) continue;
-    B.push([l.id == null ? "SIN ASIGNAR" : l.nombre, "", "", "", ...vacios(nDet), ...cols.map(c => val(l.b, c))]); rows.push({}); subt.push(B.length);
+    B.push([l.nombre, "", "", "", ...vacios(nDet), ...cols.map(c => val(l.b, c))]); rows.push({}); subt.push(B.length);
     for (const C of [...l.hijos.values()].sort((x, y) => y.b.computa - x.b.computa)){
       B.push(["", C.cod || "", C.nombre, C.nif || "", ...vacios(nDet), ...cols.map(c => val(C.b, c))]); rows.push({ level:1 });
       if (!conLineas) continue;
