@@ -104,6 +104,9 @@ export function calcular(ficha, filas, opts = {}){
     L.rap = { ...e, base: pv != null ? "previsto" : "real", volumen: pv != null ? pv : realL };
     L.b.rappel_linea = L.b.devenga * e.pct / 100;
     total.rappel_linea += L.b.rappel_linea;
+    // el mismo % llega a sus clientes, productos y líneas de factura (para el detalle y la exportación)
+    if (e.pct) for (const C of L.hijos.values()){ C.b.rappel_linea = C.b.devenga * e.pct / 100;
+      for (const P of C.hijos.values()){ P.b.rappel_linea = P.b.devenga * e.pct / 100; for (const r of P.filas) r.b.rappel_linea = r.b.devenga * e.pct / 100; } }
   }
   const res = [...lineas.values()].sort((a, b) => a.orden - b.orden);
   const au = [...autos.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
