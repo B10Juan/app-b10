@@ -859,6 +859,47 @@ function tabCuadre(box){
   plegarConceptos(tb, box);
   t.append(tb); tw.append(t); box.append(tw);
   box.append(el("p","hint",`Pulsa cualquier importe para ver las personas que lo forman y, en cada una, cómo se ha calculado. Cada importe va a la sección (o departamento) del puesto en el que el trabajador ha estado ese mes, en proporción a sus horas efectivas en cada puesto. Ajuste de vacaciones: (días generados en el mes − días disfrutados) × horas/día × coste hora; ajuste de bolsa: horas × coste hora. El coste de las horas no trabajadas es informativo: permisos y libre disposición, horas × coste hora; bajas, el coste real de empresa del mes (fichero de costes) en proporción a las horas de baja.`));
+  asientoNomina(box, F.mes);
+}
+// Asiento contable de la nómina del mes, igual que en la hoja «RESUMEN DATOS» del Excel de costes:
+// 640 bruto y 642 Seguridad Social empresa por clasificación (de la ficha); 465 líquido + anticipos y embargos; 476 cotizaciones del trabajador + SS empresa; 475 IRPF.
+// Segundo asiento: prorrata de pagas extras por clasificación (640.x.101) contra 465.000.001.
+function asientoNomina(box, m){
+  const D = R.data, N = D.nomina.filter(n => n.periodo === m && (n.bruto || n.coste_empresa));
+  if (!N.length) return;
+  const CL = [["M.O.D","100","MOD"],["M.O.I","200","MOI"],["M.O.E","300","MOE"]];
+  const clas = n => { const p = D.porCodigo.get(n.codigo), c = p && p.clasificacion; return CL.some(x => x[0] === c) ? c : "Sin clasificación"; };
+  const nomP = n => { const p = D.porCodigo.get(n.codigo); return p ? p.nombre : n.codigo; };
+  const r2 = v => Math.round(v * 100) / 100, e2 = v => eur2(v);
+  const pintar = (titulo, filas, nota) => {
+    box.append(el("h3",null,titulo));
+    const tw = el("div","tblwrap"); tw.style.maxWidth = "900px"; const t = el("table","tbl"); const hr = el("tr"); for (const h of ["Cuenta","Concepto","Debe","Haber"]) hr.append(el("th", h === "Debe" || h === "Haber" ? "n" : null, h)); t.append(el("thead")); t.tHead.append(hr);
+    const tb = el("tbody"); let td0 = 0, th0 = 0;
+    for (const f of filas){ const tr = el("tr"); tr.append(el("td",null,f.cta), el("td",null,f.lab));
+      for (const lado of ["d","h"]){ const v = lado === f.lado ? f.v : null; const x = el("td","n", v == null ? "" : e2(v));
+        if (v != null && f.items && Math.abs(v) > 0.004){ x.style.cursor = "pointer"; x.title = "Ver las personas"; x.addEventListener("click", () => detalleGrupo(`${f.cta} · ${f.lab} · ${mesLab(m)}`, f.items)); }
+        tr.append(x); }
+      if (f.lado === "d") td0 += f.v; else th0 += f.v; tb.append(tr); }
+    const tr = el("tr","wk"); tr.append(el("td"), el("td",null,"Total"), el("td","n",e2(td0)), el("td","n",e2(th0))); tb.append(tr);
+    const dif = r2(td0 - th0); const tr2 = el("tr"); tr2.append(el("td"), el("td",null,"Control (Debe − Haber)")); const xc = el("td","n", e2(dif)); xc.colSpan = 2; if (Math.abs(dif) > 0.004) xc.style.color = "var(--red)"; tr2.append(xc); tb.append(tr2);
+    t.append(tb); tw.append(t); box.append(tw); if (nota) box.append(el("p","hint",nota)); };
+  const items = (L, f) => L.map(n => ({ lab:nomP(n), v:f(n), fmt:e2 }));
+  const grupo = (c, f) => { const L = N.filter(n => clas(n) === c); return { v:r2(sum(L, f)), items:items(L, f) }; };
+  const F1 = [];
+  for (const [c, k, ab] of CL){ const g = grupo(c, n => n.bruto); F1.push({ cta:`640.${k}.001`, lab:`Sueldos y salarios ${ab} (bruto)`, lado:"d", ...g }); }
+  { const g = grupo("Sin clasificación", n => n.bruto); if (g.v) F1.push({ cta:"640", lab:"Sueldos y salarios sin clasificación en la ficha", lado:"d", ...g }); }
+  for (const [c, k, ab] of CL){ const g = grupo(c, n => n.ss_empresa); F1.push({ cta:`642.${k}.001`, lab:`Seguridad Social a cargo de la empresa ${ab}`, lado:"d", ...g }); }
+  { const g = grupo("Sin clasificación", n => n.ss_empresa); if (g.v) F1.push({ cta:"642", lab:"Seguridad Social empresa sin clasificación en la ficha", lado:"d", ...g }); }
+  F1.push({ cta:"465.000.000", lab:"Remuneraciones pendientes de pago (líquido + anticipos y embargos)", lado:"h", v:r2(sum(N, n => n.liquido + n.otras_deducciones)), items:items(N, n => n.liquido + n.otras_deducciones) });
+  F1.push({ cta:"476.000.000", lab:"Organismos de la Seguridad Social acreedores (cuota trabajador + empresa)", lado:"h", v:r2(sum(N, n => n.ss_trabajador + n.ss_empresa)), items:items(N, n => n.ss_trabajador + n.ss_empresa) });
+  F1.push({ cta:"475.000.000", lab:"Hacienda Pública acreedora por retenciones (IRPF)", lado:"h", v:r2(sum(N, n => n.irpf)), items:items(N, n => n.irpf) });
+  const ind = sum(N, n => n.indemnizacion);
+  pintar(`Asiento de nómina ${mesLab(m)}`, F1, `Igual que la hoja «RESUMEN DATOS» del Excel de costes. Clasificación según la ficha de cada persona. El bruto incluye${ind ? ` las indemnizaciones (${eur2(ind)} € este mes),` : ""} la paga de verano y las vacaciones de los finiquitos. Pulsa un importe para ver las personas.`);
+  const F2 = [];
+  for (const [c, k, ab] of CL){ const g = grupo(c, n => n.prorrata_extra); F2.push({ cta:`640.${k}.101`, lab:`Prorrata pagas extras ${ab}`, lado:"d", ...g }); }
+  { const g = grupo("Sin clasificación", n => n.prorrata_extra); if (g.v) F2.push({ cta:"640", lab:"Prorrata pagas extras sin clasificación en la ficha", lado:"d", ...g }); }
+  F2.push({ cta:"465.000.001", lab:"Prorrata pagas extras", lado:"h", v:r2(sum(N, n => n.prorrata_extra)), items:items(N, n => n.prorrata_extra) });
+  pintar(`Asiento de prorrata de pagas extras ${mesLab(m)}`, F2, null);
 }
 function cuadreTrabajador(box, H, M, i0, hasta){
   const por = new Map(); for (const h of H){ if (!h.p || String(h.p.id).startsWith("c") || h.p.id === "ettsin") continue; let x = por.get(h.p.id); if (!x){ x = { p:h.p, H:[] }; por.set(h.p.id, x); } x.H.push(h); }
