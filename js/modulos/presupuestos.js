@@ -786,15 +786,30 @@ function filaDistrib(D, g, c, nc, RR){
   bar.append(el("b",null,`Distribución mensual de ${g.cuenta}`), sl); box.append(bar);
   const t = el("table","tbl pto-desg pto-meses"), h = el("tr"); for (const x of ["", ...MESC, "Total"]) h.append(el("th", x ? "n" : null, x)); t.createTHead().append(h);
   const b = el("tbody"); t.append(b);
+  // Se puede escribir el % o el importe de cualquier mes; al hacerlo la cuenta pasa a «Personalizada»
+  const guardaPct = async a => { const patch = { distrib:"personalizada", distrib_pct:a.map(x => Math.round(x * 10000) / 10000) }; if (await guardar("pto_gastos", g.id, patch, D)){ Object.assign(g, patch); render(); } };
   const r1 = el("tr"); r1.append(el("td",null,"% del año"));
   ds.pct.forEach((v, i) => { const tdm = el("td","n");
-    if (ed && g.distrib === "personalizada"){ const ii = el("input","pin pin-m"); ii.style.width = "62px"; ii.value = eur(v, 2); ii.dataset.k = `dp${g.id}-${i}`;
-      ii.addEventListener("change", async () => { const n = parseNum(ii.value); if (n == null || Number.isNaN(n) || n < 0){ toast("Porcentaje mal escrito"); ii.value = eur(v, 2); return; }
-        const a = ds.pct.slice(); a[i] = n; if (await guardar("pto_gastos", g.id, { distrib_pct:a }, D)){ g.distrib_pct = a; render(); } }); tdm.append(ii); }
+    if (ed){ const ii = el("input","pin pin-m" + (g.distrib === "personalizada" ? "" : " pin-calc")); ii.style.width = "54px"; ii.value = eur(v, 2); ii.dataset.k = `dp${g.id}-${i}`; ii.title = "% del importe anual en este mes";
+      ii.addEventListener("change", () => { const n = parseNum(ii.value); if (n == null || Number.isNaN(n) || n < 0){ toast("Porcentaje mal escrito"); ii.value = eur(v, 2); return; }
+        const a = ds.pct.slice(); a[i] = n; guardaPct(a); }); tdm.append(ii); }
     else tdm.textContent = eur(v, 2) + " %";
     r1.append(tdm); });
   const tp = sum(ds.pct, x => x); r1.append(el("td","n pto-b" + (Math.abs(tp - 100) > 0.05 ? " pto-mas" : ""), eur(tp, 2) + " %")); b.append(r1);
-  const r2 = el("tr","wk"); r2.append(el("td",null,`Presupuesto ${p.anio}`)); for (const v of ds.pct) r2.append(el("td","n", eur(c.importe * v / 100))); r2.append(el("td","n", eur(c.importe * tp / 100))); b.append(r2);
+  const r2 = el("tr","wk"); r2.append(el("td",null,`Presupuesto ${p.anio} (€)`));
+  ds.pct.forEach((v, i) => { const tdm = el("td","n"), imp = c.importe * v / 100;
+    if (ed && c.importe){ const ii = el("input","pin pin-m" + (g.distrib === "personalizada" ? "" : " pin-calc")); ii.style.width = "68px"; ii.value = eur(imp); ii.dataset.k = `di${g.id}-${i}`; ii.title = "Importe de este mes";
+      ii.addEventListener("change", () => { const n = parseNum(ii.value); if (n == null || Number.isNaN(n) || n < 0){ toast("Importe mal escrito"); ii.value = eur(imp); return; }
+        const a = ds.pct.slice(); a[i] = n / c.importe * 100; guardaPct(a); }); tdm.append(ii); }
+    else tdm.textContent = eur(imp);
+    r2.append(tdm); });
+  r2.append(el("td","n" + (Math.abs(tp - 100) > 0.05 ? " pto-mas" : ""), eur(c.importe * tp / 100))); b.append(r2);
+  if (ed && Math.abs(tp - 100) > 0.05 && tp > 0){
+    const rf = el("tr"), tdf = el("td"); tdf.colSpan = 14;
+    const ba = el("button","btn small",`Ajustar al 100 % (${eur(c.importe)} €)`); ba.title = "Escala todos los meses en proporción para que sumen el 100 % del importe anual";
+    ba.addEventListener("click", () => guardaPct(ds.pct.map(x => x * 100 / tp)));
+    tdf.append(el("span","pto-aviso",`Los meses suman ${eur(tp, 2)} % (${eur(c.importe * tp / 100)} €), no el importe anual de ${eur(c.importe)} €. `), ba); rf.append(tdf); b.append(rf);
+  }
   for (const [cual, an] of [["anterior", p.anio - 1], ["anterior2", p.anio - 2]]){
     const F = RR ? (cual === "anterior2" ? RR.c1 : RR.c2).get(g.cuenta) || [] : []; if (!F.length) continue;
     const m = Array(12).fill(0); for (const x of F) m[x.mes - 1] += x.importe; const tt = sum(m, v => v);
@@ -803,8 +818,8 @@ function filaDistrib(D, g, c, nc, RR){
     rr.append(el("td","n pto-desc2", eur(tt))); rp.append(el("td","n pto-desc2", tt ? "100 %" : "")); b.append(rr, rp);
   }
   const w = el("div","tblwrap"); w.append(t); box.append(w);
-  box.append(el("p","hint", g.distrib === "personalizada" ? "Escribe el % de cada mes; deben sumar 100 %." : g.distrib === "constante" ? "El importe anual se reparte a partes iguales: 1/12 cada mes." :
-    `Se reparte con los % de cada mes del gasto real de la cuenta en ${g.distrib === "anterior" ? p.anio - 1 : p.anio - 2}${g.distrib === "anterior" && RR && RR.R2 && RR.R2.meta && RR.R2.meta.nota ? " (" + RR.R2.meta.nota + ")" : ""}.`));
+  box.append(el("p","hint", (ed ? "Puedes escribir el % o el importe de cualquier mes: la cuenta pasa a «Personalizada». " : "") + (g.distrib === "personalizada" ? "Los meses deben sumar el 100 % del importe anual." : g.distrib === "constante" ? "El importe anual se reparte a partes iguales: 1/12 cada mes." :
+    `Se reparte con los % de cada mes del gasto real de la cuenta en ${g.distrib === "anterior" ? p.anio - 1 : p.anio - 2}${g.distrib === "anterior" && RR && RR.R2 && RR.R2.meta && RR.R2.meta.nota ? " (" + RR.R2.meta.nota + ")" : ""}.`)));
   return tr;
 }
 
