@@ -37,15 +37,17 @@ create table if not exists finanzas.cierre_cuentas (
   nof text, capex text,                        -- Nof (1.-Nof, 2.-Capex, 3.- Fondos Propios, 4.- Endeudamiento) / CAPEX
   deuda1 text, deuda2 text, banco text,        -- Hoja1.Tipo Deuda, Hoja1.Detalle Deuda, Bancos
   como text,                                   -- regla «tratar como»: cuenta cuya estructura y partida del PGC se usan
+  pgc text,                                    -- regla «solo PGC»: cuenta cuya partida del PGC se usa (la estructura no cambia)
   primary key (anio, cuenta)
 );
 
 -- Reglas de cuentas que se aplican en cada carga
 --   mover: los apuntes de la cuenta se llevan a la cuenta destino (número erróneo)
 --   como:  la cuenta conserva su número pero toma la estructura y la partida del PGC de la cuenta destino
+--   pgc:   solo en el balance y la PyG del PGC se trata como la cuenta destino (la analítica no cambia)
 create table if not exists finanzas.cierre_reglas (
   cuenta      text primary key,
-  tipo        text not null check (tipo in ('mover','como')),
+  tipo        text not null check (tipo in ('mover','como','pgc')),
   destino     text not null,
   nota        text,
   creado_en   timestamptz not null default now(),
@@ -53,7 +55,9 @@ create table if not exists finanzas.cierre_reglas (
 );
 insert into finanzas.cierre_reglas (cuenta, tipo, destino, nota) values
   ('000000001','mover','768000000','Error del sistema: la cuenta real es la 768 (diferencias positivas de cambio). Indicado por Juan el 02/12/2026.'),
-  ('692000006','como','629200006','Gastos de viaje ECH: misma estructura que la 629200006 (gastos de viaje). Indicado por Juan el 02/12/2026.')
+  ('692000006','como','629200006','Gastos de viaje ECH: misma estructura que la 629200006 (gastos de viaje). Indicado por Juan el 02/12/2026.'),
+  ('520013000','mover','475000099','Cuenta incorrecta: es un aplazamiento de impuestos con la AEAT, va a la 475000099. Indicado por Juan el 02/12/2026.'),
+  ('640400001','pgc','629000000','ETT: en la analítica sigue en la 640 con la M.O.D; en la cuenta oficial del PGC va a servicios exteriores. Indicado por Juan el 02/12/2026.')
 on conflict (cuenta) do nothing;
 
 create table if not exists finanzas.cierre_apuntes (
