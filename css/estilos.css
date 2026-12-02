@@ -1187,3 +1187,4 @@ dialog.cie-dlg{width:calc(100vw - 32px)}
 #dlgCieSin select,#dlgCieSin input{height:32px;border:1px solid var(--line-strong);border-radius:6px;padding:0 8px;background:var(--surface);font-size:13.5px;max-width:340px}
 #dlgCieSin .tbl td:first-child{min-width:220px}
 .cie-wrap:has(.cie-pgc){max-height:none}
+input.pin.pin-calc{color:var(--ink-2)}
