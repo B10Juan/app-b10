@@ -606,20 +606,20 @@ function cargaBox(box){
   if (!puedeEd()) return;
   const d = el("details","card cargas"); d.style.marginTop = "18px"; if (!C.cargas || !C.cargas.length) d.open = true;
   d.append(el("summary",null,"Actualizar datos (fichero «Cierre AAAA.xlsx», hoja Combinar1)"));
-  d.append(el("p","hint","Elige el fichero de cierre de un año. Se lee la hoja «Combinar1» y se sustituyen todos los apuntes de ese año (los demás años no cambian). El fichero es grande: la lectura tarda unos segundos y la subida, uno o dos minutos. Se descarta el asiento «Cierre del ejercicio» y se marcan los asientos de la venta del inmueble."));
+  d.append(el("p","hint","Elige el fichero de cierre de un año. Se lee la hoja «Combinar1» y se sustituyen todos los apuntes de ese año (los demás años no cambian). Los ejercicios cerrados (años anteriores ya cargados) quedan protegidos: para sustituirlos se pide confirmación. El fichero es grande: la lectura tarda unos segundos y la subida, uno o dos minutos. Se descarta el asiento «Cierre del ejercicio» y se marcan los asientos de la venta del inmueble."));
   const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm,.xlsb";
   const msg = C.msg || (C.msg = el("p","hint upmsg"));
   inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], msg, inp); });
   d.append(inp, msg);
   reglasBox(d);
-  if (C.cargas && C.cargas.length){ const ul = el("ul"); ul.style.cssText = "font-size:13px;color:var(--ink-2)"; for (const c of C.cargas) ul.append(el("li",null,`${c.anio}: ${c.fichero || ""}, ${(+c.filas || 0).toLocaleString("es-ES")} apuntes, cerrado hasta ${MESES_L[(c.hasta_mes || 12) - 1]}, cargado el ${fec((c.cargado_en || "").slice(0,10))}${(c.avisos || []).length ? " · " + c.avisos.join(" ") : ""}`)); d.append(ul); }
+  if (C.cargas && C.cargas.length){ const ul = el("ul"); ul.style.cssText = "font-size:13px;color:var(--ink-2)"; for (const c of C.cargas) ul.append(el("li",null,`${c.anio < new Date().getFullYear() ? "🔒 " : ""}${c.anio}${c.anio < new Date().getFullYear() ? " (cerrado)" : ""}: ${c.fichero || ""}, ${(+c.filas || 0).toLocaleString("es-ES")} apuntes, cerrado hasta ${MESES_L[(c.hasta_mes || 12) - 1]}, cargado el ${fec((c.cargado_en || "").slice(0,10))}${(c.avisos || []).length ? " · " + c.avisos.join(" ") : ""}`)); d.append(ul); }
   box.append(d);
 }
 // Reglas de cuentas (tabla cierre_reglas): se aplican en cada carga
 async function leerReglas(){ const { data, error } = await fz().from("cierre_reglas").select("*").order("cuenta"); if (error) throw error; return C.reglas = data; }
 function reglasBox(d){
   const w = el("div","cie-reglas"); d.append(w);
-  w.append(el("h4",null,"Reglas de cuentas"), el("p","hint","Se aplican al cargar cada fichero. «Mover a»: los apuntes pasan a la otra cuenta (corrige un número erróneo). «Tratar como»: la cuenta conserva su número, pero toma la estructura del Excel y la partida del PGC de la otra cuenta. «Solo en el PGC»: la analítica no cambia; en el balance y la PyG oficiales se clasifica como la otra cuenta."));
+  w.append(el("h4",null,"Reglas de cuentas"), el("p","hint","Se aplican al cargar cada fichero: una regla nueva no cambia un año ya cargado hasta que se vuelve a subir su fichero. «Mover a»: los apuntes pasan a la otra cuenta (corrige un número erróneo). «Tratar como»: la cuenta conserva su número, pero toma la estructura del Excel y la partida del PGC de la otra cuenta. «Solo en el PGC»: la analítica no cambia; en el balance y la PyG oficiales se clasifica como la otra cuenta."));
   if (!C.reglas){ leerReglas().then(render).catch(e => { console.error(e); C.reglas = []; }); w.append(el("p","hint","Cargando…")); return; }
   if (!C.reglas.length){ w.append(el("p","hint","No hay reglas.")); return; }
   const t = el("table","tbl cie-tbl"); const hr = el("tr"); for (const h of ["Cuenta","Regla","Cuenta destino","Motivo",""]) hr.append(el("th",null,h)); t.createTHead().append(hr);
@@ -663,6 +663,19 @@ function dlgSinClasificar(lista){
     dlg.showModal();
   });
 }
+// Ejercicio cerrado (año anterior al actual ya cargado): pide confirmación expresa antes de sustituirlo
+function dlgEjercicioCerrado(anio, previa){
+  return new Promise(resolve => {
+    const { dlg, f } = dialogo("dlgCieCerrado", `Ejercicio ${anio} cerrado`, `El ejercicio ${anio} ya está cargado (${previa.fichero || "fichero sin nombre"}, ${fec((previa.cargado_en || "").slice(0,10))}) y es un año cerrado: sus datos son la base de la comparativa con el año anterior y del balance de apertura. Normalmente no hay que volver a cargarlo. Sustitúyelo solo si el cierre se ha rehecho o si has cambiado una regla de cuentas que deba aplicarse también a ${anio}.`, "620px");
+    const bar = el("div","cie-dlgbar"); const no = el("button","btn","No cargar"); const si = el("button","btn small",`Sustituir ${anio} igualmente`);
+    no.type = si.type = "button"; bar.append(no, si); f.append(bar);
+    let hecho = false;
+    no.addEventListener("click", () => { hecho = true; dlg.close(); resolve(false); });
+    si.addEventListener("click", () => { hecho = true; dlg.close(); resolve(true); });
+    dlg.addEventListener("close", () => { if (!hecho) resolve(false); });
+    dlg.showModal();
+  });
+}
 async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; };
   let anio = null, carga = null;
@@ -684,6 +697,11 @@ async function cargarFichero(file, msg, inp){
       if (nuevas.length){ const r = await fz().from("cierre_reglas").upsert(nuevas); if (r.error) throw r.error; reglas = await leerReglas(); R = procesarCombinar(filas, reglas); }
     }
     anio = R.anio;
+    const previa = (C.cargas || []).find(c => +c.anio === +anio);
+    if (previa && anio < new Date().getFullYear()){
+      set(`El ejercicio ${anio} está cerrado y ya cargado.`);
+      if (!await dlgEjercicioCerrado(anio, previa)){ set(`Carga cancelada: el ejercicio ${anio} no se ha tocado.`); inp.disabled = false; inp.value = ""; anio = null; return; }
+    }
     carga = Date.now();
     const A = R.apuntes;
     for (let i = 0; i < A.length; i += 2000){
