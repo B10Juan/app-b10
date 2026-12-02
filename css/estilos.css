@@ -1098,3 +1098,22 @@ input.pin.pto-propio{color:var(--pend);font-weight:600;border-color:var(--pend)}
 .rap-top .rap-escw .tbl{min-width:260px}
 .rap-colist{list-style:none;padding:0;margin:4px 0 0;display:flex;flex-wrap:wrap;gap:3px 22px;font-size:14px}
 .rap-colist li{margin:0}
+/* v0.29.0 · CRM › Plantillas clientes */
+.crm-bar{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.crm-bar .hint{margin-right:auto}
+.crm-tbl{width:100%;border-collapse:collapse}
+.crm-tbl td.r{text-align:right;white-space:nowrap}
+.crm-tbl tr.crm-cli{cursor:pointer}
+.crm-tbl tr.crm-cli td{background:var(--surface-2);font-weight:600}
+.crm-tbl tr.crm-cli:hover td{background:var(--line)}
+.crm-tbl tr.crm-cli .chev{display:inline-block;width:16px;color:var(--ink-3)}
+.crm-tbl tr.crm-cli small{font-weight:400;color:var(--ink-3)}
+.crm-tbl tr.crm-doc td:first-child{padding-left:30px}
+.crm-tbl tr.crm-doc small{color:var(--ink-3)}
+.crm-tbl .crm-acc .btn{margin-left:4px}
+.crm-tbl .lnk{background:none;border:0;padding:0;color:var(--steel);font:inherit;font-weight:600;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px}
+dialog.crm-dlg{max-width:600px}
+dialog.crm-dlg textarea{width:100%;box-sizing:border-box;font:inherit}
+@media (max-width:720px){ .crm-tbl th:nth-child(5),.crm-tbl td:nth-child(5),.crm-tbl th:nth-child(6),.crm-tbl tr.crm-doc td:nth-child(6){display:none} }
+dialog.crm-dlg .f2{align-items:start}
+dialog.crm-dlg textarea{border:1px solid var(--line-strong);border-radius:6px;padding:7px 10px;background:var(--surface-2)}
