@@ -13,6 +13,7 @@ import { renderOrganigrama } from "./modulos/organigrama.js";
 import { renderVacaciones } from "./modulos/vacaciones.js";
 import { renderPresupuestos } from "./modulos/presupuestos.js";
 import { renderRappels } from "./modulos/rappels.js";
+import { renderCrmPlantillas } from "./modulos/crm.js";
 import { logo, conImagen, icono, MARCA } from "./marca.js";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -41,7 +42,7 @@ const MODULOS = [
   { codigo:"organigrama",  ruta:"organigrama", titulo:"Organigrama", texto:"Estructura de dirección, apoyo a la dirección, pilares y departamentos, vista como organigrama y exportable a PowerPoint.", listo:true },
   { codigo:"datos",        ruta:"datos",    titulo:"Formulario introducción de datos", texto:"Tablas maestras de la empresa: fichas de personas (altas, bajas, ausencias) y estructura de clasificación, departamentos y puestos.", listo:true, tambien:"rrhh" },
   { codigo:"rappels",      ruta:"rappels",  titulo:"Rappels de clientes", texto:"Ficha de condiciones de rappel por grupo o cliente (qué computa y qué devenga) y cálculo mensual con exportación a Excel para comunicarlo.", clase:"buy", listo:true },
-  { codigo:"crm",          ruta:null,       titulo:"CRM de clientes", texto:"Información de clientes para los delegados.", listo:false },
+  { codigo:"crm",          ruta:"crm-plantillas", titulo:"CRM de clientes", texto:"CRM de clientes: plantillas y documentos en PDF de cada cliente; más adelante, Vista Cliente y Vista Oportunidad.", clase:"buy", listo:true },
 ];
 
 // Primer nivel de la pantalla inicial: módulos sueltos y carpetas que agrupan módulos
@@ -94,6 +95,7 @@ function draw(){
   else if (r === "plan" && nivel("plan_accion")) drawPlan(app);
   else if (r === "demanda" && nivel("demanda")) renderDemanda(app);
   else if (r === "rappels" && nivel("rappels")) renderRappels(app);
+  else if (r === "crm-plantillas" && nivel("crm")) renderCrmPlantillas(app);
   else if (r === "tesoreria-proveedores" && nivel("tesoreria_prov")) renderTesoreria(app);
   else if (r === "tesoreria-clientes" && nivel("tesoreria_cli")) renderTesoreriaClientes(app);
   else if (r.startsWith("presupuesto") && nivel("presupuestos")) renderPresupuestos(app, r);
@@ -156,7 +158,10 @@ function estructuraMenu(r){
     { grupo:"comercial", ic:"comercial", txt:tituloArea("comercial"), items:[
       m("Análisis de la demanda", "#demanda", nivel("demanda"), r === "demanda"),
       m("Rappels de clientes", "#rappels", nivel("rappels"), r === "rappels"),
-      m("CRM de clientes", null, isAdmin(), false, { pronto:true }),
+      // CRM: sección propia dentro de Comercial, con sus submódulos
+      m("Plantillas clientes", "#crm-plantillas", nivel("crm"), r === "crm-plantillas", { sec:"CRM de clientes" }),
+      m("Vista Cliente", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
+      m("Vista Oportunidad", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
     ]},
     { grupo:"admin", ic:"ajustes", txt:"Administración", items:[
       m("Usuarios y permisos", "#usuarios", isAdmin(), r === "usuarios"),
