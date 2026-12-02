@@ -743,12 +743,14 @@ function detalleGrupo(titulo, items, M){
 const agC = (Hn, idx) => { const a = vacioC(); for (const h of Hn) for (const i of idx) for (const k of COMP) a[k] += h.v[i][k]; return a; };
 const DATOS_IMP = [["imp","Coste imputado"],["coste","Coste de nómina y ETT (sin ajustes)"],["ajVac","Ajuste vacaciones"],["ajBolsa","Ajuste bolsa de horas"],["ajDias","Ajuste días efectivos"],["hora","Coste imputado por hora efectiva"],["hEf","Horas efectivas"],["noTrab","Coste horas no trabajadas (permisos, libre disp., bajas)"]];
 function valDato(a, k){ return k === "coste" ? a.nom + a.ind + a.pro + a.ett : k === "hora" ? (a.hEf ? a.imp / a.hEf : null) : k === "noTrab" ? a.cPerm + a.cLibre + a.cBaja : a[k]; }
+// parámetros del coste: en la misma caja que el selector de indemnizaciones (la última de arriba), para ocupar menos altura
 function ctrlParam(box){
-  const PA = paramCostes(), c = el("div","ctrl");
-  const n = (k, st) => { const i = el("input"); i.type = "number"; i.step = st; i.min = "0"; i.value = String(PA[k]); i.style.width = "90px"; i.addEventListener("change", () => { const v = +i.value; if (v > 0){ PA[k] = v; guardarParam(); render(); } }); return i; };
-  c.append(flCtrl("Días de vacaciones al año (de alta desde el 1 de enero)", n("diasVacAnio","0.5")), flCtrl("Días al mes (altas durante el año)", n("diasVacMes","0.01")), flCtrl("Horas anuales de convenio", n("horasConvenio","1")));
-  c.append(el("span","hint",`Vacaciones generadas: de alta desde el inicio del año, ${num1(Math.round(PA.diasVacAnio / 12 * 100) / 100)} días al mes (${num1(PA.diasVacAnio)} / 12, el ajuste cierra a cero en diciembre si se disfrutan todos); altas durante el año, ${num1(PA.diasVacMes)} días al mes. Proporcional a los días de alta del mes. Coste hora = coste anual estimado / ${eur(PA.horasConvenio)} h.`));
-  box.append(c);
+  const PA = paramCostes(), c0 = box.lastChild && box.lastChild.classList && box.lastChild.classList.contains("ctrl") ? box.lastChild : null, c = c0 || el("div","ctrl");
+  if (c0){ const h = c0.querySelector(":scope > .hint"); if (h) h.remove(); }
+  const n = (k, st) => { const i = el("input"); i.type = "number"; i.step = st; i.min = "0"; i.value = String(PA[k]); i.style.width = "72px"; i.addEventListener("change", () => { const v = +i.value; if (v > 0){ PA[k] = v; guardarParam(); render(); } }); return i; };
+  const ayuda = `Vacaciones generadas: de alta desde el inicio del año, ${num1(Math.round(PA.diasVacAnio / 12 * 100) / 100)} días al mes (${num1(PA.diasVacAnio)} / 12, el ajuste cierra a cero en diciembre si se disfrutan todos); altas durante el año, ${num1(PA.diasVacMes)} días al mes. Proporcional a los días de alta del mes. Coste hora = coste anual estimado / ${eur(PA.horasConvenio)} h. La paga extra de junio se reparte mes a mes (prorrata de la nómina), igual que la de Navidad.`;
+  for (const [lab, k, st] of [["Vacaciones/año","diasVacAnio","0.5"],["Vacaciones/mes altas","diasVacMes","0.01"],["Horas convenio","horasConvenio","1"]]){ const f = flCtrl(lab, n(k, st)); f.title = ayuda; c.append(f); }
+  if (!c0) box.append(c);
 }
 function tabCostePuesto(box){
   ctrlIndem(box); ctrlParam(box);
@@ -777,14 +779,15 @@ function tabCostePuesto(box){
   box.append(el("p","hint",`Coste imputado = coste del mes (nómina con la prorrata de la paga de verano${R.indem ? " e indemnizaciones" : ""}; ETT: factura repartida por días de contrato, estimado) + ajuste de vacaciones + ajuste de bolsa de horas + ajuste por días efectivos (coste anual estimado / días laborables del año × días laborables del mes − nómina del mes; solo M.O.D). Se reparte entre los puestos por las horas efectivamente trabajadas en cada uno cada día (si un mes no trabajó, por su jornada en plantilla). Pulsa un importe para ver cómo se ha calculado; pulsa el nombre para abrir la ficha o agrupar. En rojo, importes negativos (meses de vacaciones o de recuperación de horas). El cuadre con la nómina y la provisión por secciones está en «Cuadre y provisión».`));
 }
 // ---------- Cuadre: de la nómina al coste imputado, por secciones, y provisión acumulada ----------
+// tabla con su propio desplazamiento: la fila de títulos queda fija al bajar
+function fijarCabecera(tw){ tw.style.maxHeight = "calc(100vh - 150px)"; tw.style.overflow = "auto"; requestAnimationFrame(() => { for (const th of tw.querySelectorAll("thead th")){ th.style.position = "sticky"; th.style.top = "0"; th.style.zIndex = th.cellIndex === 0 ? "3" : "2"; } }); }
 function tabCuadre(box){
   ctrlIndem(box); ctrlParam(box);
   const M = meses(), F = R.fcu || (R.fcu = { mes:null, vista:"seccion", col:"seccion" });
   if (!F.mes || !M.includes(F.mes)) F.mes = M[M.length - 1];
-  const c = el("div","ctrl"); const sm = el("select"); for (const m of M) sm.append(new Option(mesLab(m), m)); sm.value = F.mes; sm.addEventListener("change", () => { F.mes = sm.value; render(); });
-  c.append(flCtrl("Mes", sm), flCtrl("Ver", segCtrl(F, "vista", [["seccion","Cuadre por secciones"],["trabajador","Ajustes por trabajador"]])));
-  if (F.vista === "seccion") c.append(flCtrl("Columnas", segCtrl(F, "col", [["seccion","Sección"],["dep","Departamento"]])));
-  box.append(c);
+  const c = box.lastChild; const sm = el("select"); sm.style.width = "auto"; for (const m of M) sm.append(new Option(mesLab(m), m)); sm.value = F.mes; sm.addEventListener("change", () => { F.mes = sm.value; render(); });
+  c.prepend(flCtrl("Mes", sm), flCtrl("Ver", segCtrl(F, "vista", [["seccion","Cuadre por secciones"],["trabajador","Ajustes por trabajador"]])));
+  if (F.vista === "seccion") c.insertBefore(flCtrl("Columnas", segCtrl(F, "col", [["seccion","Sección"],["dep","Departamento"]])), c.children[2]);
   const H = costesPuesto(M), i0 = M.indexOf(F.mes), hasta = M.map((m, i) => i).filter(i => i <= i0);
   if (F.vista === "trabajador"){ cuadreTrabajador(box, H, M, i0, hasta); return; }
   const ords = ["M.O.E","M.O.I","M.O.D"];
@@ -792,7 +795,7 @@ function tabCuadre(box){
   const cols = [...new Set(H.map(colDe))].sort((a, b) => { const ia = ords.findIndex(o => a.startsWith(o)), ib = ords.findIndex(o => b.startsWith(o)); return ((ia + 9) % 9) - ((ib + 9) % 9) || a.localeCompare(b, "es"); });
   const Hc = cols.map(k => H.filter(h => colDe(h) === k));
   const mes = Hc.map(Hn => agC(Hn, [i0])), acu = Hc.map(Hn => agC(Hn, hasta)), mesT = agC(H, [i0]), acuT = agC(H, hasta);
-  const tw = el("div","tblwrap"); const t = el("table","tbl fija"); const hr = el("tr"); hr.append(el("th",null,`Cuadre de ${mesLab(F.mes)}`)); for (const k of cols) hr.append(el("th","n",k)); hr.append(el("th","n","Total")); t.append(el("thead")); t.tHead.append(hr);
+  const tw = el("div","tblwrap"); fijarCabecera(tw); const t = el("table","tbl fija"); const hr = el("tr"); hr.append(el("th",null,`Cuadre de ${mesLab(F.mes)}`)); for (const k of cols) hr.append(el("th","n",k)); hr.append(el("th","n","Total")); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody");
   const linea = (lab, f, o) => { o = o || {}; const tr = el("tr", o.b ? "wk" : null); const td = el("td",null,lab); if (o.sub) td.style.paddingLeft = "22px"; if (o.info) tr.style.color = "var(--ink-3)"; tr.append(td);
     const fm = v => v == null ? "" : o.h ? fmtH(v) : o.d ? num1(Math.round(v * 100) / 100) : o.e2 ? eur2(v) : eur(v);
@@ -841,7 +844,7 @@ function cuadreTrabajador(box, H, M, i0, hasta){
   const por = new Map(); for (const h of H){ if (!h.p || String(h.p.id).startsWith("c") || h.p.id === "ettsin") continue; let x = por.get(h.p.id); if (!x){ x = { p:h.p, H:[] }; por.set(h.p.id, x); } x.H.push(h); }
   const PA = paramCostes(), anio = +M[0].slice(0,4);
   const L = [...por.values()].filter(x => x.p.tipo_vinculo !== "ETT" && x.p.clasificacion === "M.O.D").sort((a, b) => a.p.nombre.localeCompare(b.p.nombre, "es"));
-  const tw = el("div","tblwrap"); const t = el("table","tbl fija"); const hr = el("tr");
+  const tw = el("div","tblwrap"); fijarCabecera(tw); const t = el("table","tbl fija"); const hr = el("tr");
   for (const h of ["Trabajador","Coste hora","Coste del mes","Ajuste vacaciones","Ajuste bolsa","Ajuste días efectivos","Coste imputado","Horas efectivas","Prov. vacaciones acumulada","Días vac. pendientes","Prov. bolsa acumulada","Horas bolsa pendientes","Prov. días efectivos acumulada"]) hr.append(el("th", h === "Trabajador" ? null : "n", h)); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody"), T = vacioC(), TA = vacioC();
   for (const x of L){ const a = agC(x.H, [i0]), b = agC(x.H, hasta); if (Math.abs(a.nom + a.pro + a.ind) < 0.5 && Math.abs(b.ajVac) < 0.5 && Math.abs(b.ajBolsa) < 0.5 && Math.abs(b.ajDias) < 0.5) continue; for (const k of COMP){ T[k] += a[k]; TA[k] += b[k]; }
