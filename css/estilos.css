@@ -1124,3 +1124,66 @@ dialog.crm-dlg .seg button{font-size:13.5px}
 dialog.crm-dlg .chk{display:flex;align-items:center;gap:6px;font-size:14px;margin:4px 0 6px}
 .tbl td.pto-dist-c{white-space:nowrap}
 .tbl.pto-gas thead th.n{padding-left:14px}
+
+/* ---------- Finanzas › Cierres mensuales ---------- */
+.cie .ctrl.cie-sub{margin:12px 0}
+.cie .ctrl .fld select{min-width:160px}
+.cie .cie-inm .seg button[aria-pressed="true"]{background:var(--arrive);border-color:var(--arrive)}
+.cie .cie-inm.off .seg button[aria-pressed="true"]{background:var(--amber);color:#fff}
+.cie .kpi.cie-kinm b{color:var(--amber)}
+.cie-h3{margin:18px 0 8px;font-size:15px;font-weight:700;color:var(--ink)}
+.cie-wrap{max-height:calc(100vh - 230px);overflow:auto}
+.cie-tbl{font-size:13.5px}
+.cie-tbl th,.cie-tbl td{padding:5px 9px;white-space:nowrap}
+.cie-tbl td:first-child{white-space:normal;min-width:330px;max-width:460px}
+.cie-tbl th.n,.cie-tbl td.n{min-width:78px}
+.cie-tbl .cie-acu{background:color-mix(in srgb,var(--steel-soft) 55%,transparent);font-weight:600}
+.cie-tbl thead tr.cie-gr th{text-align:center;border-bottom:0;color:var(--ink);font-weight:700}
+.cie-tbl tr.cie-gr+tr th{top:31px}
+.cie-tbl tr.cie-calc td{background:var(--steel-soft);font-weight:700;color:var(--ink);border-top:1px solid var(--line-strong)}
+.cie-tbl.fija tr.cie-calc td:first-child{background:var(--steel-soft)}
+.cie-tbl tr.cie-pct td{font-style:italic;color:var(--ink-2);font-size:12.5px}
+.cie-tbl tr.cie-n2 td{font-weight:600}
+.cie-tbl tr.cie-lin td{font-size:12.5px;color:var(--ink-2)}
+.cie-tbl td.up{color:var(--arrive)}
+.cie-tbl td.down{color:var(--red)}
+.cie-lnk{color:inherit;text-decoration:none;border-bottom:1px dotted var(--line-strong)}
+.cie-lnk:hover{color:var(--steel);border-bottom-color:var(--steel)}
+.cie-nota{color:var(--ink-3);font-size:12px;margin-left:8px;font-weight:400}
+.cie-fec{display:inline-block;width:78px;color:var(--ink-3)}
+.cie-as{display:inline-block;min-width:84px;color:var(--ink-3);font-family:"Barlow Semi Condensed",sans-serif}
+.cie-tbl .tag{margin-left:8px}
+.cie-bancos{flex-wrap:wrap}
+.cie-gcard{margin-bottom:14px}
+.cie-gcard .cie-h3{margin-top:0}
+.cie-graf{width:100%;height:auto;max-height:260px;font-family:"Barlow Semi Condensed",sans-serif;font-size:11px;fill:var(--ink-3)}
+.cie-graf .rej{stroke:var(--line);stroke-width:1}
+.cie-graf .cero{stroke:var(--line-strong);stroke-width:1.2}
+.cie-graf polyline{stroke-width:2.4}
+.cie-graf .l0,.cie-ley .s0::before{stroke:var(--steel);background:var(--steel)} .cie-graf .p0{fill:var(--steel)}
+.cie-graf .l1,.cie-ley .s1::before{stroke:var(--arrive);background:var(--arrive)} .cie-graf .p1{fill:var(--arrive)}
+.cie-graf .l2,.cie-ley .s2::before{stroke:var(--amber);background:var(--amber)} .cie-graf .p2{fill:var(--amber)}
+.cie-ley{display:flex;gap:16px;font-size:13px;color:var(--ink-2);margin-bottom:4px}
+.cie-ley span::before{content:"";display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+dialog.cie-dlg{width:calc(100vw - 32px)}
+.cie-dlgh{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.cie-dlgbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin:6px 0 12px}
+.cie-dlgbar .fld{display:grid;gap:4px;font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.cie-dlgbar select,.cie-dlgbar input{height:34px;border:1px solid var(--line-strong);border-radius:6px;padding:0 10px;background:var(--surface);font-size:14px}
+.cie-dlgbar input{min-width:260px}
+.cie-dlg .cie-wrap{max-height:calc(100vh - 260px)}
+.cie-aviso{margin:8px 0 0;padding:8px 12px;border-radius:6px;background:var(--amber-soft);color:var(--ink);font-size:13.5px}
+.cie-inmt td:first-child{min-width:0}
+.cie-inmt td:nth-child(3){white-space:normal;min-width:220px}
+.cie-mal{background:var(--red-soft,#f6dcd8);color:var(--red)}
+.cie-ctrlpgc{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0;font-size:13.5px}
+.cie-ctrlpgc .ok{color:var(--arrive);font-weight:600}
+.cie-ctrlpgc .mal{color:var(--red);font-weight:700}
+.cie-chk{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--ink-2)}
+.cie-pgc tr.wk td{text-transform:none}
+.cie-reglas{margin-top:14px}
+.cie-reglas h4{margin:0 0 4px;font-size:14px}
+.cie-reglas .tbl td:first-child{min-width:0}
+#dlgCieSin select,#dlgCieSin input{height:32px;border:1px solid var(--line-strong);border-radius:6px;padding:0 8px;background:var(--surface);font-size:13.5px;max-width:340px}
+#dlgCieSin .tbl td:first-child{min-width:220px}
+.cie-wrap:has(.cie-pgc){max-height:none}
