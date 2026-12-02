@@ -226,3 +226,7 @@ del grupo por volumen (el % del escalón alcanzado se aplica a todo lo que deven
 generales** de asociados (escalado para todas las líneas que lleguen); **condiciones particulares** por cliente (% adicional sobre la facturación de
 todos o de unos productos: Producto, ITEMNAME, Familia o UEN). Exportación «por cliente» (con NIF) o «con facturas» (factura, fecha, artículo,
 cantidad, precio unitario y dto. debajo de cada cliente, filas agrupadas).
+
+v0.28.1: los clientes con el SHOPGROUPID del grupo que no estén en ninguna línea entran solos, con línea propia («añadido solo»).
+
+v0.28.2: los textos explicativos de la ficha (condiciones del acuerdo, escalados, reglas, líneas, particulares y detalle) quedan plegados tras una «i»; al pulsarla se despliegan.
