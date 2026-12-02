@@ -61,7 +61,10 @@ export function calcular(ficha, filas, opts = {}){
   const part = new Map(); for (const p of (ficha.particulares || [])){ if (p.pct == null || p.pct === "") continue; const l = part.get(p.cliente_cod) || []; l.push(p); part.set(p.cliente_cod, l); }
   const nodo = (id, nombre, orden) => ({ id, nombre, orden, b:vacio(), n:0, hijos:new Map() });
   const lineas = new Map((ficha.lineas || []).map(l => [l.id, nodo(l.id, l.nombre, l.orden)]));
-  const sinAsignar = nodo(null, "Clientes sin asignar a ninguna línea", 1e9);
+  // Los clientes del grupo que no están en ninguna línea de la ficha entran solos, con una línea propia (automática)
+  const autos = new Map();
+  const auto = f => { const k = "auto:" + (f.cliente_cod || "?"); let A = autos.get(k);
+    if (!A){ A = nodo(k, f.cliente || f.cliente_cod || "?", 1e6); A.auto = true; A.cod = f.cliente_cod; autos.set(k, A); } return A; };
   const total = vacio(), excluidas = [], porRegla = new Map(), porPart = new Map();
   let n = 0;
   for (const f of filas){
@@ -73,7 +76,7 @@ export function calcular(ficha, filas, opts = {}){
     // condiciones particulares del cliente: sobre la facturación de esos productos (devenguen o no)
     const ps = []; for (const p of (part.get(f.cliente_cod) || [])) if (cumple(p, f)){ const d = i * p.pct / 100; b.particular += d; ps.push(p);
       const x = porPart.get(p) || { n:0, base:0, importe:0 }; x.n++; x.base += i; x.importe += d; porPart.set(p, x); }
-    const L = cl ? lineas.get(cl.linea_id) || sinAsignar : sinAsignar;
+    const L = cl ? lineas.get(cl.linea_id) || auto(f) : auto(f);
     const kc = f.cliente_cod || "?";
     let C = L.hijos.get(kc); if (!C){ C = nodo(kc, f.cliente || kc, 0); C.cod = f.cliente_cod; C.nif = f.nif || null; C.marca_propia = mp; L.hijos.set(kc, C); }
     if (!C.nif && f.nif) C.nif = f.nif;
@@ -93,7 +96,7 @@ export function calcular(ficha, filas, opts = {}){
   const defL = new Map((ficha.lineas || []).map(l => [l.id, l]));
   const hayAsoc = Array.isArray(ficha.escalado_asoc) && ficha.escalado_asoc.length > 0;
   total.rappel_linea = 0;
-  for (const L of lineas.values()){
+  for (const L of [...lineas.values(), ...autos.values()]){
     L.b.rappel_linea = 0; if (!hayAsoc) continue;
     const d = defL.get(L.id) || {}, pv = d.volumen_previsto == null || d.volumen_previsto === "" ? null : +d.volumen_previsto;
     const realL = opts.acumL && opts.acumL.has(L.id) ? opts.acumL.get(L.id) : L.b.computa;
@@ -103,8 +106,9 @@ export function calcular(ficha, filas, opts = {}){
     total.rappel_linea += L.b.rappel_linea;
   }
   const res = [...lineas.values()].sort((a, b) => a.orden - b.orden);
-  if (sinAsignar.n) res.push(sinAsignar);
-  return { lineas:res, sinAsignar, total, n, excluidas, porRegla, porPart, grupo, hayAsoc };
+  const au = [...autos.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  res.push(...au);
+  return { lineas:res, autos:au, total, n, excluidas, porRegla, porPart, grupo, hayAsoc };
 }
 
 // Importe de una columna del informe para un nodo (línea, cliente, producto o factura). res = resultado de calcular
