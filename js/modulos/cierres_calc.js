@@ -41,11 +41,13 @@ const refsDe = t => (String(t || "").match(/\b(?:f[cC][lLiI]|gen|fp|fr|fc)\d{5,7
  * @param {Array} reglas   reglas de cuentas (tabla cierre_reglas): { cuenta, tipo:"mover"|"como", destino }
  *   «mover»: los apuntes de la cuenta se llevan a la cuenta destino (p. ej. 000000001 → 768000000, error del sistema).
  *   «como»: la cuenta conserva su número pero toma la estructura (y la partida del PGC) de la cuenta destino.
+ *   «pgc»: solo en el balance y la PyG del PGC se trata como la cuenta destino (la estructura del Excel no cambia).
  * @returns {{ anio, hasta, apuntes, cuentas, inmueble:{asientos, motivo}, avisos, descartadas, sinClasificar }}
  */
 export function procesarCombinar(filas, reglas = []){
   const mover = new Map(reglas.filter(r => r.tipo === "mover").map(r => [String(r.cuenta), String(r.destino)]));
   const como = new Map(reglas.filter(r => r.tipo === "como").map(r => [String(r.cuenta), String(r.destino)]));
+  const soloPgc = new Map(reglas.filter(r => r.tipo === "pgc").map(r => [String(r.cuenta), String(r.destino)]));
   if (!filas || filas.length < 2) throw new Error("La hoja está vacía.");
   // La cabecera puede no estar en la primera fila: se busca la que tenga ACCOUNTNUM
   let h = filas.findIndex((f, i) => i < 15 && (f || []).some(c => nrm(c) === "accountnum"));
@@ -87,11 +89,11 @@ export function procesarCombinar(filas, reglas = []){
   }
   const cuentas = [...votos].map(([cuenta, m]) => {
     const c = [...m].sort((a, b) => b[1] - a[1])[0][0].split("\u0001");
-    return { anio, cuenta, nombre:c[0], n1:c[1], n2:c[2], n3:c[3], n4:c[4], g1:c[5], g2:c[6], nof:c[7], capex:c[8], deuda1:c[9], deuda2:c[10], banco:c[11], como:null };
+    return { anio, cuenta, nombre:c[0], n1:c[1], n2:c[2], n3:c[3], n4:c[4], g1:c[5], g2:c[6], nof:c[7], capex:c[8], deuda1:c[9], deuda2:c[10], banco:c[11], como:null, pgc:soloPgc.get(cuenta) || null };
   }).sort((a, b) => a.cuenta.localeCompare(b.cuenta));
   // Cuentas destino de «mover» que no tienen apuntes propios en el fichero
   for (const d of new Set(crudos.filter(r => r.cuenta_origen).map(r => r.cuenta))) if (!votos.has(d))
-    cuentas.push({ anio, cuenta:d, nombre:"", n1:"", n2:"", n3:"", n4:"", g1:"", g2:"", nof:"", capex:"", deuda1:"", deuda2:"", banco:"", como:null });
+    cuentas.push({ anio, cuenta:d, nombre:"", n1:"", n2:"", n3:"", n4:"", g1:"", g2:"", nof:"", capex:"", deuda1:"", deuda2:"", banco:"", como:null, pgc:soloPgc.get(d) || null });
   const porCta = new Map(cuentas.map(c => [c.cuenta, c]));
   // «como»: toma la estructura de la cuenta destino (si está en el fichero)
   for (const c of cuentas){
