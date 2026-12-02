@@ -234,3 +234,14 @@ v0.28.2: los textos explicativos de la ficha (condiciones del acuerdo, escalados
 v0.28.3: ficha más compacta: datos, rappel del grupo y condiciones generales en una sola fila; columnas del informe en una o dos líneas.
 
 v0.28.4: una sola exportación con el formato «Listado_clientes»: hoja «Informe resumido» (cliente, NIF, columnas de la ficha y total) y hoja «Detalle por cliente» (cada cliente con sus líneas de factura debajo, agrupadas y plegables, con subtotales y total). Usa ExcelJS (cdnjs) para los formatos. El rappel de asociados llega también al cliente, producto y factura.
+
+## Finanzas · Cierres mensuales (v0.31.0, con PGC y reglas de cuentas)
+
+Réplica del Power BI «B10 Financiero» a partir de los asientos de la hoja «Combinar1» de «Cierre AAAA.xlsx».
+Migración **48_finanzas_cierres.sql** (permiso `cierres`). Los datos se suben desde el propio módulo («Actualizar datos»):
+cada carga sustituye el año entero (`finanzas.cierre_apuntes`, `cierre_cuentas`, `cierre_cargas`; vistas `v_cierre_saldos` y `v_cierre_apuntes`).
+Se descarta el asiento «Cierre del ejercicio». Venta del inmueble: asientos con cuentas 771/671, textos «venta … inmueble / nave»,
+las facturas que esos asientos citan y la columna «Asiento vta inmueble» si existe. Pestañas: Cuenta de resultados (mensual o
+comparativa N-1, con o sin la venta del inmueble), Balance, Fondo de maniobra y NOF, Capex, Deuda y financieros.
+Lógica de lectura y cálculo en `js/modulos/cierres_calc.js`; balance y pérdidas y ganancias según el PGC (modelo normal, por número de cuenta y signo) en `js/modulos/cierres_pgc.js` (ambos sin dependencias del navegador).
+Reglas de cuentas (`finanzas.cierre_reglas`): «mover» (000000001 → 768000000) y «tratar como» (692000006 como 629200006); al cargar, las cuentas sin estructura se proponen agrupar con la más parecida.
