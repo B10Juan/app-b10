@@ -232,3 +232,5 @@ v0.28.1: los clientes con el SHOPGROUPID del grupo que no estén en ninguna lín
 v0.28.2: los textos explicativos de la ficha (condiciones del acuerdo, escalados, reglas, líneas, particulares y detalle) quedan plegados tras una «i»; al pulsarla se despliegan.
 
 v0.28.3: ficha más compacta: datos, rappel del grupo y condiciones generales en una sola fila; columnas del informe en una o dos líneas.
+
+v0.28.4: una sola exportación con el formato «Listado_clientes»: hoja «Informe resumido» (cliente, NIF, columnas de la ficha y total) y hoja «Detalle por cliente» (cada cliente con sus líneas de factura debajo, agrupadas y plegables, con subtotales y total). Usa ExcelJS (cdnjs) para los formatos. El rappel de asociados llega también al cliente, producto y factura.
