@@ -15,14 +15,18 @@ const ed = () => nivel(MOD) === "editar";
 const cm = () => sb.schema("comercial");
 const COLS_DEF = [{ titulo:"TOTAL FACTURACIÓN", base:"computa" }, { titulo:"DEVENGA", base:"devenga" }];
 
-const R = { fichas:null, loading:false, fichaId:null, anio:null, mes:null, modo:"mes", anios:[], cargas:[], ultima:new Map(),
+const R = { fichas:null, loading:false, nombre:null, anio:null, mes:null, modo:"mes", anios:[], cargas:[], ultima:new Map(),
   filas:new Map(), cargandoFilas:new Set(), draft:null, tog:new Map(), det:1, verFicha:true, verLineas:false, verAvisos:new Set(), msg:null };
 
 // Importes a la española, con 2 decimales (lo que se comunica al cliente)
 const eur = (v, d = 2) => { if (v == null || !isFinite(v)) return ""; const r = Math.round(v * 10 ** d) / 10 ** d; if (!r) return d ? "0,00" : "0";
   const [e, f] = Math.abs(r).toFixed(d).split("."); return (r < 0 ? "-" : "") + e.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (f ? "," + f : ""); };
 const fec = k => k ? `${k.slice(8,10)}/${k.slice(5,7)}/${k.slice(0,4)}` : "";
-const ficha = () => (R.fichas || []).find(f => f.id === R.fichaId) || null;
+// Las condiciones se guardan por año: una ficha por grupo o cliente (nombre) y año
+const ficha = () => (R.fichas || []).find(f => f.nombre === R.nombre && f.anio === R.anio) || null;
+const nombres = () => [...new Set((R.fichas || []).map(f => f.nombre))].sort((a, b) => a.localeCompare(b, "es"));
+const fichasDe = n => (R.fichas || []).filter(f => f.nombre === n).sort((a, b) => b.anio - a.anio);
+const pctTxt = v => eur(+v, 2).replace(/,00$/, "") + " %";
 const mesesPeriodo = () => R.modo === "acum" ? Array.from({ length:R.mes }, (_, i) => i + 1) : [R.mes];
 const txtPeriodo = () => R.modo === "acum" ? `enero–${MESL[R.mes-1]} ${R.anio}` : `${MESL[R.mes-1]} ${R.anio}`;
 const diasMes = (a, m) => new Date(a, m, 0).getDate();
@@ -42,10 +46,11 @@ async function cargarFichas(){
     R.fichas = f.data.map(x => ({ ...x, columnas: Array.isArray(x.columnas) && x.columnas.length ? x.columnas : COLS_DEF,
       reglas:r.data.filter(y => y.ficha_id === x.id), lineas:l.data.filter(y => y.ficha_id === x.id), clientes:c.data.filter(y => y.ficha_id === x.id) }));
     R.cargas = cg.data || [];
-    const anios = [...new Set(R.cargas.map(x => +x.periodo).filter(Boolean))].sort((a, b) => b - a);
+    // años: los que tienen facturas cargadas o condiciones guardadas
+    const anios = [...new Set([...R.cargas.map(x => +x.periodo), ...R.fichas.map(x => x.anio)].filter(Boolean))].sort((a, b) => b - a);
     R.anios = anios.length ? anios : [new Date().getFullYear()];
-    if (!R.anio || !R.anios.includes(R.anio)) R.anio = R.anios[0];
-    if (!R.fichaId || !ficha()) R.fichaId = (R.fichas.find(x => x.activo) || R.fichas[0] || {}).id ?? null;
+    if (!R.anio || !R.anios.includes(R.anio)) R.anio = Math.max(0, ...R.cargas.map(x => +x.periodo || 0)) || R.anios[0];
+    if (!R.nombre || !R.fichas.some(f => f.nombre === R.nombre)) R.nombre = nombres()[0] || null;
   } catch(e){ console.error(e); toast("No se han podido cargar las fichas de rappel."); R.fichas = R.fichas || []; }
   R.loading = false; render();
 }
@@ -88,13 +93,13 @@ export function renderRappels(app){
   // controles
   const top = el("div","ctrl");
   const fs = el("div","fld"); const sel = el("select"); sel.setAttribute("aria-label","Grupo o cliente");
-  for (const x of R.fichas){ const o = el("option", null, x.nombre + (x.activo ? "" : " (inactiva)")); o.value = x.id; o.selected = x.id === R.fichaId; sel.append(o); }
+  for (const n of nombres()){ const o = el("option", null, n); o.value = n; o.selected = n === R.nombre; sel.append(o); }
   if (!R.fichas.length) sel.append(el("option", null, "No hay fichas"));
-  sel.addEventListener("change", () => { R.fichaId = +sel.value; R.draft = null; R.tog.clear(); render(); });
+  sel.addEventListener("change", () => { R.nombre = sel.value; R.draft = null; R.tog.clear(); render(); });
   fs.append(el("span",null,"Grupo o cliente"), sel); top.append(fs);
   const fa = el("div","fld"); const sa = el("select"); sa.setAttribute("aria-label","Año");
   for (const a of R.anios){ const o = el("option", null, String(a)); o.value = a; o.selected = a === R.anio; sa.append(o); }
-  sa.addEventListener("change", () => { R.anio = +sa.value; R.mes = null; render(); });
+  sa.addEventListener("change", () => { R.anio = +sa.value; R.mes = null; R.draft = null; R.tog.clear(); render(); });
   fa.append(el("span",null,"Año"), sa); top.append(fa);
   const fm = el("div","fld"); const sm = el("div","seg");
   MES.forEach((m, i) => { const b = el("button", null, m); b.type = "button"; b.setAttribute("aria-pressed", String(R.mes === i + 1));
@@ -116,7 +121,16 @@ export function renderRappels(app){
   top.append(acc); box.append(top);
   if (!R.msg) R.msg = el("p","hint upmsg"); box.append(R.msg);
 
-  if (!f){ box.append(el("div","card empty", ed() ? "No hay ninguna ficha. Crea la primera con «Nueva ficha»." : "No hay ninguna ficha de rappel.")); return; }
+  if (!R.nombre){ box.append(el("div","card empty", ed() ? "No hay ninguna ficha. Crea la primera con «Nueva ficha»." : "No hay ninguna ficha de rappel.")); return; }
+  if (!f){
+    // no hay condiciones de este año: se crean copiando las de otro año (y después se cambian)
+    const c = el("div","card rap-sinanio"), otras = fichasDe(R.nombre);
+    c.append(el("h2",null,`${R.nombre}: no hay condiciones de ${R.anio}`),
+      el("p","hint",`Las condiciones se guardan por año y el cálculo de ${R.anio} usa las de ${R.anio} con las facturas de ${R.anio}. Años con condiciones: ${otras.map(x => x.anio).join(", ") || "ninguno"}.`));
+    if (ed() && otras.length){ const ref = otras.find(x => x.anio < R.anio) || otras[0];
+      const b = el("button","btn primary",`Crear las condiciones de ${R.anio} copiando las de ${ref.anio}`); b.addEventListener("click", () => copiarFicha(ref, R.anio, b)); c.append(b); }
+    box.append(c); return;
+  }
   // datos del periodo (se calculan antes de pintar la ficha, que muestra a cuánto afecta cada regla)
   const k = claveFilas(f, R.anio);
   if (!R.filas.has(k)){ R._res = null; box.append(seccionFicha(f)); cargarFilas(f, R.anio); box.append(el("div","card empty","Cargando facturas…")); return; }
@@ -124,7 +138,10 @@ export function renderRappels(app){
   const meses = new Set(mesesPeriodo());
   const filasP = R.filas.get(k).filter(x => meses.has(x.mes));
   const fc = R.draft || f;   // con la ficha en edición se ve el efecto de los cambios antes de guardar
-  const res = calcular(fc, filasP);
+  // el mínimo de los asociados es anual: se mira con lo facturado en el año hasta el mes elegido
+  const acum = new Map(); if (fc.lineas.some(l => l.rappel_pct != null)){
+    const ra = calcular(fc, R.filas.get(k).filter(x => x.mes <= R.mes)); for (const L of ra.lineas) acum.set(L.id, L.b.computa); }
+  const res = calcular(fc, filasP, { acum });
   R._res = res;
   box.append(seccionFicha(f));
 
@@ -136,9 +153,11 @@ export function renderRappels(app){
   const kp = (t, v, s, cl) => { const d = el("div","kpi" + (cl ? " " + cl : "")); d.append(el("small",null,t), el("b",null,v)); if (s) d.append(el("span","delta",s)); return d; };
   k2.append(kp("Facturación que computa", eur(T.computa) + " €", `${txtPeriodo()} · ${res.n} líneas`),
     kp("Devenga rappel", eur(T.devenga) + " €", T.computa ? `${eur(T.devenga / T.computa * 100, 1)} % de lo que computa` : ""),
-    kp("Computa sin devengo", eur(T.no_devenga) + " €", "productos de las reglas «no devenga»"),
-    kp("Marca propia", eur(T.marca_propia) + " €", "clientes marcados como marca propia"));
-  if (fc.pct_rappel != null) k2.append(kp(`Rappel estimado (${eur(+fc.pct_rappel, 2).replace(/,00$/, "")} %)`, eur(T.devenga * fc.pct_rappel / 100) + " €", "sobre lo que devenga; informativo"));
+    kp("Computa sin devengo", eur(T.no_devenga) + " €", "productos de las reglas «no devenga»"));
+  if (fc.clientes.some(c => c.marca_propia)) k2.append(kp("Marca propia", eur(T.marca_propia) + " €", "clientes marcados como marca propia"));
+  if (fc.pct_rappel != null) k2.append(kp(`Rappel del grupo (${pctTxt(fc.pct_rappel)})`, eur(T.devenga * fc.pct_rappel / 100) + " €", "sobre lo que devenga"));
+  if (fc.lineas.some(l => l.rappel_pct != null)){ const n = res.lineas.filter(L => L.rap && L.rap.llega && L.b.rappel_linea).length;
+    k2.append(kp("Rappel de asociados", eur(T.rappel_linea) + " €", `${n} asociado${n === 1 ? "" : "s"} con rappel en el periodo`)); }
   box.append(k2);
 
   box.append(avisos(fc, res));
@@ -151,10 +170,11 @@ function seccionFicha(f){
   const card = el("section","card rap-ficha" + (edit ? " editando" : ""));
   const cab = el("div","rap-cab");
   const tg = el("button","rap-tog"); tg.type = "button"; tg.setAttribute("aria-expanded", String(R.verFicha || edit));
-  tg.append(el("span","chev", R.verFicha || edit ? "▾" : "▸"), el("h2",null,`Condiciones · ${x.nombre}`));
+  tg.append(el("span","chev", R.verFicha || edit ? "▾" : "▸"), el("h2",null,`Condiciones ${x.anio} · ${x.nombre}`));
   tg.addEventListener("click", () => { if (!edit){ R.verFicha = !R.verFicha; render(); } });
   cab.append(tg);
   const bts = el("div","rap-bts");
+  if (ed() && !edit && !fichasDe(f.nombre).some(z => z.anio === f.anio + 1)){ const cp = el("button","btn small",`Copiar a ${f.anio + 1}`); cp.title = `Crea las condiciones de ${f.anio + 1} a partir de estas, para cambiar lo que sea distinto`; cp.addEventListener("click", () => copiarFicha(f, f.anio + 1, cp)); bts.append(cp); }
   if (ed() && !edit){ const b = el("button","btn small","Editar ficha"); b.addEventListener("click", () => { R.draft = JSON.parse(JSON.stringify(f)); R.verFicha = true; render(); }); bts.append(b); }
   if (edit){
     const g = el("button","btn small primary","Guardar"); g.addEventListener("click", () => guardar(g));
@@ -164,7 +184,7 @@ function seccionFicha(f){
   }
   cab.append(bts); card.append(cab);
   if (!R.verFicha && !edit){
-    card.append(el("p","hint rap-res", `${ID_CAMPOS[x.campo_id].split(" (")[0]} = ${x.valor_id} · ${x.reglas.length} regla${x.reglas.length === 1 ? "" : "s"} · ${x.lineas.length} líneas en el informe${x.pct_rappel != null ? " · " + eur(+x.pct_rappel, 2).replace(/,00$/, "") + " % de rappel" : ""} · ${x.periodicidad}`));
+    card.append(el("p","hint rap-res", `${ID_CAMPOS[x.campo_id].split(" (")[0]} = ${x.valor_id} · ${x.reglas.length} regla${x.reglas.length === 1 ? "" : "s"} · ${x.lineas.length} líneas en el informe${x.pct_rappel != null ? " · " + pctTxt(x.pct_rappel) + " de rappel del grupo" : ""}${x.lineas.some(l => l.rappel_pct != null) ? " · " + x.lineas.filter(l => l.rappel_pct != null).length + " asociados con rappel" : ""} · ${x.periodicidad}`));
     return card;
   }
   if (edit) card.append(el("p","hint","Los cambios se ven ya en el detalle de abajo; no se guardan hasta pulsar «Guardar»."));
@@ -178,12 +198,12 @@ function seccionFicha(f){
     const s = el("select"); for (const [v, t] of Object.entries(ID_CAMPOS)){ const o = el("option",null,t); o.value = v; o.selected = D.campo_id === v; s.append(o); }
     s.addEventListener("change", () => { D.campo_id = s.value; render(); });
     const w = el("div","rap-id"); w.append(s, el("span",null,"="), inpT("valor_id", "p. ej. IBERGROUP")); dato("Sus facturas son las que tienen", w);
-    const pi = inpT("pct_rappel", "opcional", "number"); pi.step = "0.01"; pi.min = "0"; dato("% de rappel sobre lo que devenga", pi);
+    const pi = inpT("pct_rappel", "opcional", "number"); pi.step = "0.01"; pi.min = "0"; dato("% de rappel del grupo sobre lo que devenga", pi);
     dato("Periodicidad", inpT("periodicidad", "Mensual"));
     const ac = el("label","chk"); const ai = el("input"); ai.type = "checkbox"; ai.checked = D.activo; ai.addEventListener("change", () => { D.activo = ai.checked; }); ac.append(ai, " Ficha activa"); dato("Estado", ac);
   } else {
     dato("Sus facturas son las que tienen", `${ID_CAMPOS[x.campo_id].split(" (")[0]} = ${x.valor_id}`);
-    dato("% de rappel sobre lo que devenga", x.pct_rappel != null ? eur(+x.pct_rappel, 2).replace(/,00$/, "") + " %" : "—");
+    dato("% de rappel del grupo sobre lo que devenga", x.pct_rappel != null ? pctTxt(x.pct_rappel) : "—");
     dato("Periodicidad", x.periodicidad || "—");
     if (!x.activo) dato("Estado", "Inactiva");
   }
@@ -226,8 +246,8 @@ function seccionFicha(f){
   lt.addEventListener("click", () => { if (!edit){ R.verLineas = !R.verLineas; render(); } });
   card.append(lt);
   if (R.verLineas || edit){
-    card.append(el("p","hint","Cada línea es una fila del informe (p. ej. un asociado del grupo) y suma las facturas de sus clientes. Un cliente marcado como «marca propia» suma en su línea y, además, en la columna de marca propia. Las líneas sin clientes salen a cero."));
-    const tl = el("table","tbl rap-lineas"); const h = el("tr"); for (const t of ["#","Línea del informe","Clientes de AX (código · nombre · marca propia)",""]) h.append(el("th",null,t));
+    card.append(el("p","hint","Cada línea es una fila del informe (p. ej. un asociado del grupo) y suma las facturas de sus clientes. Un cliente marcado como «marca propia» suma en su línea y, además, en la columna de marca propia. Las líneas sin clientes salen a cero. Rappel del asociado: % sobre lo que devenga la línea, si en el año su facturación (lo que computa, con lo que no devenga incluido) llega al mínimo; sin mínimo, se aplica siempre."));
+    const tl = el("table","tbl rap-lineas"); const h = el("tr"); for (const t of ["#","Línea del informe","Clientes de AX (código · nombre · marca propia)","Rappel asociado %","Mínimo de venta €",""]) h.append(el("th",/Rappel|Mínimo/.test(t) ? "n" : null,t));
     const hd = el("thead"); hd.append(h); tl.append(hd); const b2 = el("tbody");
     const lin = x.lineas.slice().sort((a, b) => a.orden - b.orden);
     lin.forEach((l, i) => {
@@ -244,6 +264,9 @@ function seccionFicha(f){
           if (D.clientes.some(z => z.cliente_cod === cod)){ toast(`El cliente ${cod} ya está en otra línea`); add.value = ""; return; }
           D.clientes.push({ linea_id:l.id, cliente_cod:cod, cliente_nombre:nombreCliente(cod), marca_propia:false }); render(); });
         tdc.append(add); row.append(tdc);
+        const num = (k, ph) => { const td = el("td","n"); const i3 = el("input"); i3.type = "number"; i3.step = "0.01"; i3.min = "0"; i3.className = "rap-num"; i3.placeholder = ph; i3.value = l[k] ?? "";
+          i3.addEventListener("change", () => { l[k] = i3.value === "" ? null : +i3.value; render(); }); td.append(i3); return td; };
+        row.append(num("rappel_pct", "sin rappel"), num("rappel_umbral", "sin mínimo"));
         const tda = el("td","rap-ord");
         const up = el("button","btn small","↑"); up.type = "button"; up.disabled = i === 0; up.title = "Subir"; up.addEventListener("click", () => { [lin[i-1].orden, l.orden] = [l.orden, lin[i-1].orden]; render(); });
         const dn = el("button","btn small","↓"); dn.type = "button"; dn.disabled = i === lin.length - 1; dn.title = "Bajar"; dn.addEventListener("click", () => { [lin[i+1].orden, l.orden] = [l.orden, lin[i+1].orden]; render(); });
@@ -253,7 +276,7 @@ function seccionFicha(f){
         row.append(el("td",null,l.nombre));
         const tdc = el("td","rap-cls"); if (!cls.length) tdc.append(el("span","hint","sin clientes"));
         cls.forEach(c => { const sp = el("span","rap-cl"); sp.append(el("b",null,c.cliente_cod), " ", c.cliente_nombre || ""); if (c.marca_propia) sp.append(" ", el("span","tag mod","marca propia")); tdc.append(sp); });
-        row.append(tdc, el("td"));
+        row.append(tdc, el("td","n", l.rappel_pct != null ? pctTxt(l.rappel_pct) : ""), el("td","n", l.rappel_pct != null ? (l.rappel_umbral != null ? eur(+l.rappel_umbral, 0) + " €" : "sin mínimo") : ""), el("td"));
       }
       b2.append(row);
     });
@@ -336,7 +359,7 @@ function tablaDetalle(fc, res){
   th.append(hr); t.append(th);
   const tb = el("tbody");
   const abierto = (path, d) => R.tog.has(path) ? R.tog.get(path) : d < R.det;
-  const celdas = (tr, b) => { for (const c of cols){ const v = valorColumna(b, c); const td = el("td","n" + (v < 0 ? " neg" : ""), v ? eur(v) : "0,00"); if (!v) td.classList.add("cero"); tr.append(td); } };
+  const celdas = (tr, b) => { for (const c of cols){ const v = valorColumna(b, c, fc); const td = el("td","n" + (v < 0 ? " neg" : ""), v ? eur(v) : "0,00"); if (!v) td.classList.add("cero"); tr.append(td); } };
   const fila = (d, path, etiqueta, b, tiene, extra) => {
     const open = tiene && abierto(path, d);
     const tr = el("tr","rap-l" + d + (open ? " open" : "") + (tiene ? " clic" : ""));
@@ -349,7 +372,10 @@ function tablaDetalle(fc, res){
   for (const L of res.lineas){
     const pL = "L" + L.id;
     const eL = el("b",null,L.nombre); const xL = L.id == null ? el("span","tag bad","asignar") : L.n ? el("small",null,` ${L.hijos.size} cliente${L.hijos.size === 1 ? "" : "s"} · ${L.n} líneas`) : null;
-    if (!fila(1, pL, eL, L.b, L.n > 0, xL ? (() => { const s = el("span"); s.append(" ", xL); return s; })() : null)) continue;
+    const sx = el("span"); if (xL) sx.append(" ", xL);
+    if (L.rap){ const t = L.rap.llega ? `rappel ${pctTxt(L.rap.pct)}` : `rappel ${pctTxt(L.rap.pct)} · le faltan ${eur(L.rap.falta, 0)} €`;
+      const tg = el("span","tag " + (L.rap.llega ? "ok" : "neutral"), t); tg.title = L.rap.umbral == null ? "Sin mínimo de venta" : `Mínimo ${eur(L.rap.umbral, 0)} € de facturación en el año; lleva ${eur(L.rap.base, 0)} € hasta ${MESL[R.mes-1]}`; sx.append(" ", tg); }
+    if (!fila(1, pL, eL, L.b, L.n > 0, sx)) continue;
     for (const C of [...L.hijos.values()].sort((a, b) => b.b.computa - a.b.computa)){
       const pC = pL + "|" + C.id; const ex = el("small",null,` ${C.cod}`); const s = el("span"); s.append(ex); if (C.marca_propia) s.append(" ", el("span","tag mod","marca propia"));
       if (!fila(2, pC, C.nombre, C.b, true, s)) continue;
@@ -391,7 +417,8 @@ async function guardar(btn){
     x = await cm().from("rappel_lineas").delete().eq("ficha_id", f.id); if (x.error) throw x.error;   // borra también sus clientes
     const lin = D.lineas.slice().sort((a, b) => a.orden - b.orden);
     if (lin.length){
-      const ins = await cm().from("rappel_lineas").insert(lin.map((l, i) => ({ ficha_id:f.id, nombre:l.nombre.trim(), orden:i + 1 }))).select("id,orden");
+      const ins = await cm().from("rappel_lineas").insert(lin.map((l, i) => ({ ficha_id:f.id, nombre:l.nombre.trim(), orden:i + 1,
+        rappel_pct:l.rappel_pct ?? null, rappel_umbral:l.rappel_pct == null ? null : (l.rappel_umbral ?? null) }))).select("id,orden");
       if (ins.error) throw ins.error;
       const nuevo = new Map(lin.map((l, i) => [l.id, ins.data.find(z => z.orden === i + 1).id]));
       const cl = D.clientes.filter(c => nuevo.has(c.linea_id)).map(c => ({ ficha_id:f.id, linea_id:nuevo.get(c.linea_id), cliente_cod:c.cliente_cod, cliente_nombre:c.cliente_nombre || null, marca_propia:!!c.marca_propia }));
@@ -402,20 +429,29 @@ async function guardar(btn){
 }
 
 async function nuevaFicha(){
-  const nombre = (prompt("Nombre de la ficha (grupo o cliente), p. ej. «Ibergroup»:") || "").trim(); if (!nombre) return;
+  const nombre = (prompt(`Nombre de la ficha (grupo o cliente), p. ej. «Ibergroup». Se crean las condiciones de ${R.anio}:`) || "").trim(); if (!nombre) return;
   const valor = (prompt(`¿Qué SHOPGROUPID tienen sus facturas? (p. ej. IBERGROUP)\nSi es un cliente suelto, déjalo vacío y después elige «Código de cliente» al editar la ficha.`) || "").trim().toUpperCase();
-  const r = await cm().from("rappel_fichas").insert({ nombre, campo_id:"shopgroup", valor_id:valor || "(por definir)", columnas:COLS_DEF }).select("id").single();
-  if (r.error){ toast(/duplicate|unique/.test(r.error.message) ? "Ya hay una ficha con ese nombre" : "No se ha podido crear la ficha"); return; }
-  R.fichaId = r.data.id; await cargarFichas();
+  const r = await cm().from("rappel_fichas").insert({ nombre, anio:R.anio, campo_id:"shopgroup", valor_id:valor || "(por definir)", columnas:COLS_DEF }).select("id").single();
+  if (r.error){ toast(/duplicate|unique/.test(r.error.message) ? `Ya hay condiciones de ${nombre} para ${R.anio}` : "No se ha podido crear la ficha"); return; }
+  R.nombre = nombre; await cargarFichas();
   R.draft = JSON.parse(JSON.stringify(ficha())); R.verFicha = true; render();
   toast("Ficha creada: completa las reglas, las líneas del informe y las columnas, y pulsa «Guardar».");
 }
 
 async function eliminar(f){
-  if (!confirm(`¿Eliminar la ficha «${f.nombre}» con sus reglas, líneas y clientes? Las facturas no se borran.`)) return;
+  if (!confirm(`¿Eliminar las condiciones ${f.anio} de «${f.nombre}» con sus reglas, líneas y clientes? Las de otros años y las facturas no se borran.`)) return;
   const r = await cm().from("rappel_fichas").delete().eq("id", f.id);
   if (r.error){ toast("No se ha podido eliminar"); return; }
-  R.draft = null; R.fichaId = null; toast("Ficha eliminada"); await cargarFichas();
+  R.draft = null; toast("Condiciones eliminadas"); await cargarFichas();
+}
+
+// Copia las condiciones de un año (ficha, reglas, líneas con su rappel y clientes) a otro año
+async function copiarFicha(f, anio, btn){
+  if (!confirm(`¿Crear las condiciones ${anio} de «${f.nombre}» copiando las de ${f.anio}? Después podrás cambiar lo que sea distinto.`)) return;
+  if (btn) btn.disabled = true;
+  const r = await cm().rpc("copiar_ficha_rappel", { p_ficha:f.id, p_anio:anio });
+  if (r.error){ console.error(r.error); toast("No se han podido copiar: " + (r.error.message || "error")); if (btn) btn.disabled = false; return; }
+  R.anio = anio; R.nombre = f.nombre; R.mes = null; toast(`Condiciones ${anio} creadas`); await cargarFichas();
 }
 
 // ---------------- Exportación a Excel (formato que se comunica) ----------------
@@ -426,8 +462,8 @@ function exportar(f){
   // Hoja 1: el informe (una fila por línea; los totales con fórmulas)
   const A = [[], ["", "Periodo:"], ["", `${d1} - ${d2}`], [], ["", "ASOCIADO", ...cols.map(c => c.titulo)]];
   const ini = 6; const L = res.lineas.filter(l => l.id != null);
-  for (const l of L) A.push(["", l.nombre, ...cols.map(c => r2(valorColumna(l.b, c)))]);
-  if (res.sinAsignar.n) A.push(["", "SIN ASIGNAR (revisar)", ...cols.map(c => r2(valorColumna(res.sinAsignar.b, c)))]);
+  for (const l of L) A.push(["", l.nombre, ...cols.map(c => r2(valorColumna(l.b, c, fc)))]);
+  if (res.sinAsignar.n) A.push(["", "SIN ASIGNAR (revisar)", ...cols.map(c => r2(valorColumna(res.sinAsignar.b, c, fc)))]);
   const fin = ini + L.length - 1 + (res.sinAsignar.n ? 1 : 0);
   const letra = i => XLSX.utils.encode_col(i);
   A.push(["", "TOTAL", ...cols.map((c, i) => ({ f:`SUBTOTAL(9,${letra(i + 2)}${ini}:${letra(i + 2)}${fin})` }))]);
@@ -450,10 +486,11 @@ function exportar(f){
   XLSX.utils.book_append_sheet(wb, wsB, "Detalle facturas");
   // Hoja 3: condiciones de la ficha
   const ult = R.ultima.get(a);
-  const C = [[`Condiciones de rappel · ${fc.nombre}`], [], ["Sus facturas son las que tienen", `${ID_CAMPOS[fc.campo_id]} = ${fc.valor_id}`], ["% de rappel sobre lo que devenga", fc.pct_rappel == null ? "" : +fc.pct_rappel / 100],
+  const C = [[`Condiciones de rappel ${fc.anio} · ${fc.nombre}`], [], ["Sus facturas son las que tienen", `${ID_CAMPOS[fc.campo_id]} = ${fc.valor_id}`], ["% de rappel del grupo sobre lo que devenga", fc.pct_rappel == null ? "" : +fc.pct_rappel / 100],
     ["Periodicidad", fc.periodicidad || ""], ["Condiciones del acuerdo", fc.condiciones || ""], [], ["Reglas"], ["Efecto","Campo","Condición","Valor","Nota"],
     ...fc.reglas.map(r => [EFECTOS[r.efecto], CAMPO_EXCEL[r.campo], OPERADORES[r.operador], r.valor, r.nota || ""]), [], ["Columnas del informe"], ...cols.map(c => [c.titulo, BASES[c.base]]), [],
-    ["Líneas del informe","Clientes de AX"], ...fc.lineas.slice().sort((x, y) => x.orden - y.orden).map(l => [l.nombre, fc.clientes.filter(c => c.linea_id === l.id).map(c => `${c.cliente_cod} ${c.cliente_nombre || ""}${c.marca_propia ? " (marca propia)" : ""}`).join(" · ")]), [],
+    ["Líneas del informe","Clientes de AX","Rappel asociado %","Mínimo de venta €"], ...fc.lineas.slice().sort((x, y) => x.orden - y.orden).map(l => [l.nombre, fc.clientes.filter(c => c.linea_id === l.id).map(c => `${c.cliente_cod} ${c.cliente_nombre || ""}${c.marca_propia ? " (marca propia)" : ""}`).join(" · "),
+      l.rappel_pct == null ? "" : +l.rappel_pct / 100, l.rappel_pct == null ? "" : (l.rappel_umbral == null ? "sin mínimo" : +l.rappel_umbral)]), [],
     ["Origen de los datos", `Facturas de venta de AX (b10_lineas_de_factura_anual_${a}, hoja AC.Facturas). Importe = LINEAMOUNTsinDPP.${ult ? " Última factura cargada: " + fec(ult) + "." : ""}`], ["Exportado", new Date().toLocaleString("es-ES") + (ctx.me ? " · " + (ctx.me.nombre || ctx.me.email) : "")]];
   const wsC = sheet(C, [34, 90]); if (wsC.B4 && wsC.B4.t === "n") wsC.B4.z = "0.00%";
   XLSX.utils.book_append_sheet(wb, wsC, "Condiciones");
