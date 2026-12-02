@@ -9,7 +9,8 @@ export const CAMPOS = { producto:"Producto", articulo_nombre:"Nombre del artícu
 export const CAMPO_EXCEL = { producto:"PRODUCTO", articulo_nombre:"ITEMNAME", familia:"FAMILIA" };
 export const OPERADORES = { igual:"es igual a", contiene:"contiene", empieza:"empieza por" };
 export const EFECTOS = { no_devenga:"Computa pero no devenga", no_computa:"No computa (se excluye)" };
-export const BASES = { computa:"Facturación que computa", devenga:"Facturación que devenga", no_devenga:"Computa sin devengo", marca_propia:"Marca propia" };
+export const BASES = { computa:"Facturación que computa", devenga:"Facturación que devenga", no_devenga:"Computa sin devengo", marca_propia:"Marca propia",
+  rappel_grupo:"Rappel del grupo (devenga × % de la ficha)", rappel_linea:"Rappel del asociado (devenga × % de la línea, si llega al mínimo)" };
 export const ID_CAMPOS = { shopgroup:"SHOPGROUPID (grupo de clientes)", cliente_cod:"Código de cliente (ORDERACCOUNT)" };
 
 const nrm = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
@@ -40,7 +41,9 @@ const vacio = () => ({ computa:0, devenga:0, no_devenga:0, marca_propia:0 });
 
 // ficha: { reglas, lineas:[{id,nombre,orden}], clientes:[{linea_id,cliente_cod,cliente_nombre,marca_propia}] }
 // filas: líneas de factura del grupo en el periodo
-export function calcular(ficha, filas){
+// opts.acum: Map(id de línea → facturación que computa en el año hasta el mes): con ella se mira si cada asociado llega
+// a su mínimo (el rappel de asociado es anual); sin ella se usa lo que computa en el propio periodo.
+export function calcular(ficha, filas, opts = {}){
   const reglas = (ficha.reglas || []).slice().sort((a, b) => (a.orden || 0) - (b.orden || 0));
   const porCod = new Map((ficha.clientes || []).map(c => [c.cliente_cod, c]));
   const nodo = (id, nombre, orden) => ({ id, nombre, orden, b:vacio(), n:0, hijos:new Map() });
@@ -65,9 +68,24 @@ export function calcular(ficha, filas){
     for (const x of [L, C, P]){ sumaB(x.b, b); x.n++; }
     sumaB(total, b); n++;
   }
+  // Rappel de cada asociado (línea): % de la línea sobre lo que devenga, si su facturación (computa) llega al mínimo
+  const defL = new Map((ficha.lineas || []).map(l => [l.id, l]));
+  total.rappel_linea = 0;
+  for (const L of lineas.values()){
+    const d = defL.get(L.id); L.b.rappel_linea = 0;
+    if (!d || d.rappel_pct == null || d.rappel_pct === "") continue;
+    const base = opts.acum && opts.acum.has(L.id) ? opts.acum.get(L.id) : L.b.computa;
+    const umbral = d.rappel_umbral == null || d.rappel_umbral === "" ? null : +d.rappel_umbral;
+    L.rap = { pct:+d.rappel_pct, umbral, base, llega: umbral == null || base >= umbral, falta: umbral == null ? 0 : Math.max(0, umbral - base) };
+    if (L.rap.llega) L.b.rappel_linea = L.b.devenga * L.rap.pct / 100;
+    total.rappel_linea += L.b.rappel_linea;
+  }
   const res = [...lineas.values()].sort((a, b) => a.orden - b.orden);
   if (sinAsignar.n) res.push(sinAsignar);
   return { lineas:res, sinAsignar, total, n, excluidas, difAx, porRegla };
 }
 
-export function valorColumna(b, col){ return b[col.base] || 0; }
+export function valorColumna(b, col, ficha){
+  if (col.base === "rappel_grupo") return ficha && ficha.pct_rappel != null ? (b.devenga || 0) * ficha.pct_rappel / 100 : 0;
+  return b[col.base] || 0;
+}
