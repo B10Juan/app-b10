@@ -12,6 +12,7 @@ import { renderRrhh, renderDatos } from "./modulos/rrhh.js";
 import { renderOrganigrama } from "./modulos/organigrama.js";
 import { renderVacaciones } from "./modulos/vacaciones.js";
 import { renderPresupuestos } from "./modulos/presupuestos.js";
+import { renderCierres } from "./modulos/cierres.js";
 import { renderRappels } from "./modulos/rappels.js";
 import { renderCrmPlantillas } from "./modulos/crm.js";
 import { logo, conImagen, icono, MARCA } from "./marca.js";
@@ -37,6 +38,7 @@ const MODULOS = [
   { codigo:"tesoreria_prov", ruta:"tesoreria-proveedores", titulo:"Facturas de proveedores pendientes de pago", texto:"Importes pendientes por proveedor y mes de vencimiento, separando lo vencido de lo que vence más adelante, con el detalle de cada factura.", clase:"pay", listo:true },
   { codigo:"tesoreria_cli", ruta:"tesoreria-clientes", titulo:"Facturas de clientes pendientes de cobro", texto:"Importes pendientes de cobro por mercado, sistema de cobro y cliente, por mes de vencimiento, vencido y no vencido, con la ficha de facturas y saldo acumulado de cada cliente.", clase:"pay", listo:true },
   { codigo:"presupuestos", ruta:"presupuestos", titulo:"Presupuestos", texto:"Presupuestos por año en formato analítico: una base y varios presupuestos con nombre que cambian partidas (coste de estructura y gastos de explotación).", clase:"pay", listo:true },
+  { codigo:"cierres",      ruta:"cierres", titulo:"Cierres mensuales", texto:"Cuenta de resultados analítica (mensual y comparada con el año anterior, con o sin la venta del inmueble), pérdidas y ganancias y balance según el PGC, balance por estructura, fondo de maniobra y NOF, capex y deuda a partir de los asientos contables del fichero de cierre.", clase:"pay", listo:true },
   { codigo:"rrhh",         ruta:"personas-costes", titulo:"Costes de personal", texto:"Coste de empresa por mes, sección y persona (nómina y ETT), previsión del mes siguiente y control de las ETT.", clase:"pay", listo:true },
   { codigo:"vacaciones",   ruta:"vacaciones", titulo:"Vacaciones", texto:"Días de vacaciones por trabajador: del año, pendientes de años anteriores, disfrutados y pendientes, con calendario de festivos e informe en PDF.", listo:true },
   { codigo:"organigrama",  ruta:"organigrama", titulo:"Organigrama", texto:"Estructura de dirección, apoyo a la dirección, pilares y departamentos, vista como organigrama y exportable a PowerPoint.", listo:true },
@@ -50,7 +52,7 @@ const INICIO = [
   { tipo:"modulo",  codigo:"plan_accion" },
   { tipo:"carpeta", id:"operaciones", titulo:"Operaciones", texto:"Compras y planificación de las compras de importación.", hijos:["compras","planificador"] },
   { tipo:"usuarios" },
-  { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes), presupuestos y, más adelante, inventario y cierres contables.", hijos:["tesoreria_prov","tesoreria_cli","presupuestos"] },
+  { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes), presupuestos y cierres mensuales.", hijos:["tesoreria_prov","tesoreria_cli","presupuestos","cierres"] },
   { tipo:"carpeta", id:"personas",    titulo:"Personas",    texto:"Plantilla, ETT y costes de personal.", hijos:["rrhh","organigrama","datos","vacaciones"] },
   { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["demanda","rappels","crm"] },
 ];
@@ -99,6 +101,7 @@ function draw(){
   else if (r === "tesoreria-proveedores" && nivel("tesoreria_prov")) renderTesoreria(app);
   else if (r === "tesoreria-clientes" && nivel("tesoreria_cli")) renderTesoreriaClientes(app);
   else if (r.startsWith("presupuesto") && nivel("presupuestos")) renderPresupuestos(app, r);
+  else if (r === "cierres" && nivel("cierres")) renderCierres(app);
   else if (r === "personas-costes" && nivel("rrhh")) renderRrhh(app);
   else if (r === "organigrama" && nivel("organigrama")) renderOrganigrama(app);
   else if (r === "vacaciones" && nivel("vacaciones")) renderVacaciones(app);
@@ -148,6 +151,7 @@ function estructuraMenu(r){
       m("Pagos a proveedores", "#tesoreria-proveedores", nivel("tesoreria_prov"), r === "tesoreria-proveedores", { sec:"Tesorería" }),
       m("Cobros de clientes", "#tesoreria-clientes", nivel("tesoreria_cli"), r === "tesoreria-clientes", { sec:"Tesorería" }),
       m("Presupuestos", "#presupuestos", nivel("presupuestos"), r.startsWith("presupuesto")),
+      m("Cierres mensuales", "#cierres", nivel("cierres"), r === "cierres"),
     ]},
     { grupo:"personas", ic:"personas", txt:tituloArea("personas"), items:[
       m("Costes de personal", "#personas-costes", nivel("rrhh"), r === "personas-costes"),
