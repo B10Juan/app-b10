@@ -6,6 +6,7 @@
 --   cierre_cargas   una fila por año: fichero, último mes cerrado, carga vigente y asientos de la venta del inmueble
 --   cierre_cuentas  clasificación de cada cuenta en ese año (balance N1-N4, analítica G1/G2, NOF, capex, deuda, banco)
 --   cierre_apuntes  todos los apuntes del año (sin el asiento «Cierre del ejercicio»), con la marca «inmueble»
+--   cierre_reglas   reglas de cuentas (mover a otra cuenta / tratar como otra cuenta) que se aplican en cada carga
 --   v_cierre_saldos saldos por año, mes, cuenta, tipo (A apertura / E ejercicio) e inmueble (solo la carga vigente)
 -- Permiso: módulo «cierres».
 -- Idempotente: se puede ejecutar más de una vez.
@@ -35,8 +36,25 @@ create table if not exists finanzas.cierre_cuentas (
   g1 text, g2 text,                            -- cuenta de resultados analítica: G1 / G2 ANALITICA
   nof text, capex text,                        -- Nof (1.-Nof, 2.-Capex, 3.- Fondos Propios, 4.- Endeudamiento) / CAPEX
   deuda1 text, deuda2 text, banco text,        -- Hoja1.Tipo Deuda, Hoja1.Detalle Deuda, Bancos
+  como text,                                   -- regla «tratar como»: cuenta cuya estructura y partida del PGC se usan
   primary key (anio, cuenta)
 );
+
+-- Reglas de cuentas que se aplican en cada carga
+--   mover: los apuntes de la cuenta se llevan a la cuenta destino (número erróneo)
+--   como:  la cuenta conserva su número pero toma la estructura y la partida del PGC de la cuenta destino
+create table if not exists finanzas.cierre_reglas (
+  cuenta      text primary key,
+  tipo        text not null check (tipo in ('mover','como')),
+  destino     text not null,
+  nota        text,
+  creado_en   timestamptz not null default now(),
+  creado_por  uuid default auth.uid()
+);
+insert into finanzas.cierre_reglas (cuenta, tipo, destino, nota) values
+  ('000000001','mover','768000000','Error del sistema: la cuenta real es la 768 (diferencias positivas de cambio). Indicado por Juan el 02/12/2026.'),
+  ('692000006','como','629200006','Gastos de viaje ECH: misma estructura que la 629200006 (gastos de viaje). Indicado por Juan el 02/12/2026.')
+on conflict (cuenta) do nothing;
 
 create table if not exists finanzas.cierre_apuntes (
   id        bigint generated always as identity primary key,
@@ -45,6 +63,7 @@ create table if not exists finanzas.cierre_apuntes (
   mes       int  not null check (mes between 1 and 12),
   fecha     date,
   cuenta    text not null,
+  cuenta_origen text,      -- cuenta del fichero cuando una regla «mover» la ha cambiado
   asiento   text,          -- VOUCHER (los ajustes de Excel llevan su número)
   texto     text,          -- TXT
   nombre    text,          -- NAME (proveedor / acreedor)
@@ -70,7 +89,8 @@ select a.* from finanzas.cierre_apuntes a join finanzas.cierre_cargas c on c.ani
 alter table finanzas.cierre_cargas  enable row level security;
 alter table finanzas.cierre_cuentas enable row level security;
 alter table finanzas.cierre_apuntes enable row level security;
-grant select, insert, update, delete on finanzas.cierre_cargas, finanzas.cierre_cuentas, finanzas.cierre_apuntes to authenticated;
+alter table finanzas.cierre_reglas  enable row level security;
+grant select, insert, update, delete on finanzas.cierre_cargas, finanzas.cierre_cuentas, finanzas.cierre_apuntes, finanzas.cierre_reglas to authenticated;
 grant select on finanzas.v_cierre_saldos, finanzas.v_cierre_apuntes to authenticated;
 grant usage on all sequences in schema finanzas to authenticated;
 
@@ -82,6 +102,10 @@ drop policy if exists ccu_ver on finanzas.cierre_cuentas;
 create policy ccu_ver on finanzas.cierre_cuentas for select to authenticated using ((select core.puede('cierres')));
 drop policy if exists ccu_editar on finanzas.cierre_cuentas;
 create policy ccu_editar on finanzas.cierre_cuentas for all to authenticated using ((select core.puede('cierres','editar'))) with check ((select core.puede('cierres','editar')));
+drop policy if exists cr_ver on finanzas.cierre_reglas;
+create policy cr_ver on finanzas.cierre_reglas for select to authenticated using ((select core.puede('cierres')));
+drop policy if exists cr_editar on finanzas.cierre_reglas;
+create policy cr_editar on finanzas.cierre_reglas for all to authenticated using ((select core.puede('cierres','editar'))) with check ((select core.puede('cierres','editar')));
 drop policy if exists ca_ver on finanzas.cierre_apuntes;
 create policy ca_ver on finanzas.cierre_apuntes for select to authenticated using ((select core.puede('cierres')));
 drop policy if exists ca_editar on finanzas.cierre_apuntes;
