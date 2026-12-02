@@ -1122,3 +1122,5 @@ dialog.crm-dlg textarea{border:1px solid var(--line-strong);border-radius:6px;pa
 .crm-tbl td.crm-vig{font-size:13px}
 dialog.crm-dlg .seg button{font-size:13.5px}
 dialog.crm-dlg .chk{display:flex;align-items:center;gap:6px;font-size:14px;margin:4px 0 6px}
+.tbl td.pto-dist-c{white-space:nowrap}
+.tbl.pto-gas thead th.n{padding-left:14px}
