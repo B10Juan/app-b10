@@ -1090,3 +1090,11 @@ input.pin.pto-propio{color:var(--pend);font-weight:600;border-color:var(--pend)}
 .rap-cond small .rap-i{margin-left:6px}
 .hint.rap-itxt{margin:2px 0 8px;max-width:70em}
 .rap-cond .hint.rap-itxt{white-space:pre-wrap;font-size:14px;color:var(--ink-2)}
+/* v0.28.3 · ficha más compacta: datos y escalados en una fila; columnas del informe en línea */
+.rap-top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 40px}
+.rap-top .rap-grid{flex:0 1 auto;display:flex;flex-wrap:wrap;gap:10px 30px}
+.rap-top .rap-esc2{flex:1 1 560px;grid-template-columns:repeat(auto-fit,minmax(260px,auto));gap:4px 40px;justify-content:start}
+.rap-top .rap-esc2 h3{margin-top:12px}
+.rap-top .rap-escw .tbl{min-width:260px}
+.rap-colist{list-style:none;padding:0;margin:4px 0 0;display:flex;flex-wrap:wrap;gap:3px 22px;font-size:14px}
+.rap-colist li{margin:0}
