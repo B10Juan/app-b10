@@ -6,7 +6,7 @@
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 
-const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), plegRes:new Set(), plegVen:new Set(), apu:new Map() };
+const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), plegRes:new Set(), plegVen:new Set(), plegVar:new Set(), apu:new Map() };
 const fz = () => sb.schema("finanzas");
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const GRUPOS = { "621":"Arrendamientos y cánones", "622":"Reparaciones y conservación", "623":"Servicios de profesionales independientes",
@@ -65,6 +65,14 @@ export function calcVentas(V){
   baja(null, 1, 0);
   return { anual, dias, td, peso, meses, nodos, avisos };
 }
+// Gastos variables sobre ventas (consumo, M.O.D): ventas brutas del mes × %, o el importe puesto a mano en el mes
+export const VARIABLES = [["consumo","Consumos"],["mod","M.O.D · mano de obra directa (con ETT)"],["transporte","Transportes de ventas"]];
+export function calcVariable(V, k){
+  const CV = calcVentas(V), pct = V.v ? V.v[k + "_pct"] : null, ov = V.v ? V.v[k + "_mes"] : null;
+  const def = CV.meses.map(m => pct == null ? 0 : m * pct / 100), porMes = def.map((d, i) => ov && ov[i] != null ? ov[i] : d);
+  const anual = sum(porMes, x => x);
+  return { pct, def, porMes, anual, ventas:CV.meses, ventasAnual:CV.anual, aMano: !!(ov && ov.some(x => x != null)), hay: pct != null || !!(ov && ov.some(x => x != null)) };
+}
 export const mesesDef = (mes, meses) => Array.from({ length:12 }, (_, i) => mes * Math.max(0, Math.min(1, (+meses || 0) - i)));
 export function calcGasto(g, p, dets){
   const D = dets || [];
@@ -116,7 +124,8 @@ async function cargarDet(id){
     try { await cargarReal([p.anio - 2, p.anio - 1]); } catch(e){ console.warn("Sin datos reales", e); }
     const [vv, vu] = await Promise.all([fz().from("pto_ventas").select("*").eq("presupuesto_id", id).maybeSingle(), fz().from("pto_ventas_uen").select("*").eq("presupuesto_id", id).order("orden").order("id")]);
     if (vv.error) throw vv.error; if (vu.error) throw vu.error;
-    const ventas = { v: vv.data ? { ...vv.data, importe_anual:+vv.data.importe_anual || 0, dias:(vv.data.dias || []).map(x => +x || 0) } : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
+    const arr = a => Array.isArray(a) ? a.map(x => x == null ? null : +x) : null;
+    const ventas = { v: vv.data ? { ...vv.data, importe_anual:+vv.data.importe_anual || 0, dias:(vv.data.dias || []).map(x => +x || 0), consumo_pct:nz(vv.data.consumo_pct), consumo_mes:arr(vv.data.consumo_mes), mod_pct:nz(vv.data.mod_pct), mod_mes:arr(vv.data.mod_mes), transporte_pct:nz(vv.data.transporte_pct), transporte_mes:arr(vv.data.transporte_mes) } : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
     P.det.set(id, { p, ventas, gastos:g.data.map(x => numRow(x, ["base_anual","pct","importe_manual"])), detalle:det, personas, totales, base });
   } catch(e){ console.error(e); toast("No se ha podido cargar el presupuesto."); P.det.set(id, { error:true }); }
   finally { P.cargando.delete(id); render(); }
@@ -265,12 +274,13 @@ function detalle(app, id){
   if (hdr) hdr.append(acc); else box.append(acc);
 
   const tabs = el("nav","tabs");
-  for (const [k, t] of [["resumen","Resumen analítico"],["ventas","Ventas"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"]]){
+  for (const [k, t] of [["resumen","Resumen analítico"],["ventas","Ventas"],["variables","Gastos variables"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"]]){
     const a = el("a",null,t); a.href = "#presupuesto-" + id; if (P.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); P.tab = k; render(); }); tabs.append(a);
   }
   box.append(tabs);
   if (P.tab === "ventas") tabVentas(box, D);
+  else if (P.tab === "variables") tabVariables(box, D);
   else if (P.tab === "estructura") tabEstructura(box, D);
   else if (P.tab === "gastos") tabGastos(box, D);
   else tabResumen(box, D);
@@ -323,16 +333,20 @@ function tabResumen(box, D){
   const CV = calcVentas(D.ventas);
   if (D.ventas.v) fila("Ventas", CV.anual, { cls:"wk", link:"ventas" }); else fila("Ventas", null, { cls:"wk", ...pend });
   for (const n of CV.nodos) fila(n.u.nombre, n.anual, { niv:1 + n.niv, nota:`${pctf(n.pct)}${n.resto ? " (resto)" : ""}` });
-  fila("Gastos variables", null, { cls:"wk", ...pend });
-  fila("Consumos", null, { niv:1, ...pend });
-  fila("M.O.D · mano de obra directa (con ETT)", null, { niv:1, ...pend });
+  const VR = VARIABLES.map(([k, lab]) => ({ k, lab, C:calcVariable(D.ventas, k) })), hayVar = VR.filter(x => x.C.hay);
+  const notaVar = x => CV.anual ? `${pctf(Math.round(x.C.anual / CV.anual * 10000) / 100)} de las ventas${x.C.aMano ? " (con meses a mano)" : ""}` : null;
+  const faltan = [...VR.filter(x => !x.C.hay).map(x => x.lab.split(" ·")[0]), "comisiones", "promociones"];
+  if (hayVar.length) fila("Gastos variables", sum(hayVar, x => x.C.anual), { cls:"wk", link:"variables", nota:"falta presupuestar: " + faltan.join(", ") });
+  else fila("Gastos variables", null, { cls:"wk", ...pend });
+  for (const x of VR.filter(x => x.k !== "transporte")) if (x.C.hay) fila(x.lab, x.C.anual, { niv:1, nota:notaVar(x) }); else fila(x.lab, null, { niv:1, ...pend });
   // Costes de ventas («E. Coste de Ventas» de la analítica): comisiones, promociones y transportes, por cuenta contable
-  fila("Costes de ventas", null, { niv:1, ...pend });
+  const TR = VR.find(x => x.k === "transporte");
+  if (TR.C.hay) fila("Costes de ventas", TR.C.anual, { niv:1, link:"variables", nota:"solo transportes; comisiones y promociones pendientes" }); else fila("Costes de ventas", null, { niv:1, ...pend });
   const ctasCV = new Map();   // analítica -> Map(cuenta -> nombre), con las cuentas que han tenido gasto en los años cargados
   for (const R of [P.real.get(D.p.anio - 2), P.real.get(D.p.anio - 1)]) for (const x of (R ? R.filas : [])) if (ANALITICA_VARIABLE.has(x.analitica)){
     if (!ctasCV.has(x.analitica)) ctasCV.set(x.analitica, new Map()); ctasCV.get(x.analitica).set(x.cuenta, (x.cuenta_nombre || "").trim()); }
   for (const [an, lab] of [["3, Comisiones","Comisiones"],["4. Promociones","Promociones"],["5. Transportes Ventas","Transportes de ventas"]]){
-    fila(lab, null, { niv:2, pendTxt:"" });
+    if (an === "5. Transportes Ventas" && TR.C.hay) fila(lab, TR.C.anual, { niv:2, nota:notaVar(TR) }); else fila(lab, null, { niv:2, pendTxt:"" });
     for (const [cta, nom] of [...(ctasCV.get(an) || new Map())].sort()) fila(`${cta} · ${nom}`, null, { niv:3, pendTxt:"" });
   }
   fila("Fijos", T.est + T.gas, { cls:"wk", base: B ? bEst + bGas : null });
@@ -357,14 +371,53 @@ function tabResumen(box, D){
   box.append(el("p","hint", n.join(" ")));
 }
 
+// Guarda en pto_ventas (la crea si el presupuesto aún no tiene ventas)
+async function guardarVentas(D, patch){
+  const p = D.p, V = D.ventas;
+  const r = V.v ? await fz().from("pto_ventas").update(patch).eq("presupuesto_id", p.id) : await fz().from("pto_ventas").insert({ presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...patch });
+  if (r.error){ console.error(r.error); toast("No se ha podido guardar: " + r.error.message); recargarDet(p.id); return; }
+  V.v = { presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...(V.v || {}), ...patch }; P.lista = null; render();
+}
+
+// ---------- Gastos variables: consumo y M.O.D como % de las ventas brutas, mes a mes ----------
+function tabVariables(box, D){
+  const p = D.p, ed = puedeEd(), V = D.ventas, CV = calcVentas(V);
+  if (!V.v || !CV.anual) box.append(el("p","pto-aviso","Primero indica las ventas del año en la pestaña Ventas: los consumos, la M.O.D y los transportes se calculan como % de las ventas."));
+  for (const [k, lab] of VARIABLES){
+    const C = calcVariable(V, k), sec = el("div","card pto-var"); box.append(sec);
+    const cab = el("div","pto-dbar"), plg = P.plegVar.has(k), tg = el("button","pto-tog", plg ? "▸" : "▾"); tg.type = "button"; tg.title = plg ? "Desplegar" : "Plegar";
+    tg.addEventListener("click", () => { if (P.plegVar.has(k)) P.plegVar.delete(k); else P.plegVar.add(k); render(); });
+    const h = el("h3","pto-h3"); h.append(tg, document.createTextNode(lab)); cab.append(h);
+    const fp = el("div","fld"), ip = el("input","pin pin-s"); ip.value = C.pct == null ? "" : eur(C.pct, 2).replace(/,00$/, ""); ip.placeholder = "%"; ip.disabled = !ed; ip.dataset.k = "vp-" + k;
+    ip.addEventListener("change", () => { const n = parseNum(ip.value); if (Number.isNaN(n) || (n != null && (n < 0 || n > 100))){ toast("Porcentaje entre 0 y 100"); ip.value = C.pct == null ? "" : eur(C.pct, 2); return; } guardarVentas(D, { [k + "_pct"]:n }); });
+    fp.append(el("span",null,"% sobre ventas brutas"), ip); cab.append(fp, el("span","pto-cnt", `${lab.split(" ·")[0]} ${p.anio}: ${eur(C.anual)} € · ${C.ventasAnual ? eur(C.anual / C.ventasAnual * 100, 2) : "0"} % de las ventas`));
+    sec.append(cab);
+    if (plg) continue;
+    const w = el("div","tblwrap"), t = el("table","tbl pto-meses pto-ven"); w.append(t);
+    const hr = el("tr"); for (const x of ["Concepto", ...MESC, "Total"]) hr.append(el("th", x === "Concepto" ? null : "n", x)); t.createTHead().append(hr);
+    const tb = el("tbody"); t.append(tb);
+    const r1 = el("tr"); r1.append(el("td","pto-desc2","Ventas brutas")); for (const m of C.ventas) r1.append(el("td","n pto-desc2",eur(m))); r1.append(el("td","n pto-desc2",eur(C.ventasAnual))); tb.append(r1);
+    const r2 = el("tr"); r2.append(el("td","pto-desc2",`Calculado (${C.pct == null ? "sin %" : eur(C.pct, 2).replace(/,00$/, "") + " %"})`)); for (const d of C.def) r2.append(el("td","n pto-desc2",eur(d))); r2.append(el("td","n pto-desc2",eur(sum(C.def, x => x)))); tb.append(r2);
+    const r3 = el("tr","wk"); r3.append(el("td",null,`Presupuesto ${p.anio}`));
+    C.porMes.forEach((v, i) => { const td = el("td","n"), mano = V.v && V.v[k + "_mes"] && V.v[k + "_mes"][i] != null;
+      if (ed){ const ii = el("input","pin pin-m" + (mano ? " pto-propio" : "")); ii.style.width = "78px"; ii.value = eur(v); ii.dataset.k = `vm-${k}${i}`; ii.title = "Vacío = el calculado";
+        ii.addEventListener("change", () => { const n = ii.value.trim() === "" ? null : parseNum(ii.value); if (Number.isNaN(n)){ toast("Importe mal escrito"); ii.value = eur(v); return; }
+          const a = (V.v && V.v[k + "_mes"] ? V.v[k + "_mes"].slice() : Array(12).fill(null)); a[i] = n == null || Math.abs(n - C.def[i]) < 0.5 ? null : n;
+          guardarVentas(D, { [k + "_mes"]: a.some(x => x != null) ? a : null }); }); td.append(ii); }
+      else { td.textContent = eur(v); if (mano) td.classList.add("pto-propio"); }
+      r3.append(td); });
+    r3.append(el("td","n",eur(C.anual))); tb.append(r3);
+    const r4 = el("tr"); r4.append(el("td","pto-desc2","% sobre ventas")); C.porMes.forEach((v, i) => r4.append(el("td","n pto-desc2", C.ventas[i] ? eur(v / C.ventas[i] * 100, 1) + " %" : ""))); r4.append(el("td","n pto-desc2", C.ventasAnual ? eur(C.anual / C.ventasAnual * 100, 1) + " %" : "")); tb.append(r4);
+    sec.append(w);
+    if (ed && C.aMano){ const bq = el("button","btn small","Volver al calculado en todos los meses"); bq.addEventListener("click", () => guardarVentas(D, { [k + "_mes"]:null })); const bb = el("div","pto-dbar"); bb.append(bq); sec.append(bb); }
+  }
+  box.append(el("p","hint",`Cada mes = ventas brutas del mes (pestaña Ventas) × %. Puedes escribir otro importe en cualquier mes (queda en azul); vacío = el calculado. Comisiones y promociones (resto de costes de ventas) están pendientes.`));
+}
+
 // ---------- Ventas: anual × días laborables de cada mes; reparto por unidad de negocio ----------
 function tabVentas(box, D){
   const p = D.p, ed = puedeEd(), V = D.ventas, C = calcVentas(V);
-  const guardarV = async patch => {
-    const r = V.v ? await fz().from("pto_ventas").update(patch).eq("presupuesto_id", p.id) : await fz().from("pto_ventas").insert({ presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...patch });
-    if (r.error){ console.error(r.error); toast("No se ha podido guardar: " + r.error.message); recargarDet(p.id); return; }
-    V.v = { presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...(V.v || {}), ...patch }; P.lista = null; render();
-  };
+  const guardarV = patch => guardarVentas(D, patch);
   const ctl = el("div","ctrl"), fa = el("div","fld"), ia = el("input","pin"); ia.value = eur(C.anual, 2); ia.disabled = !ed; ia.dataset.k = "pto-vanual"; ia.style.width = "140px";
   ia.addEventListener("change", () => { const n = parseNum(ia.value); if (n == null || Number.isNaN(n)){ toast("Importe mal escrito"); ia.value = eur(C.anual, 2); return; } guardarV({ importe_anual:n }); });
   fa.append(el("span",null,`Ventas ${p.anio} (anual)`), ia); ctl.append(fa); box.append(ctl);
