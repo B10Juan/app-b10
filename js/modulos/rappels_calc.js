@@ -1,21 +1,27 @@
 // APP B10 · Comercial › Rappels: cálculo (sin pantalla, para poder probarlo aparte)
+// Del Excel de facturación solo se toma la facturación (LINEAMOUNTsinDPP); el rappel lo marcan las condiciones de la ficha.
 // Una línea de factura:
-//   · computa si no le afecta ninguna regla «no computa» (entra en la cifra del rappel);
+//   · computa si no le afecta ninguna regla «no computa» (entra en el volumen);
 //   · devenga si computa y no le afecta ninguna regla «no devenga»;
 //   · es de marca propia si su cliente está marcado como marca propia en la ficha.
-// Bases de columna: computa · devenga · no_devenga (computa sin devengo) · marca_propia.
+// Rappel del grupo: escalado por volumen; el % del escalón alcanzado se aplica a todo lo que devenga.
+//   El escalón se elige con el volumen previsto del año (provisión) o, sin previsión, con lo facturado en el año.
+// Condiciones generales de asociados: escalado que se aplica a cada línea del informe que llegue por su volumen.
+// Condiciones particulares: % adicional de un cliente sobre la facturación de unos productos (o de todos).
 
-export const CAMPOS = { producto:"Producto", articulo_nombre:"Nombre del artículo (ITEMNAME)", familia:"Familia" };
-export const CAMPO_EXCEL = { producto:"PRODUCTO", articulo_nombre:"ITEMNAME", familia:"FAMILIA" };
+export const CAMPOS = { producto:"Producto", articulo_nombre:"Nombre del artículo (ITEMNAME)", familia:"Familia", uen:"Unidad de negocio (UEN)" };
+export const CAMPO_EXCEL = { producto:"PRODUCTO", articulo_nombre:"ITEMNAME", familia:"FAMILIA", uen:"UEN", todos:"todos los productos" };
 export const OPERADORES = { igual:"es igual a", contiene:"contiene", empieza:"empieza por" };
 export const EFECTOS = { no_devenga:"Computa pero no devenga", no_computa:"No computa (se excluye)" };
 export const BASES = { computa:"Facturación que computa", devenga:"Facturación que devenga", no_devenga:"Computa sin devengo", marca_propia:"Marca propia",
-  rappel_grupo:"Rappel del grupo (devenga × % de la ficha)", rappel_linea:"Rappel del asociado (devenga × % de la línea, si llega al mínimo)" };
+  rappel_grupo:"Rappel del grupo (escalón × devenga)", rappel_linea:"Rappel del asociado (condiciones generales)", particular:"Descuentos particulares",
+  total_rappel:"Total rappel y descuentos" };
 export const ID_CAMPOS = { shopgroup:"SHOPGROUPID (grupo de clientes)", cliente_cod:"Código de cliente (ORDERACCOUNT)" };
 
 const nrm = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 
 export function cumple(regla, fila){
+  if (regla.campo === "todos") return true;
   const v = nrm(fila[regla.campo]), x = nrm(regla.valor);
   if (!x) return false;
   if (regla.operador === "igual") return v === x;
@@ -32,60 +38,79 @@ export function clasificar(fila, reglas){
   return { computa:true, devenga:!nd, regla:nd || null };
 }
 
-export const bases = (fila, c, mp) => {
-  const i = +fila.importe || 0;
-  return { computa: c.computa ? i : 0, devenga: c.devenga ? i : 0, no_devenga: c.computa && !c.devenga ? i : 0, marca_propia: c.computa && mp ? i : 0 };
-};
-const sumaB = (a, b) => { for (const k in b) a[k] = (a[k] || 0) + b[k]; };
-const vacio = () => ({ computa:0, devenga:0, no_devenga:0, marca_propia:0 });
+// Escalado: [{desde, pct}]. Devuelve el escalón alcanzado con ese volumen y el siguiente.
+// Un escalón sin «desde» está pendiente de definir y no se aplica.
+export function escalon(esc, volumen){
+  const E = (Array.isArray(esc) ? esc : []).filter(e => e && e.pct != null && e.pct !== "" && e.desde != null && e.desde !== "")
+    .map(e => ({ desde:+e.desde, pct:+e.pct })).sort((a, b) => a.desde - b.desde);
+  let act = null; for (const e of E) if ((volumen || 0) >= e.desde) act = e;
+  const sig = E.find(e => e.desde > (volumen || 0)) || null;
+  return { pct: act ? act.pct : 0, desde: act ? act.desde : null, sig, falta: sig ? sig.desde - (volumen || 0) : 0, definido: E.length > 0,
+    pendiente: (Array.isArray(esc) ? esc : []).some(e => e && e.pct != null && e.pct !== "" && (e.desde == null || e.desde === "")) };
+}
 
-// ficha: { reglas, lineas:[{id,nombre,orden}], clientes:[{linea_id,cliente_cod,cliente_nombre,marca_propia}] }
+const sumaB = (a, b) => { for (const k in b) a[k] = (a[k] || 0) + b[k]; };
+const vacio = () => ({ computa:0, devenga:0, no_devenga:0, marca_propia:0, particular:0 });
+
+// ficha: { reglas, lineas:[{id,nombre,orden,volumen_previsto}], clientes:[{linea_id,cliente_cod,marca_propia}], particulares, escalado_grupo, escalado_asoc, volumen_previsto }
 // filas: líneas de factura del grupo en el periodo
-// opts.acum: Map(id de línea → facturación que computa en el año hasta el mes): con ella se mira si cada asociado llega
-// a su mínimo (el rappel de asociado es anual); sin ella se usa lo que computa en el propio periodo.
+// opts.acumGrupo / opts.acumL (Map línea → computa): facturación del año hasta el mes, para elegir escalón sin previsión
 export function calcular(ficha, filas, opts = {}){
   const reglas = (ficha.reglas || []).slice().sort((a, b) => (a.orden || 0) - (b.orden || 0));
   const porCod = new Map((ficha.clientes || []).map(c => [c.cliente_cod, c]));
+  const part = new Map(); for (const p of (ficha.particulares || [])){ if (p.pct == null || p.pct === "") continue; const l = part.get(p.cliente_cod) || []; l.push(p); part.set(p.cliente_cod, l); }
   const nodo = (id, nombre, orden) => ({ id, nombre, orden, b:vacio(), n:0, hijos:new Map() });
   const lineas = new Map((ficha.lineas || []).map(l => [l.id, nodo(l.id, l.nombre, l.orden)]));
   const sinAsignar = nodo(null, "Clientes sin asignar a ninguna línea", 1e9);
-  const total = vacio(), excluidas = [], difAx = [], porRegla = new Map();
+  const total = vacio(), excluidas = [], porRegla = new Map(), porPart = new Map();
   let n = 0;
   for (const f of filas){
     const c = clasificar(f, reglas);
     if (c.regla){ const x = porRegla.get(c.regla) || { n:0, importe:0 }; x.n++; x.importe += +f.importe || 0; porRegla.set(c.regla, x); }
     if (!c.computa){ excluidas.push({ ...f, regla:c.regla }); continue; }
-    // AX lleva su propio % de rappel por línea: si dice lo contrario que la ficha, se avisa
-    if (f.pct_rappel_ax != null && (+f.pct_rappel_ax > 0) !== c.devenga) difAx.push({ ...f, devenga:c.devenga, regla:c.regla });
-    const cl = porCod.get(f.cliente_cod), mp = !!(cl && cl.marca_propia);
-    const b = bases(f, c, mp);
+    const cl = porCod.get(f.cliente_cod), mp = !!(cl && cl.marca_propia), i = +f.importe || 0;
+    const b = { computa:i, devenga: c.devenga ? i : 0, no_devenga: c.devenga ? 0 : i, marca_propia: mp ? i : 0, particular:0 };
+    // condiciones particulares del cliente: sobre la facturación de esos productos (devenguen o no)
+    const ps = []; for (const p of (part.get(f.cliente_cod) || [])) if (cumple(p, f)){ const d = i * p.pct / 100; b.particular += d; ps.push(p);
+      const x = porPart.get(p) || { n:0, base:0, importe:0 }; x.n++; x.base += i; x.importe += d; porPart.set(p, x); }
     const L = cl ? lineas.get(cl.linea_id) || sinAsignar : sinAsignar;
     const kc = f.cliente_cod || "?";
-    let C = L.hijos.get(kc); if (!C){ C = nodo(kc, f.cliente || kc, 0); C.cod = f.cliente_cod; C.marca_propia = mp; L.hijos.set(kc, C); }
+    let C = L.hijos.get(kc); if (!C){ C = nodo(kc, f.cliente || kc, 0); C.cod = f.cliente_cod; C.nif = f.nif || null; C.marca_propia = mp; L.hijos.set(kc, C); }
+    if (!C.nif && f.nif) C.nif = f.nif;
     const kp = f.producto || "(sin producto)";
     let P = C.hijos.get(kp); if (!P){ P = nodo(kp, kp, 0); P.devenga = c.devenga; P.regla = c.regla; P.filas = []; C.hijos.set(kp, P); }
-    P.filas.push({ ...f, devenga:c.devenga, b });
+    P.filas.push({ ...f, devenga:c.devenga, regla:c.regla, b, particulares:ps });
     for (const x of [L, C, P]){ sumaB(x.b, b); x.n++; }
     sumaB(total, b); n++;
   }
-  // Rappel de cada asociado (línea): % de la línea sobre lo que devenga, si su facturación (computa) llega al mínimo
+  // Rappel del grupo: escalón según el volumen previsto (provisión) o, sin previsión, lo facturado en el año
+  const prev = ficha.volumen_previsto == null || ficha.volumen_previsto === "" ? null : +ficha.volumen_previsto;
+  const real = opts.acumGrupo != null ? opts.acumGrupo : total.computa;
+  const eg = escalon(ficha.escalado_grupo, prev != null ? prev : real);
+  const grupo = { ...eg, base: prev != null ? "previsto" : "real", volumen: prev != null ? prev : real, real, previsto: prev, real_esc: escalon(ficha.escalado_grupo, real) };
+  total.rappel_grupo = total.devenga * grupo.pct / 100;
+  // Condiciones generales de asociados: cada línea del informe, por su volumen (previsto o real del año)
   const defL = new Map((ficha.lineas || []).map(l => [l.id, l]));
+  const hayAsoc = Array.isArray(ficha.escalado_asoc) && ficha.escalado_asoc.length > 0;
   total.rappel_linea = 0;
   for (const L of lineas.values()){
-    const d = defL.get(L.id); L.b.rappel_linea = 0;
-    if (!d || d.rappel_pct == null || d.rappel_pct === "") continue;
-    const base = opts.acum && opts.acum.has(L.id) ? opts.acum.get(L.id) : L.b.computa;
-    const umbral = d.rappel_umbral == null || d.rappel_umbral === "" ? null : +d.rappel_umbral;
-    L.rap = { pct:+d.rappel_pct, umbral, base, llega: umbral == null || base >= umbral, falta: umbral == null ? 0 : Math.max(0, umbral - base) };
-    if (L.rap.llega) L.b.rappel_linea = L.b.devenga * L.rap.pct / 100;
+    L.b.rappel_linea = 0; if (!hayAsoc) continue;
+    const d = defL.get(L.id) || {}, pv = d.volumen_previsto == null || d.volumen_previsto === "" ? null : +d.volumen_previsto;
+    const realL = opts.acumL && opts.acumL.has(L.id) ? opts.acumL.get(L.id) : L.b.computa;
+    const e = escalon(ficha.escalado_asoc, pv != null ? pv : realL);
+    L.rap = { ...e, base: pv != null ? "previsto" : "real", volumen: pv != null ? pv : realL };
+    L.b.rappel_linea = L.b.devenga * e.pct / 100;
     total.rappel_linea += L.b.rappel_linea;
   }
   const res = [...lineas.values()].sort((a, b) => a.orden - b.orden);
   if (sinAsignar.n) res.push(sinAsignar);
-  return { lineas:res, sinAsignar, total, n, excluidas, difAx, porRegla };
+  return { lineas:res, sinAsignar, total, n, excluidas, porRegla, porPart, grupo, hayAsoc };
 }
 
-export function valorColumna(b, col, ficha){
-  if (col.base === "rappel_grupo") return ficha && ficha.pct_rappel != null ? (b.devenga || 0) * ficha.pct_rappel / 100 : 0;
+// Importe de una columna del informe para un nodo (línea, cliente, producto o factura). res = resultado de calcular
+export function valorColumna(b, col, res){
+  const pg = res && res.grupo ? res.grupo.pct : 0;
+  if (col.base === "rappel_grupo") return (b.devenga || 0) * pg / 100;
+  if (col.base === "total_rappel") return (b.devenga || 0) * pg / 100 + (b.rappel_linea || 0) + (b.particular || 0);
   return b[col.base] || 0;
 }
