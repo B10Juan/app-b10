@@ -204,3 +204,16 @@ Grupos y subgrupos desplegables (▾ / ▸) en el resumen analítico y en las un
 Resumen: «Otros: comisiones, transporte y promociones» pasa a **Costes de ventas** (E. Coste de Ventas de la analítica),
 desglosado en Comisiones, Promociones y Transportes de ventas con sus cuentas contables (las que tienen gasto en los
 ficheros de cierre de los dos años anteriores). Ventas: columnas más anchas.
+
+## Comercial · Rappels de clientes
+
+Módulo `rappels` (carpeta Comercial, ruta `#rappels`, migración 40). Una **ficha** por grupo o cliente (`comercial.rappel_fichas`) con:
+cómo se identifican sus facturas (SHOPGROUPID o código de cliente), % de rappel (informativo), periodicidad y condiciones;
+**reglas** (`rappel_reglas`) sobre Producto, ITEMNAME o Familia (es igual a / contiene / empieza por) con efecto «computa pero no devenga»
+o «no computa»; **líneas del informe** (`rappel_lineas`, p. ej. asociados) con sus clientes de AX (`rappel_clientes`, marca propia opcional) y
+**columnas del informe** (computa, devenga, computa sin devengo o marca propia). Abajo, el detalle del mes o del acumulado
+(línea › cliente › producto › factura, desplegable), avisos (clientes sin línea, líneas en las que el % de AX contradice la ficha, líneas excluidas)
+y «Exportar a Excel» (informe con totales en fórmulas, detalle de facturas y condiciones).
+Datos: líneas de factura de venta en `ax.facturas_venta_lineas`, hoja «AC.Facturas» de b10_lineas_de_factura_anual_AAAA; se suben con
+«Actualizar facturas con Excel» y sustituyen las de ese año. Importe = LINEAMOUNTsinDPP. Ficha inicial: Ibergroup (no devengan PS-ICT, PS-SSZ, PS-RAM;
+Manau Diva = marca propia de Manau).
