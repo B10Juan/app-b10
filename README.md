@@ -230,3 +230,5 @@ cantidad, precio unitario y dto. debajo de cada cliente, filas agrupadas).
 v0.28.1: los clientes con el SHOPGROUPID del grupo que no estén en ninguna línea entran solos, con línea propia («añadido solo»).
 
 v0.28.2: los textos explicativos de la ficha (condiciones del acuerdo, escalados, reglas, líneas, particulares y detalle) quedan plegados tras una «i»; al pulsarla se despliegan.
+
+v0.28.3: ficha más compacta: datos, rappel del grupo y condiciones generales en una sola fila; columnas del informe en una o dos líneas.
