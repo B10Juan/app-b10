@@ -747,7 +747,7 @@ async function cargar(){
     const ov = {}; for (const r of pr.data){ (ov[r.articulo_proveedor_id] = ov[r.articulo_proveedor_id] || {})[r.semana] = +r.unidades; }
     const stock0 = new Map(st.data.map(x => [x.clave, x]));
     // Acabados equivalentes: el mismo artículo con códigos de acabado distintos en AX. Se suman su stock y sus reservas.
-    const EQUIV_ACABADOS = [{ prefijo:"BA-SAO-", acabados:["CAL","CRM"] }];   // Saona: CAL y CRM son la misma bañera
+    const EQUIV_ACABADOS = [{ prefijo:"BA-SAO-001", acabados:["CAL","CRM"] }];   // solo Saona 1500 (BA-SAO-001): CAL y CRM son la misma bañera
     const stock = { get(clave){
       const eq = clave && EQUIV_ACABADOS.find(e => clave.startsWith(e.prefijo) && e.acabados.some(c => clave.endsWith(c)));
       if (!eq) return stock0.get(clave);
