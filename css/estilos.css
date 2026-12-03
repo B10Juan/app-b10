@@ -1190,6 +1190,16 @@ dialog.cie-dlg{width:calc(100vw - 32px)}
 input.pin.pin-calc{color:var(--ink-2)}
 .cie-tbl.cie-estrecha{width:auto}
 .cie-wrap:has(.cie-estrecha){width:fit-content;max-width:100%}
+.cie-tbl th.cie-sep,.cie-tbl td.cie-sep{border-left:2px solid var(--line-strong)}
+.cie-comp th.n,.cie-comp td.n{min-width:96px;padding-left:14px}
+.cie-comp td:first-child{min-width:380px}
+.cie .seg.cie-anios button{min-width:58px}
+.cie-pdfopc{display:grid;gap:6px;margin:4px 0 8px}
+dialog#dlgCiePdf h4{margin:10px 0 6px;font-size:14px}
+dialog#dlgCiePdf .cie-dlgbar input{min-width:200px}
+.cie-anios-t td{font-size:13px;color:var(--ink-2);white-space:normal}
+.cie-anios-t td:first-child{white-space:nowrap;font-weight:600;color:var(--ink);min-width:110px}
+.cie-anios-t td:last-child{text-align:right}
 
 /* ---------- Finanzas › Márgenes por producto (v0.33.0) ---------- */
 .mar .ctrl.mar-fil{gap:8px}
