@@ -46,6 +46,7 @@ function abrirPanel(){
     for (const a of m.apartados){ dl.append(el("dt",null,a.t), el("dd",null,a.d)); }
     cu.append(dl);
   }
+  if (m.origen){ const o = el("div","ayuda-origen"); o.append(el("span",null,"Origen de los datos"), el("p",null,m.origen)); cu.append(o); }
   p.append(cu);
   const pie = el("div","ayuda-pie"); pie.append(el("span",null,"Descargar:"));
   const opts = { titulo:m.titulo, ruta:[area.titulo, m.seccion].filter(Boolean).join(" › "), fecha:AYUDA_FECHA, version:APP_VERSION, portada:false }, base = "APP_B10_" + nombreFichero(m.titulo);
@@ -119,6 +120,7 @@ export function renderExplicacion(app){
       if (m.seccion) c.append(el("span","expl-sec", m.seccion));
       if (m.resumen) c.append(el("p","expl-res", m.resumen));
       if ((m.apartados || []).length){ const ul = el("ul"); for (const x of m.apartados){ const li = el("li"); li.append(el("strong",null,x.t + ": "), document.createTextNode(x.d)); ul.append(li); } c.append(ul); }
+      if (m.origen){ const o = el("p","expl-origen"); o.append(el("strong",null,"Origen de los datos: "), document.createTextNode(m.origen)); c.append(o); }
       g.append(c);
     }
     s.append(g); box.append(s);
