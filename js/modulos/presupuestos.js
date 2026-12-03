@@ -126,7 +126,7 @@ async function cargarDet(id){
     const [vv, vu] = await Promise.all([fz().from("pto_ventas").select("*").eq("presupuesto_id", id).maybeSingle(), fz().from("pto_ventas_uen").select("*").eq("presupuesto_id", id).order("orden").order("id")]);
     if (vv.error) throw vv.error; if (vu.error) throw vu.error;
     const arr = a => Array.isArray(a) ? a.map(x => x == null ? null : +x) : null;
-    const ventas = { v: vv.data ? { ...vv.data, importe_anual:+vv.data.importe_anual || 0, dias:(vv.data.dias || []).map(x => +x || 0), consumo_pct:nz(vv.data.consumo_pct), consumo_mes:arr(vv.data.consumo_mes), mod_pct:nz(vv.data.mod_pct), mod_mes:arr(vv.data.mod_mes), transporte_pct:nz(vv.data.transporte_pct), transporte_mes:arr(vv.data.transporte_mes), comision_pct:nz(vv.data.comision_pct), comision_mes:arr(vv.data.comision_mes), promocion_pct:nz(vv.data.promocion_pct), promocion_mes:arr(vv.data.promocion_mes) } : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
+    const ventas = { v: vv.data ? { ...vv.data, importe_anual:+vv.data.importe_anual || 0, dias:(vv.data.dias || []).map(x => +x || 0), consumo_pct:nz(vv.data.consumo_pct), consumo_mes:arr(vv.data.consumo_mes), mod_pct:nz(vv.data.mod_pct), mod_mes:arr(vv.data.mod_mes), transporte_pct:nz(vv.data.transporte_pct), transporte_mes:arr(vv.data.transporte_mes), comision_pct:nz(vv.data.comision_pct), comision_mes:arr(vv.data.comision_mes), promocion_pct:nz(vv.data.promocion_pct), promocion_mes:arr(vv.data.promocion_mes), amort_anual:nz(vv.data.amort_anual), extra_mes:arr(vv.data.extra_mes) } : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
     P.det.set(id, { p, ventas, gastos:g.data.map(x => { numRow(x, ["base_anual","pct","importe_manual"]); x.distrib = x.distrib || "constante"; x.distrib_pct = Array.isArray(x.distrib_pct) ? x.distrib_pct.map(v => v == null ? null : +v) : null; return x; }), detalle:det, personas, totales, base });
   } catch(e){ console.error(e); toast("No se ha podido cargar el presupuesto."); P.det.set(id, { error:true }); }
   finally { P.cargando.delete(id); render(); }
@@ -275,7 +275,7 @@ function detalle(app, id){
   if (hdr) hdr.append(acc); else box.append(acc);
 
   const tabs = el("nav","tabs");
-  for (const [k, t] of [["resumen","Resumen analítico"],["ventas","Ventas"],["variables","Gastos variables"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"]]){
+  for (const [k, t] of [["resumen","Resumen analítico"],["ventas","Ventas"],["variables","Gastos variables"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"],["otros","Amortizaciones y extraordinarios"]]){
     const a = el("a",null,t); a.href = "#presupuesto-" + id; if (P.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); P.tab = k; render(); }); tabs.append(a);
   }
@@ -284,6 +284,7 @@ function detalle(app, id){
   else if (P.tab === "variables") tabVariables(box, D);
   else if (P.tab === "estructura") tabEstructura(box, D);
   else if (P.tab === "gastos") tabGastos(box, D);
+  else if (P.tab === "otros") tabOtros(box, D);
   else {
     // Resumen: por meses (estructura de la cuenta de resultados analítica de Cierres) o anual
     const ctl = el("div","ctrl"), sg = el("div","seg");
@@ -354,8 +355,42 @@ function pygPresupuesto(D){
     const grs = [...new Set(D.gastos.map(g => g.grupo))].sort();
     G.G = nodo(null, null, grs.map(gr => nodo(`${gr} · ${GRUPOS[gr] || ""}`, null, D.gastos.filter(g => g.grupo === gr).map(g => { const c = calcGasto(g, p, D.detalle.get(g.id)), ds = calcDist(g, RR); return nodo(nomC(g), ds.pct.map(x => -c.importe * x / 100)); }))));
   }
+  // I. Amortizaciones: importe anual a partes iguales; K. Extraordinarios: importe de cada mes escrito a mano
+  if (V.v && V.v.amort_anual) G.I = nodo(null, null, [nodo("Amortizaciones", Array(12).fill(-V.v.amort_anual / 12), [], "importe anual / 12")]);
+  if (V.v && V.v.extra_mes && V.v.extra_mes.some(x => x != null && x !== 0)) G.K = nodo(null, null, [nodo("Resultados extraordinarios", V.v.extra_mes.map(x => +x || 0), [], "a mano")]);
   return G;
 }
+
+// ---------- Amortizaciones (importe anual / 12) y resultados extraordinarios (a mano, mes a mes) ----------
+function tabOtros(box, D){
+  const p = D.p, ed = puedeEd(), V = D.ventas, v = V.v || {}, mesAno = m => `${MESC[m]} ${String(p.anio).slice(2)}`;
+  // Amortizaciones
+  const s1 = el("div","card pto-var"); box.append(s1);
+  const c1 = el("div","pto-dbar"); c1.append(el("h3","pto-h3","I. Amortizaciones"));
+  const fa = el("div","fld"), ia = el("input","pin"); ia.style.width = "130px"; ia.value = v.amort_anual == null ? "" : eur(v.amort_anual, 2); ia.placeholder = "importe anual"; ia.disabled = !ed; ia.dataset.k = "pto-amort";
+  ia.addEventListener("change", () => { const n = parseNum(ia.value); if (Number.isNaN(n) || (n != null && n < 0)){ toast("Importe mal escrito (en positivo)"); ia.value = v.amort_anual == null ? "" : eur(v.amort_anual, 2); return; } guardarVentas(D, { amort_anual:n }); });
+  fa.append(el("span",null,`Amortizaciones ${p.anio} (anual)`), ia); c1.append(fa); s1.append(c1);
+  const t1 = el("table","tbl pto-meses pto-ven"), h1 = el("tr"); h1.append(el("th",null,"")); for (let m = 0; m < 12; m++) h1.append(el("th","n", mesAno(m))); h1.append(el("th","n","Total")); t1.createTHead().append(h1);
+  const b1 = el("tbody"); t1.append(b1); const r1 = el("tr","wk"); r1.append(el("td",null,"Amortizaciones"));
+  for (let m = 0; m < 12; m++) r1.append(el("td","n", v.amort_anual ? eur(v.amort_anual / 12) : "")); r1.append(el("td","n", v.amort_anual ? eur(v.amort_anual) : "")); b1.append(r1);
+  const w1 = el("div","tblwrap"); w1.append(t1); s1.append(w1, el("p","hint","Escribe el importe anual en positivo; se reparte a partes iguales entre los 12 meses y en la cuenta de resultados sale como gasto (en negativo)."));
+  // Extraordinarios
+  const s2 = el("div","card pto-var"); box.append(s2);
+  s2.append(el("h3","pto-h3","K. Resultados extraordinarios"));
+  const ex = v.extra_mes ? v.extra_mes.slice() : Array(12).fill(null);
+  const t2 = el("table","tbl pto-meses pto-ven"), h2 = el("tr"); h2.append(el("th",null,"")); for (let m = 0; m < 12; m++) h2.append(el("th","n", mesAno(m))); h2.append(el("th","n","Total")); t2.createTHead().append(h2);
+  const b2 = el("tbody"); t2.append(b2); const r2 = el("tr","wk"); r2.append(el("td",null,"Extraordinarios"));
+  ex.forEach((x, i) => { const td = el("td","n");
+    if (ed){ const ii = el("input","pin pin-m"); ii.style.width = "78px"; ii.value = x == null ? "" : eur(x); ii.dataset.k = "ext" + i; ii.title = "Ingreso en positivo, gasto en negativo; vacío = 0";
+      ii.addEventListener("change", () => { const n = ii.value.trim() === "" ? null : parseNum(ii.value); if (Number.isNaN(n)){ toast("Importe mal escrito"); ii.value = x == null ? "" : eur(x); return; }
+        const a = ex.slice(); a[i] = n; guardarVentas(D, { extra_mes: a.some(y => y != null) ? a : null }); }); td.append(ii); }
+    else td.textContent = x == null ? "" : eur(x);
+    r2.append(td); });
+  r2.append(el("td","n", eur(sum(ex, y => +y || 0)))); b2.append(r2);
+  const w2 = el("div","tblwrap"); w2.append(t2); s2.append(w2, el("p","hint","Escribe a mano el importe de cada mes: ingresos en positivo y gastos en negativo (como en la cuenta de resultados). Vacío = 0."));
+  box.append(el("p","hint","Los resultados financieros se calcularán más adelante a partir de la deuda mensual; el impuesto sobre beneficios no se presupuesta."));
+}
+
 function tabResumenMeses(box, D){
   const p = D.p, G = pygPresupuesto(D), filas = [];
   const tot = m => m ? [...m, m.reduce((a, b) => a + (b || 0), 0)] : null;   // 12 meses + total
@@ -395,7 +430,7 @@ function tabResumenMeses(box, D){
     if (hijos && !ab) oculto = niv;
   });
   box.append(w);
-  box.append(el("p","hint", `Misma estructura que la cuenta de resultados analítica de Finanzas › Cierres: ingresos en positivo y gastos en negativo. A = ventas brutas del presupuesto (pestaña Ventas, repartidas por días laborables); C, D y E = % sobre ventas (pestaña Gastos variables); F = coste de cada persona mes a mes; G = cuentas de gastos de explotación con su distribución mensual. Otros ingresos, trabajos para el inmovilizado, amortizaciones, financieros, extraordinarios e impuesto no están presupuestados (cuentan como 0 en los márgenes).`));
+  box.append(el("p","hint", `Misma estructura que la cuenta de resultados analítica de Finanzas › Cierres: ingresos en positivo y gastos en negativo. A = ventas brutas del presupuesto (pestaña Ventas, repartidas por días laborables); C, D y E = % sobre ventas (pestaña Gastos variables); F = coste de cada persona mes a mes; G = cuentas de gastos de explotación con su distribución mensual. I = amortizaciones (importe anual / 12) y K = extraordinarios a mano (pestaña Amortizaciones y extraordinarios). Otros ingresos, trabajos para el inmovilizado, resultados financieros e impuesto no están presupuestados (cuentan como 0).`));
 }
 
 function tabResumen(box, D){
