@@ -1229,3 +1229,7 @@ dialog.crmc-ficha table.crmc-fic{width:100%;table-layout:fixed}
 .rap-grid .rap-dato.ancho{grid-column:span 2}
 .rap-dato.ancho .rap-id{flex-wrap:nowrap}
 .rap-dato.ancho .rap-id select{min-width:0}
+
+/* Evolución del stock: filtro por alertas (selección múltiple) */
+.rctl .alseg button{white-space:nowrap}
+.rctl .alseg button[aria-pressed="true"]{font-weight:600}
