@@ -33,8 +33,8 @@ async function cargarLineas(cod){
 }
 
 export function renderCompras(app){
-  document.title = "Compras: análisis por proveedor";
-  cabecera(app, "Compras", "Análisis de las facturas de compra.", { txt:"Operaciones", href:"#operaciones" }, "compras");
+  document.title = "Facturas Proveed.: análisis por proveedor";
+  cabecera(app, "Facturas Proveed.", "Análisis de las facturas de compra.", { txt:"Operaciones", href:"#operaciones" }, "compras");
   pestanas(app, "compras");
   const box = el("div","pad"); box.style.paddingBottom = "32px"; app.append(box);
   if (!D.provs){ if (!D.cargandoProvs) cargarProveedores(); box.append(el("div","card empty","Cargando proveedores…")); return; }
@@ -157,7 +157,7 @@ function exportar(){
     const im = X.useEur ? l.eur : l.imp; Dt.push([xDate(parseKey(l.fecha)), l.fac, l.item, l.desc, l.ud||"", l.qty, X.useEur && l.qty ? Math.round(l.eur/l.qty*10000)/10000 : Math.round(l.pu*10000)/10000, im]);
   }
   XLSX.utils.book_append_sheet(wb, sheet(Dt, [13,20,18,44,8,10,14,14]), "Detalle");
-  saveXlsx(wb, `Compras_${safe(X.prov.nombre)}_${stamp()}.xlsx`);
+  saveXlsx(wb, `Facturas_proveedor_${safe(X.prov.nombre)}_${stamp()}.xlsx`);
 }
 
 
@@ -197,8 +197,8 @@ async function cargarLineasRef(item){
 }
 
 export function renderComprasRef(app){
-  document.title = "Compras: análisis por referencia";
-  cabecera(app, "Compras", "Análisis de las facturas de compra.", { txt:"Operaciones", href:"#operaciones" }, "compras");
+  document.title = "Facturas Proveed.: análisis por referencia";
+  cabecera(app, "Facturas Proveed.", "Análisis de las facturas de compra.", { txt:"Operaciones", href:"#operaciones" }, "compras");
   pestanas(app, "compras-ref");
   const box = el("div","pad"); box.style.paddingBottom = "32px"; app.append(box);
   if (!DR.arts){ if (!DR.cargandoArts) cargarArticulos(); box.append(el("div","card empty","Cargando artículos…")); return; }
@@ -291,5 +291,5 @@ function exportarRef(){
   const A3 = [["Artículo","Proveedor",...X.per.map(p => X.perLab(p, R.gran))]];
   for (const x of X.ev) A3.push([x.item, X.pname(x.prov), ...X.per.map(p => { const c3 = x.p[p]; if (!c3) return ""; return R.medida==="uds" ? c3.q : R.medida==="imp" ? Math.round(c3.e*100)/100 : (c3.q ? Math.round(c3.e/c3.q*10000)/10000 : ""); })]);
   XLSX.utils.book_append_sheet(wb, sheet(A3, [18,30,...X.per.map(()=>12)]), "Evolución");
-  saveXlsx(wb, `Compras_referencias_${safe(R.refs.slice(0,3).join("_"))}_${stamp()}.xlsx`);
+  saveXlsx(wb, `Facturas_proveedor_referencias_${safe(R.refs.slice(0,3).join("_"))}_${stamp()}.xlsx`);
 }
