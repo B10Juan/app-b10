@@ -236,13 +236,13 @@ function seccionFicha(f){
 
   // 1 · identificación
   const g1 = el("div","rap-grid");
-  const dato = (t, v) => { const d = el("div","rap-dato"); d.append(el("small",null,t)); if (typeof v === "string") d.append(el("b",null,v)); else d.append(v); g1.append(d); };
+  const dato = (t, v) => { const d = el("div","rap-dato"); d.append(el("small",null,t)); if (typeof v === "string") d.append(el("b",null,v)); else d.append(v); g1.append(d); return d; };
   if (edit){
     const inpT = (k, ph, type) => { const i = el("input"); i.type = type || "text"; i.value = D[k] ?? ""; if (ph) i.placeholder = ph; i.addEventListener("input", () => { D[k] = type === "number" ? (i.value === "" ? null : +i.value) : i.value; }); i.addEventListener("change", () => render()); return i; };
     dato("Nombre de la ficha", inpT("nombre"));
     const s = el("select"); for (const [v, t] of Object.entries(ID_CAMPOS)){ const o = el("option",null,t); o.value = v; o.selected = D.campo_id === v; s.append(o); }
     s.addEventListener("change", () => { D.campo_id = s.value; render(); });
-    const w = el("div","rap-id"); w.append(s, el("span",null,"="), inpT("valor_id", "p. ej. IBERGROUP")); dato("Sus facturas son las que tienen", w);
+    const w = el("div","rap-id"); w.append(s, el("span",null,"="), D.campo_id === "shopgroup" ? selGrupo(D) : inpT("valor_id", "código de cliente, p. ej. 04046")); dato("Sus facturas son las que tienen", w).classList.add("ancho");
     const pi = inpT("volumen_previsto", "para provisionar", "number"); pi.step = "1"; pi.min = "0"; dato("Volumen previsto del año (€)", pi);
     dato("Periodicidad", inpT("periodicidad", "Mensual"));
     const ac = el("label","chk"); const ai = el("input"); ai.type = "checkbox"; ai.checked = D.activo; ai.addEventListener("change", () => { D.activo = ai.checked; }); ac.append(ai, " Ficha activa"); dato("Estado", ac);
@@ -524,14 +524,64 @@ async function guardar(btn){
 const limpiaEsc = E => (E || []).filter(e => e.pct != null && e.pct !== "").map(e => ({ desde: e.desde == null || e.desde === "" ? null : +e.desde, pct:+e.pct }))
   .sort((a, b) => (a.desde == null ? 1e15 : a.desde) - (b.desde == null ? 1e15 : b.desde));
 
+// Grupos de clientes (SHOPGROUPID) que hay en las facturas del año y del anterior: el grupo se elige de la lista, no se escribe
+async function cargarGrupos(anio){
+  R.grupos = R.grupos || {};
+  if (R.grupos[anio]) return R.grupos[anio];
+  const { data, error } = await cm().rpc("rappel_grupos", { p_anio:anio });
+  if (error) throw error;
+  return (R.grupos[anio] = (data || []).filter(g => g.shopgroup && g.shopgroup.trim()));
+}
+const txtGrupo = (g, anio) => g.clientes ? `${g.shopgroup} · ${g.clientes} cliente${g.clientes === 1 ? "" : "s"} · ${eur(+g.importe, 0)} € en ${anio}`
+  : `${g.shopgroup} · ${g.clientes_ant} cliente${g.clientes_ant === 1 ? "" : "s"} · ${eur(+g.importe_ant, 0)} € en ${anio - 1}`;
+const nombreDeGrupo = g => g.toLowerCase().replace(/(^|[\s\-\/.])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+
+// desplegable del grupo al editar la ficha
+function selGrupo(D){
+  const s = el("select"); s.setAttribute("aria-label","Grupo de clientes (SHOPGROUPID)");
+  const G = R.grupos && R.grupos[R.anio];
+  if (!G){ const o = el("option",null, D.valor_id || "Cargando grupos…"); o.value = D.valor_id || ""; s.append(o);
+    cargarGrupos(R.anio).then(() => render()).catch(e => { console.error(e); toast("No se han podido leer los grupos de las facturas"); }); return s; }
+  if (!G.some(g => g.shopgroup === D.valor_id)){ const o = el("option",null, D.valor_id && D.valor_id !== "(por definir)" ? `${D.valor_id} (sin facturas en ${R.anio - 1}-${R.anio})` : "Elige un grupo…"); o.value = D.valor_id || ""; s.append(o); }
+  for (const g of G){ const o = el("option",null, txtGrupo(g, R.anio)); o.value = g.shopgroup; o.selected = g.shopgroup === D.valor_id; s.append(o); }
+  s.addEventListener("change", () => { D.valor_id = s.value; });
+  return s;
+}
+
 async function nuevaFicha(){
-  const nombre = (prompt(`Nombre de la ficha (grupo o cliente), p. ej. «Ibergroup». Se crean las condiciones de ${R.anio}:`) || "").trim(); if (!nombre) return;
-  const valor = (prompt(`¿Qué SHOPGROUPID tienen sus facturas? (p. ej. IBERGROUP)\nSi es un cliente suelto, déjalo vacío y después elige «Código de cliente» al editar la ficha.`) || "").trim().toUpperCase();
-  const r = await cm().from("rappel_fichas").insert({ nombre, anio:R.anio, campo_id:"shopgroup", valor_id:valor || "(por definir)", columnas:COLS_DEF }).select("id").single();
-  if (r.error){ toast(/duplicate|unique/.test(r.error.message) ? `Ya hay condiciones de ${nombre} para ${R.anio}` : "No se ha podido crear la ficha"); return; }
-  R.nombre = nombre; await cargarFichas();
-  R.draft = JSON.parse(JSON.stringify(ficha())); R.verFicha = true; render();
-  toast("Ficha creada: completa las reglas, las líneas del informe y las columnas, y pulsa «Guardar».");
+  let G;
+  try { G = await cargarGrupos(R.anio); } catch(e){ console.error(e); toast("No se han podido leer los grupos de las facturas"); return; }
+  if (!G.length){ toast(`No hay facturas de ${R.anio - 1} ni de ${R.anio} con grupo (SHOPGROUPID). Sube primero las facturas con «Actualizar facturas con Excel».`); return; }
+  const usados = new Set(R.fichas.filter(x => x.anio === R.anio && x.campo_id === "shopgroup").map(x => String(x.valor_id)));
+  let dlg = document.getElementById("dlgRapNueva"); if (dlg) dlg.remove();
+  dlg = el("dialog"); dlg.id = "dlgRapNueva"; document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove());
+  const fm = el("form"); fm.method = "dialog"; dlg.append(fm);
+  fm.append(el("h2",null,`Nueva ficha de rappel · ${R.anio}`), el("p","sub","Elige el grupo de clientes de la lista: son los SHOPGROUPID que tienen las facturas de venta. Sus clientes entran solos en el cálculo."));
+  const fld = (t, ctl) => { const l = el("label","fld rap-nf"); l.append(el("span",null,t), ctl); fm.append(l); };
+  const sg = el("select"); sg.required = true; const o0 = el("option",null,"Elige un grupo…"); o0.value = ""; sg.append(o0);
+  for (const g of G){ const ya = usados.has(g.shopgroup); const o = el("option",null, txtGrupo(g, R.anio) + (ya ? ` — ya tiene condiciones ${R.anio}` : "")); o.value = g.shopgroup; o.disabled = ya; sg.append(o); }
+  fld("Grupo de clientes (SHOPGROUPID)", sg);
+  const nm = el("input"); nm.required = true; nm.placeholder = "p. ej. Gamma"; let tocado = false; nm.addEventListener("input", () => { tocado = true; });
+  sg.addEventListener("change", () => { if (!tocado || !nm.value.trim()) { nm.value = sg.value ? nombreDeGrupo(sg.value) : ""; tocado = false; } });
+  fld("Nombre de la ficha", nm);
+  const msg = el("p","hint"); fm.append(msg);
+  const ac = el("div","actions"); const ok = el("button","btn primary","Crear ficha"); ok.type = "submit"; const no = el("button","btn","Cancelar"); no.type = "button"; no.addEventListener("click", () => dlg.close());
+  ac.append(ok, no); fm.append(ac);
+  fm.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const valor = sg.value, nombre = nm.value.trim();
+    if (!valor){ msg.textContent = "Elige el grupo."; return; }
+    if (!nombre){ msg.textContent = "Pon un nombre a la ficha."; return; }
+    if (R.fichas.some(x => x.anio === R.anio && x.nombre.toLowerCase() === nombre.toLowerCase())){ msg.textContent = `Ya hay una ficha «${nombre}» en ${R.anio}.`; return; }
+    ok.disabled = true; msg.textContent = "Creando…";
+    const r = await cm().from("rappel_fichas").insert({ nombre, anio:R.anio, campo_id:"shopgroup", valor_id:valor, columnas:COLS_DEF }).select("id").single();
+    if (r.error){ ok.disabled = false; msg.textContent = /duplicate|unique/.test(r.error.message) ? `Ya hay condiciones de ${nombre} para ${R.anio}.` : "No se ha podido crear la ficha."; return; }
+    dlg.close();
+    R.nombre = nombre; await cargarFichas();
+    R.draft = JSON.parse(JSON.stringify(ficha())); R.verFicha = true; render();
+    toast("Ficha creada: completa el escalado, las reglas y las columnas, y pulsa «Guardar».");
+  });
+  dlg.showModal(); sg.focus();
 }
 
 async function eliminar(f){
