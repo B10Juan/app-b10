@@ -52,15 +52,15 @@ export function docxAyuda(D, areas, opts){
     out.push(p(ruta, { size:16, color:C.ink3, caps:true, esp:20, after:100, keepNext:true }));
     if (m.resumen) out.push(p(m.resumen, { size:22, color:C.ink2, italics:true, after:160, keepNext:!!(m.apartados || []).length }));
     }
-    const ap = m.apartados || [];
+    const ap = (m.apartados || []).concat(m.origen ? [{ t:"Origen de los datos", d:m.origen, origen:true }] : []);
     if (ap.length){
       const c1 = 2900, c2 = ANCHO - c1;
       out.push(new Table({ width:{ size:ANCHO, type:WidthType.DXA }, columnWidths:[c1, c2], layout:TableLayoutType.FIXED, borders:bordes(C.line, 4),
         rows:ap.map((a, i) => new TableRow({ cantSplit:true, children:[
-          new TableCell({ width:{ size:c1, type:WidthType.DXA }, shading:{ type:ShadingType.CLEAR, color:"auto", fill:C.hiSoft }, margins:{ top:110, bottom:110, left:160, right:160 },
-            children:[ p(a.t, { bold:true, size:20, after:0, keepNext:i < ap.length - 1 }) ] }),
-          new TableCell({ width:{ size:c2, type:WidthType.DXA }, margins:{ top:110, bottom:110, left:200, right:160 },
-            children:[ p(a.d, { size:20, after:0, color:C.ink, keepNext:i < ap.length - 1 }) ] }),
+          new TableCell({ width:{ size:c1, type:WidthType.DXA }, shading:{ type:ShadingType.CLEAR, color:"auto", fill:a.origen ? C.band : C.hiSoft }, margins:{ top:110, bottom:110, left:160, right:160 },
+            children:[ p(a.t, { bold:true, size:20, after:0, color:a.origen ? C.hi : C.ink, keepNext:i < ap.length - 1 }) ] }),
+          new TableCell({ width:{ size:c2, type:WidthType.DXA }, shading:a.origen ? { type:ShadingType.CLEAR, color:"auto", fill:"F7F5F2" } : undefined, margins:{ top:110, bottom:110, left:200, right:160 },
+            children:[ p(a.d, { size:20, after:0, color:a.origen ? C.ink2 : C.ink, italics:!!a.origen, keepNext:i < ap.length - 1 }) ] }),
         ] })) }));
     }
     return out;
@@ -156,10 +156,11 @@ export function pdfAyuda(jsPDF, areas, opts){
       if (a.intro) texto(a.intro, "normal", 10, C.ink2, 2);
     }
     for (const m of a.modulos){
-      const nAp = (m.apartados || []).length;
+      const filas = (m.apartados || []).map(x => [x.t, x.d]).concat(m.origen ? [["Origen de los datos", m.origen]] : []);
+      const nAp = filas.length;
       // Si la ficha completa cabe en una página, no se parte: se pasa entera a la siguiente
       fuente("normal", 9.5); let est = 22 + (m.resumen ? doc.splitTextToSize(m.resumen, AN).length * alto(10.5) : 0);
-      for (const x of (m.apartados || [])) est += Math.max(doc.splitTextToSize(x.d, AN - 56.4).length, doc.splitTextToSize(x.t, 43.6).length) * alto(9.5) + 5;
+      for (const x of filas.map(([t, d]) => ({ t, d }))) est += Math.max(doc.splitTextToSize(x.d, AN - 56.4).length, doc.splitTextToSize(x.t, 43.6).length) * alto(9.5) + 5;
       if (!opts.portada){ if (m.resumen) texto(m.resumen, "italic", 11.5, C.ink2, 4); }
       else {
       sitio(est < BOT - TOP - 20 ? est : 26 + (nAp ? 12 : 0)); y += 4;
@@ -171,10 +172,13 @@ export function pdfAyuda(jsPDF, areas, opts){
       }
       if (nAp){
         doc.autoTable({ startY:y, margin:{ left:M, right:M, top:TOP, bottom:H - BOT }, theme:"plain",
-          body:m.apartados.map(x => [x.t, x.d]),
+          body:filas,
           styles:{ font:"helvetica", fontSize:9.5, textColor:RGB(C.ink), cellPadding:{ top:2.4, bottom:2.4, left:3.2, right:3.2 }, lineColor:RGB(C.line), lineWidth:{ top:0, bottom:0.2, left:0, right:0 }, valign:"top" },
           columnStyles:{ 0:{ cellWidth:50, fontStyle:"bold", fillColor:RGB(C.hiSoft) }, 1:{ cellWidth:AN - 50 } },
-          rowPageBreak:"avoid" });
+          rowPageBreak:"avoid",
+          didParseCell:d => { if (m.origen && d.section === "body" && d.row.index === filas.length - 1){
+            if (d.column.index === 0){ d.cell.styles.fillColor = RGB(C.band); d.cell.styles.textColor = RGB(C.hi); }
+            else { d.cell.styles.fillColor = RGB("F7F5F2"); d.cell.styles.textColor = RGB(C.ink2); d.cell.styles.fontStyle = "italic"; } } } });
         y = doc.lastAutoTable.finalY + 2;
       }
     }
