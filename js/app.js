@@ -17,6 +17,7 @@ import { renderMargenes } from "./modulos/margenes.js";
 import { renderRappels } from "./modulos/rappels.js";
 import { renderCrmPlantillas } from "./modulos/crm.js";
 import { renderCrmClientes } from "./modulos/crm_clientes.js";
+import { renderExplicacion, syncAyuda } from "./modulos/explicacion.js";
 import { logo, conImagen, icono, MARCA } from "./marca.js";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -67,7 +68,16 @@ function route(){ const h = decodeURIComponent(location.hash.replace(/^#/,"")); 
 let rq = false;
 export function render(){ if (rq) return; rq = true; requestAnimationFrame(() => { rq = false; draw(); }); }
 
+// Después de pintar, la pestaña «Qué hace este módulo» (lápiz a la derecha) se ajusta al módulo que se ve
 function draw(){
+  ctx.ui.enInicio = false;
+  drawPantalla();
+  const md = ctx.session ? (ctx.session.user.user_metadata || {}) : {};
+  const r = route(), ok = ctx.ready && ctx.session && ctx.me && !md.debe_cambiar_password && r !== "contrasena" && !ctx.ui.enInicio;
+  syncAyuda(ok ? r : null);
+}
+
+function drawPantalla(){
   // El plan va en un iframe: si ya está abierto no se vuelve a pintar (se recargaría)
   if (ctx.ready && ctx.session && ctx.me && route() === "plan" && planFrame && planFrame.isConnected && !((ctx.session.user.user_metadata || {}).debe_cambiar_password)) return;
   let app = $("#app"); app.classList.remove("con-lateral","menu-plegado","menu-movil");
@@ -97,6 +107,7 @@ function draw(){
   else if (esPlan && (nivel("planificador") || (r === "planificador" && nivel("pagos")))) renderPlanificador(app, r);
   else if (r === "pagos" && nivel("pagos")) renderPlanificador(app, r);
   else if (r === "usuarios" && isAdmin()) renderUsuarios(app);
+  else if (r === "explicacion" && isAdmin()) renderExplicacion(app);
   else if (r === "plan" && nivel("plan_accion")) drawPlan(app);
   else if (r === "demanda" && nivel("demanda")) renderDemanda(app);
   else if (r === "rappels" && nivel("rappels")) renderRappels(app);
@@ -131,7 +142,8 @@ export function cabecera(app, titulo, sub, volver, modulo){
 }
 
 // ---------- Menú lateral: estructura de áreas y módulos, plegable ----------
-// Para añadir un módulo nuevo: añadirlo a MODULOS / INICIO (permisos) y aquí como entrada de su grupo.
+// Para añadir un módulo nuevo: añadirlo a MODULOS / INICIO (permisos), aquí como entrada de su grupo
+// y su ficha en js/ayuda.js (qué hace; Administración › Explicación de la app avisa si falta).
 const LS_PLEGADO = "b10.menu.plegado", LS_ABIERTOS = "b10.menu.abiertos";
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento: el menú funciona igual */ } };
@@ -178,8 +190,19 @@ function estructuraMenu(r){
     ]},
     { grupo:"admin", ic:"ajustes", txt:"Administración", items:[
       m("Usuarios y permisos", "#usuarios", isAdmin(), r === "usuarios"),
+      m("Explicación de la app", "#explicacion", isAdmin(), r === "explicacion"),
     ]},
   ];
+}
+
+// Lista plana de las entradas del menú (para comprobar que todas tienen su explicación en js/ayuda.js)
+export function menuRutas(){
+  const out = [];
+  for (const it of estructuraMenu("")){
+    if (!it.grupo){ if (it.href && it.href !== "#") out.push({ area:"", txt:it.txt, href:it.href }); continue; }
+    for (const h of it.items) out.push({ area:it.txt + (h.sec ? " › " + h.sec : ""), txt:h.txt, href:h.href, pronto:!!h.pronto });
+  }
+  return out;
 }
 
 function lateral(r){
@@ -269,6 +292,7 @@ function barraMovil(){
 
 // Portada: imagen de la web b10bath.com (vídeo de la colección, con foto fija de respaldo)
 function drawInicio(app){
+  ctx.ui.enInicio = true;
   document.title = "APP B10: Gestión";
   const s = el("section","portada");
   const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
