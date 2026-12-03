@@ -1295,3 +1295,7 @@ dialog.crmc-ficha table.crmc-fic{width:100%;table-layout:fixed}
 .expl-ficha ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.45}
 .expl-ficha li{margin:3px 0}
 @media (max-width:720px){.expl-acc{margin-left:0}}
+.ayuda-origen{margin-top:18px;padding:10px 12px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line)}
+.ayuda-origen span{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin-bottom:4px}
+.ayuda-origen p{margin:0;font-size:13.5px;line-height:1.45;color:var(--ink-2)}
+.expl-origen{margin:8px 0 0;padding-top:8px;border-top:1px dashed var(--line);font-size:13px;color:var(--ink-2)}
