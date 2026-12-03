@@ -1190,3 +1190,14 @@ dialog.cie-dlg{width:calc(100vw - 32px)}
 input.pin.pin-calc{color:var(--ink-2)}
 .cie-tbl.cie-estrecha{width:auto}
 .cie-wrap:has(.cie-estrecha){width:fit-content;max-width:100%}
+
+/* ---------- Finanzas › Márgenes por producto (v0.33.0) ---------- */
+.mar .ctrl.mar-fil{gap:8px}
+.mar .ctrl.mar-fil .dd .ddb{min-width:0;font-size:13px;padding:5px 10px}
+.mar-bar{display:flex;align-items:center;gap:8px;margin:4px 0 8px}
+.mar-bar .hint{margin:0 auto 0 0}
+.mar-tbl td:first-child{min-width:300px}
+.mar-tbl th.mar-g{text-align:center;border-left:1px solid var(--line)}
+.mar-tbl td.mar-tot,.mar-tbl th.mar-tot{font-weight:700}
+.mar-tbl tr.cie-lin .cie-nota{display:inline-block;max-width:280px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}
+.mar .cie-h3{margin-top:22px}
