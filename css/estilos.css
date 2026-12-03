@@ -1138,6 +1138,9 @@ dialog.crm-dlg .chk{display:flex;align-items:center;gap:6px;font-size:14px;margi
 .cie-tbl td:first-child{white-space:normal;min-width:330px;max-width:460px}
 .cie-tbl th.n,.cie-tbl td.n{min-width:78px}
 .cie-tbl .cie-acu{background:color-mix(in srgb,var(--steel-soft) 55%,transparent);font-weight:600}
+/* Cabecera fija opaca: al desplazar, las filas no se ven por detrás de la columna del acumulado */
+.cie-tbl thead th{z-index:2}
+.cie-tbl thead th.cie-acu{background:color-mix(in srgb,var(--steel-soft) 55%,var(--surface-2))}
 .cie-tbl thead tr.cie-gr th{text-align:center;border-bottom:0;color:var(--ink);font-weight:700}
 .cie-tbl tr.cie-gr+tr th{top:31px}
 .cie-tbl tr.cie-calc td{background:var(--steel-soft);font-weight:700;color:var(--ink);border-top:1px solid var(--line-strong)}
