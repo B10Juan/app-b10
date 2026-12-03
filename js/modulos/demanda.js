@@ -353,44 +353,67 @@ function cargaBox(box){
 const S = v => { if (v == null) return null; const s = String(v).trim(); return s && !["nan","Error","#N/A","None"].includes(s) ? s : null; };
 const N = v => { if (v == null || v === "") return null; const x = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
 const TS = v => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); if (isNaN(d)) return null; const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+// Mensaje de error legible (Supabase devuelve message, details, hint y code)
+const errTxt = e => !e ? "error desconocido" : [e.message, e.details, e.hint].filter(Boolean).join(" · ") + (e.code ? ` (código ${e.code})` : "");
 async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; };
+  let paso = "leer el fichero", nuevaCarga = null, y = null;
   try{
     set("Leyendo el fichero…"); inp.disabled = true;
-    const wb = XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true, cellFormula:false });
+    // solo las dos hojas que se usan: el fichero completo pesa mucho y puede agotar la memoria del navegador
+    const wb = XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true, cellFormula:false, sheets:["AC.Pedidos","CarteraPendiente"] });
     const ws = wb.Sheets["AC.Pedidos"]; if (!ws) throw new Error("El fichero no tiene la hoja AC.Pedidos.");
-    const R = XLSX.utils.sheet_to_json(ws, { defval:null, raw:true }).filter(r => r.CREATEDDATETIME);
-    const anios = [...new Set(R.map(r => new Date(r.CREATEDDATETIME).getFullYear()))];
-    const y = Math.max(...anios);
-    const rows = R.map(r => ({ anio_fichero:y, fecha:TS(r.CREATEDDATETIME), pedido:S(r.SALESID), linea:N(r.LINENUM), articulo_id:S(r.ITEMID), config_id:S(r.CONFIGID), talla_id:S(r.INVENTSIZEID),
+    const R = XLSX.utils.sheet_to_json(ws, { defval:null, raw:true }).filter(r => r.CREATEDDATETIME && !isNaN(new Date(r.CREATEDDATETIME)));
+    if (!R.length) throw new Error("La hoja AC.Pedidos no tiene líneas con fecha.");
+    const cuenta = {}; for (const r of R){ const a = new Date(r.CREATEDDATETIME).getFullYear(); cuenta[a] = (cuenta[a] || 0) + 1; }
+    y = +Object.entries(cuenta).sort((a,b) => b[1] - a[1])[0][0];   // el año con más líneas (no el máximo: una fecha errónea no cambia el año)
+    const otros = Object.entries(cuenta).filter(([a]) => +a !== y);
+    const rows = R.filter(r => new Date(r.CREATEDDATETIME).getFullYear() === y).map(r => ({ anio_fichero:y, fecha:TS(r.CREATEDDATETIME), pedido:S(r.SALESID), linea:N(r.LINENUM), articulo_id:S(r.ITEMID), config_id:S(r.CONFIGID), talla_id:S(r.INVENTSIZEID),
       ancho:N(r.BANWIDTH), alto:N(r.BANHEIGHT), descripcion:S(r.NAME), cliente_id:S(r.CUSTACCOUNT), cliente_nombre:S(r.SALESNAME), cantidad:N(r.QTYORDERED), importe:N(r.LINEAMOUNT), moneda:S(r.CURRENCYCODE),
       grupo_comercial:S(r.SALESGROUP), grupo_comercial_nombre:S(r["Desc. SALESGROUP"]), pedido_cliente:S(r.PURCHORDERFORMNUM), modo_entrega:S(r.DLVMODE), provincia_envio_cod:S(r.DELIVERYCOUNTY),
       pais_envio_cod:S(r.DELIVERYCOUNTRYREGIONID), uen:S(r.UEN), familia:S(r.FAMILIA), producto:S(r.PRODUCTO), articulo_nombre:S(r.ITEMNAME), origen:S(r.ORIGEN), zona:S(r.Zona),
       pais:S(r.PAIS) ? S(r.PAIS).toUpperCase() : null, provincia_envio:S(r["PROVINCIA ENVIO"]), tipo_cliente:S(r.SHOPGROUPID), cliente_alta:TS(r["DATECREATED CUSTOMER"]), delegado:S(r.Delegado),
       provincia_cliente:S(r["PROVINCIA cliente"]), top:String(r.TOP) === "1" }));
     const imp = Math.round(rows.reduce((s,r) => s + (r.importe || 0), 0)*100)/100;
-    if (!confirm(`El fichero tiene ${rows.length.toLocaleString("es-ES")} líneas de ${y} (${fmtM(imp,"EUR",0)}). Se sustituirán los datos de ${y}. ¿Continuar?`)){ set(""); inp.disabled = false; inp.value = ""; return; }
-    const c = await sb.schema("core").from("cargas").insert({ tipo:"pedidos_venta", fichero:file.name, periodo:String(y), filas:rows.length, importe_total:imp, notas:"Carga desde la app" }).select("id").single(); if (c.error) throw c.error;
-    set("Borrando los datos anteriores de " + y + "…");
-    const del = await sb.schema("ax").from("pedidos_venta_diario").delete().eq("anio_fichero", y); if (del.error) throw del.error;
-    for (let i = 0; i < rows.length; i += 1000){ set(`Guardando líneas ${i+1}–${Math.min(i+1000, rows.length)} de ${rows.length}…`);
-      const r = await sb.schema("ax").from("pedidos_venta_diario").insert(rows.slice(i, i+1000).map(x => Object.assign({ carga_id:c.data.id }, x))); if (r.error) throw r.error; }
+    const ultima = rows.reduce((m,r) => r.fecha > m ? r.fecha : m, "");
+    if (!confirm(`El fichero tiene ${rows.length.toLocaleString("es-ES")} líneas de ${y} hasta el ${ultima.slice(8,10)}/${ultima.slice(5,7)}/${ultima.slice(0,4)} (${fmtM(imp,"EUR",0)}).` +
+      (otros.length ? `\n\nSe ignoran ${otros.map(([a,n]) => `${n} líneas de ${a}`).join(", ")}, porque el fichero es de ${y}.` : "") +
+      `\n\nSe sustituirán los datos de ${y}. ¿Continuar?`)){ set(""); inp.disabled = false; inp.value = ""; return; }
+    paso = "registrar la carga";
+    const c = await sb.schema("core").from("cargas").insert({ tipo:"pedidos_venta", fichero:file.name, periodo:String(y), filas:rows.length, importe_total:imp, fecha_datos:new Date(file.lastModified || Date.now()).toISOString(), notas:"Carga desde la app" }).select("id").single();
+    if (c.error) throw c.error; nuevaCarga = c.data.id;
+    // 1) se guardan primero las líneas nuevas (si algo falla, los datos anteriores siguen intactos)
+    paso = "guardar las líneas nuevas";
+    for (let i = 0; i < rows.length; i += 500){ set(`Guardando líneas ${(i+1).toLocaleString("es-ES")}–${Math.min(i+500, rows.length).toLocaleString("es-ES")} de ${rows.length.toLocaleString("es-ES")}…`);
+      const r = await sb.schema("ax").from("pedidos_venta_diario").insert(rows.slice(i, i+500).map(x => Object.assign({ carga_id:nuevaCarga }, x))); if (r.error) throw r.error; }
+    // 2) después se borran las anteriores de ese año, mes a mes (un único borrado de todo el año puede superar el tiempo máximo)
+    paso = "borrar las líneas anteriores";
+    for (let m = 1; m <= 12; m++){ set(`Borrando los datos anteriores de ${y}: mes ${m} de 12…`);
+      const d = await sb.schema("ax").from("pedidos_venta_diario").delete().eq("anio_fichero", y).eq("anio", y).eq("mes", m).neq("carga_id", nuevaCarga); if (d.error) throw d.error; }
+    const d0 = await sb.schema("ax").from("pedidos_venta_diario").delete().eq("anio_fichero", y).neq("carga_id", nuevaCarga); if (d0.error) throw d0.error;
+    nuevaCarga = null;   // a partir de aquí ya no se deshace: los pedidos están cargados
     const wc = wb.Sheets["CarteraPendiente"];
     if (wc){
+      paso = "actualizar la cartera pendiente";
       const K = XLSX.utils.sheet_to_json(wc, { defval:null, raw:true }).filter(r => r.SALESID);
       const kr = K.map(r => ({ lote:S(r.INVENTTRANSID), pedido:S(r.SALESID), cliente_nombre:S(r.SALESNAME), cliente_id:S(r.CUSTACCOUNT), linea:N(r.LINENUM), articulo_id:S(r.ITEMID), config_id:S(r.CONFIGID), talla_id:S(r.INVENTSIZEID),
         descripcion:S(r.NAME), almacen:S(r.INVENTLOCATIONID), cantidad:N(r.SALESQTY), pendiente:N(r.REMAINSALESPHYSICAL), precio:N(r.SALESPRICE), dto:N(r.LINEDISC), dto_pct:N(r.LINEPERCENT), importe:N(r.LINEAMOUNT),
-        moneda:S(r.CURRENCYCODE), fecha_pedido:TS(r.CREATEDDATETIME), fecha_entrega_solicitada: r.RECEIPTDATEREQUESTED ? TS(r.RECEIPTDATEREQUESTED).slice(0,10) : null, grupo_comercial:S(r.SALESGROUP),
+        moneda:S(r.CURRENCYCODE), fecha_pedido:TS(r.CREATEDDATETIME), fecha_entrega_solicitada: r.RECEIPTDATEREQUESTED && TS(r.RECEIPTDATEREQUESTED) ? TS(r.RECEIPTDATEREQUESTED).slice(0,10) : null, grupo_comercial:S(r.SALESGROUP),
         grupo_comercial_nombre:S(r["Desc. SALESGROUP"]), pedido_cliente:S(r.PURCHORDERFORMNUM), provincia_envio_cod:S(r.DELIVERYCOUNTY), pais_envio_cod:S(r.DELIVERYCOUNTRYREGIONID),
         importe_pendiente:N(r["REMAIN LINEAMOUNT"]), uen:S(r.UEN), familia:S(r.FAMILIA), producto:S(r.PRODUCTO), articulo_nombre:S(r.ITEMNAME), origen:S(r.Origen) }));
       set("Actualizando la cartera pendiente…");
       const cc = await sb.schema("core").from("cargas").insert({ tipo:"cartera", fichero:file.name, periodo:String(y), filas:kr.length, fecha_datos:new Date(file.lastModified || Date.now()).toISOString(), notas:"Carga desde la app" }).select("id").single(); if (cc.error) throw cc.error;
-      const dc = await sb.schema("ax").from("cartera_pendiente").delete().gte("id", 0); if (dc.error) throw dc.error;
-      for (let i = 0; i < kr.length; i += 1000){ const r = await sb.schema("ax").from("cartera_pendiente").insert(kr.slice(i, i+1000).map(x => Object.assign({ carga_id:cc.data.id }, x))); if (r.error) throw r.error; }
+      for (let i = 0; i < kr.length; i += 500){ const r = await sb.schema("ax").from("cartera_pendiente").insert(kr.slice(i, i+500).map(x => Object.assign({ carga_id:cc.data.id }, x))); if (r.error) throw r.error; }
+      const dc = await sb.schema("ax").from("cartera_pendiente").delete().neq("carga_id", cc.data.id); if (dc.error) throw dc.error;
       CART = null;
     }
     set(`Hecho: ${rows.length.toLocaleString("es-ES")} líneas de ${y} cargadas${wc ? " y cartera pendiente actualizada" : ""}.`); toast("Datos de la demanda actualizados");
     limpiarCache(); render();
-  } catch(e){ console.error(e); set("No se ha podido cargar: " + (e.message || "error")); }
+  } catch(e){
+    console.error(e);
+    // si falló al guardar las líneas nuevas, se quitan las que llegaron a entrar para no duplicar
+    if (nuevaCarga){ for (let m = 1; m <= 12; m++) await sb.schema("ax").from("pedidos_venta_diario").delete().eq("carga_id", nuevaCarga).eq("mes", m); await sb.schema("ax").from("pedidos_venta_diario").delete().eq("carga_id", nuevaCarga); }
+    set(`No se ha podido cargar (al ${paso}): ${errTxt(e)}.${nuevaCarga ? " Los datos anteriores se mantienen." : ""}`);
+  }
   inp.disabled = false; inp.value = "";
 }
