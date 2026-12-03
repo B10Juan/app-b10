@@ -5,8 +5,9 @@
 // Datos en el esquema «finanzas» de Supabase (migración 34). El detalle por persona exige además el permiso «rrhh».
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
+import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 
-const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), plegRes:new Set(), plegVen:new Set(), plegVar:new Set(), distAb:new Set(), apu:new Map() };
+const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), plegRes:new Set(), plegVen:new Set(), plegVar:new Set(), distAb:new Set(), resVista:"meses", abM:new Map(), defM:0, apu:new Map() };
 const fz = () => sb.schema("finanzas");
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const GRUPOS = { "621":"Arrendamientos y cánones", "622":"Reparaciones y conservación", "623":"Servicios de profesionales independientes",
@@ -283,7 +284,18 @@ function detalle(app, id){
   else if (P.tab === "variables") tabVariables(box, D);
   else if (P.tab === "estructura") tabEstructura(box, D);
   else if (P.tab === "gastos") tabGastos(box, D);
-  else tabResumen(box, D);
+  else {
+    // Resumen: por meses (estructura de la cuenta de resultados analítica de Cierres) o anual
+    const ctl = el("div","ctrl"), sg = el("div","seg");
+    for (const [v, t] of [["meses","Por meses"],["anual","Anual"]]){ const b = el("button", null, t); b.type = "button"; b.setAttribute("aria-pressed", String(P.resVista === v)); b.addEventListener("click", () => { P.resVista = v; render(); }); sg.append(b); }
+    const f = el("div","fld"); f.append(el("span",null,"Vista"), sg); ctl.append(f);
+    if (P.resVista === "meses"){ const acc = el("div","acc");
+      const d1 = el("button","btn small","Desplegar todo"); d1.type = "button"; d1.addEventListener("click", () => { P.abM = new Map(); P.defM = 99; render(); });
+      const d2 = el("button","btn small","Agrupar todo"); d2.type = "button"; d2.addEventListener("click", () => { P.abM = new Map(); P.defM = 0; render(); });
+      acc.append(d1, d2); ctl.append(acc); }
+    box.append(ctl);
+    if (P.resVista === "meses") tabResumenMeses(box, D); else tabResumen(box, D);
+  }
 }
 
 function dlgRenombrar(D){
@@ -304,6 +316,86 @@ function totales(D){
   else for (const t of D.totales){ rr[t.clasificacion] += +t.coste_anual || 0; np[t.clasificacion] += +t.personas || 0; }
   const gr = {}; for (const g of D.gastos){ gr[g.grupo] = (gr[g.grupo] || 0) + calcGasto(g, p, D.detalle.get(g.id)).importe; }
   return { rr, np, gr, est: rr["M.O.E"] + rr["M.O.I"], gas: sum(Object.values(gr), x => x) };
+}
+
+// ---------- Cuenta de resultados analítica del presupuesto, por meses (misma estructura que Finanzas › Cierres) ----------
+// Importes con el signo de «Importe PyG»: ingresos en positivo y gastos en negativo.
+function pygPresupuesto(D){
+  const p = D.p, RR = realDe(D), V = D.ventas, CV = calcVentas(V), neg = a => a.map(x => -x), z = () => Array(12).fill(0);
+  const sumN = hs => { const s = z(); for (const h of hs) h.meses.forEach((v, i) => s[i] += v || 0); return s; };
+  const nodo = (lab, meses, hijos = [], nota = null) => ({ lab, meses: meses || sumN(hijos), hijos, nota });
+  const G = {};
+  // A. Cifra de negocio: ventas brutas del presupuesto, con su reparto por unidad de negocio
+  if (V.v && CV.anual){
+    const uen = [], porId = new Map();
+    for (const n of CV.nodos){ const x = nodo(n.u.nombre, n.meses, [], `${pctf(n.pct)}${n.resto ? " (resto)" : ""}`); porId.set(n.u.id, x); if (n.u.padre_id != null && porId.has(n.u.padre_id)) porId.get(n.u.padre_id).hijos.push(x); else uen.push(x); }
+    G.A = nodo("Ventas (cifra bruta)", CV.meses, uen.length ? uen : []);
+    G.A = { ...G.A, meses: CV.meses, hijos: [G.A] };
+  }
+  // C, D y E: gastos variables (% sobre ventas)
+  const VR = Object.fromEntries(VARIABLES.map(([k, lab]) => [k, { lab, C:calcVariable(V, k) }]));
+  const var1 = k => VR[k].C.hay ? nodo(VR[k].lab, neg(VR[k].C.porMes), [], VR[k].C.pct != null ? `${pctf(VR[k].C.pct)} de las ventas` : null) : null;
+  if (VR.consumo.C.hay) G.C = nodo(null, null, [var1("consumo")]);
+  if (VR.mod.C.hay) G.D = nodo(null, null, [var1("mod")]);
+  const e = ["comision","promocion","transporte"].map(var1).filter(Boolean); if (e.length) G.E = nodo(null, null, e);
+  // F. Personal de estructura: por sección y departamento (con el detalle por persona si hay permiso)
+  if (D.personas && D.personas.length){
+    const sec = [];
+    for (const c of CLASIF){ const X = D.personas.filter(l => l.clasificacion === c); if (!X.length) continue;
+      const deps = [...new Set(X.map(l => l.departamento || "Sin departamento"))].map(d => nodo(d, null, X.filter(l => (l.departamento || "Sin departamento") === d).map(l => nodo(l.nombre, neg(calcPersona(l, p).porMes)))));
+      sec.push(nodo(CLASIF_TXT[c], null, deps)); }
+    G.F = nodo(null, null, sec);
+  } else if (D.totales && D.totales.length){
+    G.F = nodo(null, null, CLASIF.map(c => { const a = sum(D.totales.filter(t => t.clasificacion === c), t => +t.coste_anual || 0); return a ? nodo(CLASIF_TXT[c], Array(12).fill(-a / 12), [], "anual / 12 (sin permiso de Personas)") : null; }).filter(Boolean));
+  }
+  // G. Otros gastos de explotación: cuentas 62x con su distribución mensual, por grupo de 3 dígitos
+  if (D.gastos.length){
+    const nomC = g => { const r = RR ? ((RR.c2.get(g.cuenta) || RR.c1.get(g.cuenta) || [])[0] || {}).cuenta_nombre : null; return `${g.cuenta} · ${(r || g.descripcion || "").trim()}`; };
+    const grs = [...new Set(D.gastos.map(g => g.grupo))].sort();
+    G.G = nodo(null, null, grs.map(gr => nodo(`${gr} · ${GRUPOS[gr] || ""}`, null, D.gastos.filter(g => g.grupo === gr).map(g => { const c = calcGasto(g, p, D.detalle.get(g.id)), ds = calcDist(g, RR); return nodo(nomC(g), ds.pct.map(x => -c.importe * x / 100)); }))));
+  }
+  return G;
+}
+function tabResumenMeses(box, D){
+  const p = D.p, G = pygPresupuesto(D), filas = [];
+  const tot = m => m ? [...m, m.reduce((a, b) => a + (b || 0), 0)] : null;   // 12 meses + total
+  const letra = L => G[L] ? tot(G[L].meses) : null;
+  // Columnas calculadas (márgenes, EBITDA…) con las fórmulas de Cierres; los grupos sin presupuesto cuentan como 0
+  const cols = Array.from({ length:13 }, (_, i) => calcColumna(g => { const t = letra(g[0]); return t ? t[i] : 0; }));
+  const hechos = new Set(), calc = c => { if (hechos.has(c.id)) return; hechos.add(c.id); filas.push({ key:"calc" + c.id, niv:0, lab:c.lab, vals: cols.map(v => v[c.id]), cls: c.pct ? "cie-pct" : "cie-calc", pct:!!c.pct, calc:true }); };
+  const baja = (n, niv, clave) => { for (const h of n.hijos){ const k = clave + "›" + h.lab; filas.push({ key:k, niv, lab:h.lab, vals: tot(h.meses), cls: niv === 1 ? "cie-n2" : niv >= 3 ? "cie-lin" : null, nota:h.nota }); baja(h, niv + 1, k); } };
+  for (const g of PYG_GRUPOS){
+    const L = g[0];
+    PYG_CALC.filter(c => c.antes === L).forEach(calc);
+    filas.push({ key:"G|" + g, niv:0, lab:g, cls:"wk", vals: letra(L), sin: !G[L] });
+    if (G[L]) baja(G[L], 1, "G|" + g);
+    PYG_CALC.filter(c => c.tras === L).forEach(calc);
+  }
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg"); w.append(t);
+  const hr = el("tr"); hr.append(el("th",null,"Cuenta de resultados analítica"));
+  for (let m = 0; m < 12; m++) hr.append(el("th","n", `${MESC[m]} ${String(p.anio).slice(2)}`));
+  hr.append(el("th","n cie-acu", `Total ${p.anio}`), el("th","n","% s/ cifra")); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  const A = cols[12].A;
+  let oculto = null;
+  filas.forEach((f, i) => {
+    const niv = f.niv;
+    if (oculto != null && niv > oculto) return; oculto = null;
+    const hijos = !f.calc && filas[i + 1] && filas[i + 1].niv > niv;
+    const ab = hijos ? (P.abM.has(f.key) ? P.abM.get(f.key) : niv < P.defM) : true;
+    const tr = el("tr", f.cls || null), td = el("td"); td.style.paddingLeft = (8 + 16 * niv + (hijos ? 0 : 24)) + "px";
+    if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Agrupar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab));
+      b.addEventListener("click", () => { P.abM.set(f.key, !ab); if (!ab) for (let j = i + 1; j < filas.length && filas[j].niv > niv; j++){ const x = filas[j]; if (!x.calc && filas[j + 1] && filas[j + 1].niv > x.niv) P.abM.set(x.key, false); } render(); }); td.append(b); }
+    td.append(document.createTextNode(f.lab)); if (f.nota) td.append(el("small","cie-nota", f.nota)); if (f.sin) td.append(el("small","cie-nota","sin presupuesto"));
+    tr.append(td);
+    const vals = f.vals || Array(13).fill(null);
+    vals.forEach((v, j) => tr.append(el("td","n" + (j === 12 ? " cie-acu" : ""), f.pct ? (v == null ? "" : pctf(Math.round(v * 1000) / 10)) : (f.sin || v == null ? "" : eur(v)))));
+    tr.append(el("td","n", f.pct || f.sin || !A || vals[12] == null ? "" : pctf(Math.round(vals[12] / A * 1000) / 10)));
+    tb.append(tr);
+    if (hijos && !ab) oculto = niv;
+  });
+  box.append(w);
+  box.append(el("p","hint", `Misma estructura que la cuenta de resultados analítica de Finanzas › Cierres: ingresos en positivo y gastos en negativo. A = ventas brutas del presupuesto (pestaña Ventas, repartidas por días laborables); C, D y E = % sobre ventas (pestaña Gastos variables); F = coste de cada persona mes a mes; G = cuentas de gastos de explotación con su distribución mensual. Otros ingresos, trabajos para el inmovilizado, amortizaciones, financieros, extraordinarios e impuesto no están presupuestados (cuentan como 0 en los márgenes).`));
 }
 
 function tabResumen(box, D){
