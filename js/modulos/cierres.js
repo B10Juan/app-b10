@@ -1,4 +1,4 @@
-// APP B10 · Finanzas › Cierres mensuales
+// APP B10 · Finanzas › Cierres mensuales internos y Cierres oficiales (mismos datos, distintas pestañas)
 // Réplica del informe de Power BI «B10 Financiero» a partir de los asientos de la hoja «Combinar1» de «Cierre AAAA.xlsx»:
 // cuenta de resultados analítica (mensual y comparativa con el año anterior, con o sin la venta del inmueble), balance,
 // fondo de maniobra y NOF (financiación de la compañía), capex y deuda con gastos financieros.
@@ -8,11 +8,18 @@ import { el, toast, exportarVista } from "../util.js";
 import { procesarCombinar, pygAnio, calcColumna, PYG_GRUPOS, PYG_CALC, suma, balanceAnio, MESES, MESES_L } from "./cierres_calc.js";
 import { BAL, PG, balancePGC, pygPGC } from "./cierres_pgc.js";
 
-const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", anio:null, hasta:null, vista:"mensual", inm:true,
-  balVista:"saldo", bancos:[], ab:new Map(), def:{}, msg:null, pgcVista:"acum", pgcVacias:false, reglas:null };
+const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", tabM:{ internos:"pyg", oficiales:"pygpgc" }, anio:null, hasta:null, vista:"mensual", inm:true,
+  bancos:[], ab:new Map(), def:{}, msg:null, pgcVista:"acum", pgcVacias:false, reglas:null };
 const fz = () => sb.schema("finanzas");
 const puedeEd = () => nivel("cierres") === "editar";
-const TABS = [["pyg","Cuenta de resultados analítica"],["pygpgc","Pérdidas y ganancias (PGC)"],["balpgc","Balance (PGC)"],["balance","Balance por estructura"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]];
+// Dos pantallas con los mismos datos: cierres internos (analítica) y cierres oficiales (estados según el PGC)
+const MODOS = {
+  internos: { ruta:"cierres", titulo:"Cierres mensuales internos", sub:"Cuenta de resultados analítica, fondo de maniobra y NOF, capex y deuda a partir de los asientos contables (hoja Combinar1 del fichero de cierre).",
+    tabs:[["pyg","Cuenta de resultados analítica"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
+  oficiales: { ruta:"cierres-oficiales", titulo:"Cierres oficiales", sub:"Pérdidas y ganancias y balance según el modelo normal del Plan General de Contabilidad, a partir de los mismos asientos contables.",
+    tabs:[["pygpgc","Pérdidas y ganancias (PGC)"],["balpgc","Balance (PGC)"]] },
+};
+const irA = (modo, tab) => { C.tabM[modo] = tab; if (location.hash !== "#" + MODOS[modo].ruta) location.hash = MODOS[modo].ruta; else render(); };
 
 // ---------- Formatos ----------
 const eur = v => { if (v == null || !isFinite(v)) return ""; const r = Math.round(v); if (!r) return Math.abs(v) < 0.005 ? "" : "0";
@@ -70,8 +77,13 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
     const hijos = !f.calc && filas[i + 1] && (filas[i + 1].niv || 0) > niv;
     const ab = hijos ? (C.ab.has(f.key) ? C.ab.get(f.key) : f.abrir != null && opts.tab && C.def[opts.tab] == null ? f.abrir : niv < defNiv) : true;
     const tr = el("tr", f.cls || null), td = el("td"); td.style.paddingLeft = (8 + 16 * niv) + "px";
-    if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Plegar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab));
-      b.addEventListener("click", () => { C.ab.set(f.key, !ab); render(); }); td.append(b); }
+    if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Agrupar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab));
+      b.addEventListener("click", () => {
+        C.ab.set(f.key, !ab);
+        // Al desplegar se ve solo el nivel siguiente: los subgrupos de dentro quedan agrupados
+        if (!ab) for (let j = i + 1; j < filas.length && (filas[j].niv || 0) > niv; j++){ const g = filas[j]; if (!g.calc && filas[j + 1] && (filas[j + 1].niv || 0) > (g.niv || 0)) C.ab.set(g.key, false); }
+        render();
+      }); td.append(b); }
     else td.style.paddingLeft = (8 + 16 * niv + 24) + "px";
     if (f.click){ const a = el("a","cie-lnk", f.lab); a.href = "#"; a.title = f.titleClick || "Ver los apuntes"; a.addEventListener("click", e => { e.preventDefault(); f.click(); }); td.append(a); }
     else td.append(document.createTextNode(f.lab));
@@ -113,7 +125,7 @@ function arbolDe(hojas, prefijo){
 }
 function botonesPlegar(acc, tab, defNiv){
   const d = el("button","btn small","Desplegar todo"); d.type = "button"; d.addEventListener("click", () => { C.ab = new Map(); C.def[tab] = 99; render(); });
-  const p = el("button","btn small","Plegar todo"); p.type = "button"; p.addEventListener("click", () => { C.ab = new Map(); C.def[tab] = 0; render(); });
+  const p = el("button","btn small","Agrupar todo"); p.type = "button"; p.addEventListener("click", () => { C.ab = new Map(); C.def[tab] = 0; render(); });
   acc.append(d, p); return C.def[tab] ?? defNiv;
 }
 const seg = (opts, val, on) => { const s = el("div","seg"); for (const [v, t, title] of opts){ const b = el("button", null, t); b.type = "button"; if (title) b.title = title; b.setAttribute("aria-pressed", String(val === v)); b.addEventListener("click", () => on(v)); s.append(b); } return s; };
@@ -123,9 +135,12 @@ const kpi = (t, v, s, cls) => { const d = el("div","kpi" + (cls ? " " + cls : ""
 const deltaTxt = (a, b, txt) => { const v = varf(a, b); return v == null ? { t:txt || "" } : { t:`${v > 0 ? "+" : ""}${pctf(v)} ${txt || ""}`.trim(), c: v > 0 ? "up" : v < 0 ? "down" : "" }; };
 
 // ---------- Pantalla ----------
-export function renderCierres(app){
-  document.title = "Cierres mensuales";
-  cabecera(app, "Cierres mensuales", "Cuenta de resultados analítica, balance, fondo de maniobra, capex y deuda a partir de los asientos contables (hoja Combinar1 del fichero de cierre).", { txt:"Finanzas" }, "cierres");
+export function renderCierres(app, modo = "internos"){
+  const M = MODOS[modo] || MODOS.internos, TABS = M.tabs;
+  if (!TABS.some(t => t[0] === C.tabM[modo])) C.tabM[modo] = TABS[0][0];
+  C.tab = C.tabM[modo];
+  document.title = M.titulo;
+  cabecera(app, M.titulo, M.sub, { txt:"Finanzas" }, "cierres");
   const box = el("div","pad cie"); box.style.paddingBottom = "32px"; app.append(box);
   if (!C.cargas){ if (!C.loading) cargarCargas(); box.append(el("div","card empty","Cargando…")); return; }
   if (!C.cargas.length){
@@ -148,12 +163,11 @@ export function renderCierres(app){
   if (cY) box.append(el("p","hint", `Datos del fichero «${cY.fichero || "Cierre " + Y}» (hoja Combinar1), cargado el ${fec((cY.cargado_en || "").slice(0,10))}: ${(+cY.filas || 0).toLocaleString("es-ES")} apuntes, cerrado hasta ${MESES_L[(cY.hasta_mes || 12) - 1]}. ${carga(Y - 1) ? `Se compara con ${Y - 1}.` : `No hay datos de ${Y - 1} para comparar: carga «Cierre ${Y - 1}.xlsx».`}`));
 
   const tabs = el("nav","tabs");
-  for (const [k, t] of TABS){ const a = el("a",null,t); a.href = "#cierres"; if (C.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); C.tab = k; render(); }); tabs.append(a); }
+  for (const [k, t] of TABS){ const a = el("a",null,t); a.href = "#" + M.ruta; if (C.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); C.tabM[modo] = k; render(); }); tabs.append(a); }
   box.append(tabs);
   const cont = el("div","cie-cont"); box.append(cont);
   if (!D(Y) || (carga(Y - 1) && !D(Y - 1))){ cont.append(el("div","card empty","Cargando los saldos…")); cargaBox(box); return; }
-  if (C.tab === "balance") tabBalance(cont, Y, H);
-  else if (C.tab === "balpgc") tabBalPGC(cont, Y, H);
+  if (C.tab === "balpgc") tabBalPGC(cont, Y, H);
   else if (C.tab === "pygpgc") tabPygPGC(cont, Y, H);
   else if (C.tab === "fm") tabFM(cont, Y, H);
   else if (C.tab === "capex") tabCapex(cont, Y, H);
@@ -177,6 +191,7 @@ function filasPyg(Y, Yp){
       filas.push({ key:"G|" + g, niv:0, lab:g, cls:"wk", grupo:g });
       for (const s of [...claves("S|" + g + "|")].sort(ord)){
         filas.push({ key:`S|${g}|${s}`, niv:1, lab:s, cls:"cie-n2" });
+        if (g.startsWith("E.")) filas.push({ key:`P|${g}|${s}`, niv:2, lab:"% s/ cifra de negocio", cls:"cie-pct", fmt:"pct", pctDe:`S|${g}|${s}` });
         const ctas = new Set(); for (const X of [P, Pp]) if (X) for (const [c, v] of X.cta) if (v.g1 === g && v.g2 === s) ctas.add(c);
         for (const c of [...ctas].sort()) filas.push({ key:"C|" + c, niv:2, lab:nomCta(c), cuenta:c });
       }
@@ -194,7 +209,7 @@ function tabPyg(box, Y, H){
   fi.classList.add("cie-inm"); fi.classList.toggle("off", !C.inm); fi.title = "Asientos de la venta del inmueble (beneficio por venta de inmovilizado y sus facturas). Excluirlos deja la cuenta de resultados de la actividad.";
   ctl.append(fi);
   const vi = el("button","btn small", `Ver asientos (${nInm})`); vi.type = "button"; vi.addEventListener("click", () => dlgInmueble(Y, Yp)); ctl.append(vi);
-  const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "pyg", 1); ctl.append(acc); box.append(ctl);
+  const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "pyg", 0); ctl.append(acc); box.append(ctl);
 
   // Indicadores del acumulado
   const col = (a, d, h, inm = C.inm) => { const P = pyg(a, inm); return P ? calcColumna(g => suma(P.m.get("G|" + g), d, h)) : null; };
@@ -226,6 +241,7 @@ function tabPyg(box, Y, H){
   const valor = (f, c, i) => {
     if (f.calc) return colCalc[i] ? colCalc[i][f.calc.id] : null;
     const P = pyg(c.a); if (!P) return null;
+    if (f.pctDe){ const A = colCalc[i] && colCalc[i].A, x = suma(P.m.get(f.pctDe), c.d, c.h); return A && x ? x / A : null; }
     const key = f.grupo ? "G|" + f.grupo : f.key; return suma(P.m.get(key), c.d, c.h);
   };
   for (const f of filas){
@@ -288,10 +304,10 @@ function tabBalPGC(box, Y, H){
       const lst = [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((a, b) => a[0].localeCompare(b[0]));
       if (lst.length) filas[filas.length - 1].abrir = false;
       for (const [c, a] of lst) filas.push({ key:`bp|${b.id}|${c}`, niv:b.niv + 1, lab: c === "PYG" ? "Gastos e ingresos del periodo (grupos 6 y 7)" : nomCta(c) + (como.get(c) ? ` (tratada como ${como.get(c)})` : ""), vals:a, cls:"cie-lin",
-        click: c === "PYG" ? () => { C.tab = "pygpgc"; render(); } : () => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo: BAL.find(x => x.id === b.id).lado === "A" ? 1 : -1, apertura:true }), titleClick: c === "PYG" ? "Ver la cuenta de pérdidas y ganancias" : null });
+        click: c === "PYG" ? () => irA("oficiales", "pygpgc") : () => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo: BAL.find(x => x.id === b.id).lado === "A" ? 1 : -1, apertura:true }), titleClick: c === "PYG" ? "Ver la cuenta de pérdidas y ganancias" : null });
     }
   }
-  tablaArbol(box, null, cols, filas, defNiv, { lab0:`Balance al cierre de ${MESES_L[H - 1]} de ${Y}`, tab:"balpgc", cls:"cie-pgc" });
+  tablaArbol(box, null, cols, filas, defNiv, { lab0:`Balance al cierre de ${MESES_L[H - 1]} de ${Y}`, tab:"balpgc", cls:"cie-pgc cie-estrecha" });
   box.append(el("p","hint", "Balance según el modelo normal del Plan General de Contabilidad, clasificando cada cuenta por su número (no por las agrupaciones del Excel). Por su saldo: tesorería acreedora → deudas con entidades de crédito; 551 y 5525 deudoras → otros activos financieros y acreedoras → otros pasivos financieros. Las retenciones y pagos a cuenta (473) van con los activos por impuesto corriente. En los cierres intermedios el resultado del año anterior aún sin aplicar (cuenta 129) va en «Resultados de ejercicios anteriores» y el del periodo en «Resultado del ejercicio»; en la columna del 31 de diciembre, la 129 es el resultado de ese año. Incluye la venta del inmueble. Pulsa ▸ en una partida para ver sus cuentas."));
 }
 function tabPygPGC(box, Y, H){
@@ -325,55 +341,22 @@ function tabPygPGC(box, Y, H){
     for (const [c, a] of lst){ const w = a.slice(); if (C.pgcVista !== "mensual" && Yp) w.push(a[0] - a[1], a[0] && a[1] ? (a[0] - a[1]) / Math.abs(a[1]) : null);
       filas.push({ key:`pp|${r.id}|${c}`, niv:r.niv + 1, lab:nomCta(c) + (como.get(c) ? ` (tratada como ${como.get(c)})` : ""), vals:w, cls:"cie-lin", click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:-1, pyg:true }) }); }
   }
-  tablaArbol(box, null, cols, filas, defNiv, { lab0:"Cuenta de pérdidas y ganancias", tab:"pygpgc", cls:"cie-pgc" });
+  tablaArbol(box, null, cols, filas, defNiv, { lab0:"Cuenta de pérdidas y ganancias", tab:"pygpgc", cls:"cie-pgc" + (C.pgcVista === "mensual" ? "" : " cie-estrecha") });
   box.append(el("p","hint","Cuenta de pérdidas y ganancias según el modelo normal del Plan General de Contabilidad, clasificando cada cuenta por su número (no por la analítica del Excel). Ingresos en positivo y gastos en negativo. Incluye la venta del inmueble (en la partida 11.b). Pulsa ▸ en una partida para ver sus cuentas."));
 }
 
-// ================= Balance =================
-// Signo de presentación: activo en positivo (debe) y pasivo / patrimonio en positivo (haber)
-const signoN1 = n1 => n1 === "PASIVO" ? -1 : 1;
 const esPyg = c => /^[67]/.test(c);
-function hojasBalance(Y, H, filtro, vals){
-  const B = bal(Y), hojas = new Map();
-  for (const [c, acu] of B.acu){
-    const k = cta(Y, c); if (!filtro(k, c)) continue;
-    const s = signoN1(k.n1), v = vals(acu, B.mov.get(c), c).map(x => x * s);
-    const pg = esPyg(c), key = pg ? "PYG|" + (k.n4 || "") : c;
-    const h = hojas.get(key);
-    if (h){ h.vals = h.vals.map((x, i) => x + v[i]); continue; }
-    hojas.set(key, { key, cuenta: pg ? null : c, lab: pg ? "Cuentas de gastos e ingresos (grupos 6 y 7)" : nomCta(c), vals:v, k,
-      ruta:[k.n1 || "Sin clasificar", k.n2 || "", k.n3 || "", k.n4 || ""].filter(Boolean), titleClick: pg ? "Ver la cuenta de resultados" : null });
-  }
-  return [...hojas.values()].filter(h => h.vals.some(x => Math.abs(x) >= 0.5));
-}
-function tabBalance(box, Y, H){
-  const ctl = el("div","ctrl cie-sub");
-  ctl.append(fld("Ver", seg([["saldo","Saldos a fin de mes"],["mov","Movimientos del mes"]], C.balVista, v => { C.balVista = v; render(); })));
-  const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "balance", 2); ctl.append(acc); box.append(ctl);
-  const saldo = C.balVista === "saldo";
-  const cols = saldo ? [{ lab:"Apertura", cls:"cie-acu" }, ...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y) }))]
-    : [...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y) })), { lab:`Total ${Y}`, cls:"cie-acu" }];
-  const vals = (acu, mov) => saldo ? acu.slice(0, H + 1) : [...mov.slice(1, H + 1), suma(mov, 1, H)];
-  const hojas = hojasBalance(Y, H, () => true, vals);
-  for (const h of hojas) h.click = h.cuenta ? () => dlgCuenta({ anio:Y, cuenta:h.cuenta, hasta:H, signo:signoN1(h.k.n1), apertura:true }) : () => { C.tab = "pyg"; render(); };
-  const { filas } = arbolDe(hojas, "bal");
-  // Comprobación: activo − pasivo (debe ser 0)
-  const tA = filas.find(f => f.niv === 0 && f.lab === "ACTIVO"), tP = filas.find(f => f.niv === 0 && f.lab === "PASIVO");
-  if (tA && tP){ const dif = tA.vals.map((x, i) => x - tP.vals[i]); const sinC = hojas.filter(h => h.ruta[0] === "Sin clasificar").map(h => h.cuenta || "grupos 6 y 7");
-    filas.push({ key:"dif", niv:0, lab:"Diferencia activo − pasivo (comprobación)", nota: dif.some(x => Math.abs(x) >= 1) && sinC.length ? `cuentas sin clasificar en TABLA ESTRUCTURAS: ${sinC.join(", ")}` : null, vals:dif.map(x => Math.abs(x) < 1 ? { t:"0" } : x), cls:"cie-pct", calc:true }); }
-  tablaArbol(box, null, cols, filas, defNiv, { lab0: saldo ? "Balance · saldo a fin de mes" : "Balance · movimiento del mes" });
-  box.append(el("p","hint", "Activo en positivo (saldo deudor) y patrimonio neto y pasivo en positivo (saldo acreedor). «Resultado del ejercicio» = gastos e ingresos del año hasta cada mes (sin el asiento de cierre). Pulsa una cuenta para ver sus apuntes."));
-}
-
 // ================= Fondo de maniobra y NOF =================
+// Balance PGC a fin de cada mes 0..H (0 = 31/12 del año anterior)
+function balancesMes(Y, H){ const como = comoDe(Y); return Array.from({ length:H + 1 }, (_, i) => balancePGC(saldosA(Y, i), { como, cierreAnterior: i === 0 })); }
 function seriesFM(Y, H){
   const B = bal(Y), s = { AC:Array(13).fill(0), PC:Array(13).fill(0), NOF:Array(13).fill(0), CAPEX:Array(13).fill(0), FP:Array(13).fill(0), END:Array(13).fill(0) };
+  // Fondo de maniobra con el activo y el pasivo corriente del balance según el PGC
+  balancesMes(Y, H).forEach((e, i) => { s.AC[i] = e.val.get("B") || 0; s.PC[i] = e.val.get("PC") || 0; });
   for (const [c, acu] of B.acu){
     const k = cta(Y, c);
     for (let i = 0; i <= 12; i++){
       const v = acu[i];
-      if (k.n2 === "2. ACTIVO CORRIENTE") s.AC[i] += v;
-      if (k.n2 === "3. PASIVO CORRIENTE") s.PC[i] -= v;
       const nof = (k.nof || "").replace(/\s+/g, "");
       if (nof.startsWith("1.")) s.NOF[i] += v; else if (nof.startsWith("2.")) s.CAPEX[i] += v; else if (nof.startsWith("3.")) s.FP[i] -= v; else if (nof.startsWith("4.")) s.END[i] -= v;
     }
@@ -410,28 +393,35 @@ function tabFM(box, Y, H){
   grafico(box, "Evolución mensual del fondo de maniobra y de las NOF", [{ lab:"Fondo de maniobra", vals:ix.map(i => S.FM[i]) }, { lab:"NOF", vals:ix.map(i => S.NOF[i]) }, { lab:"Endeudamiento", vals:ix.map(i => S.END[i]) }], et);
 
   const acc = el("div","ctrl cie-sub"); const a2 = el("div","acc"); const defNiv = botonesPlegar(a2, "fm", 1); acc.append(el("span","hint","Grupos desplegables: pulsa ▸ para ver el detalle por cuenta."), a2); box.append(acc);
-  // 1) Financiación de la compañía: empleos (NOF + capex) y recursos (fondos propios + endeudamiento)
+  // 1) Financiación de la compañía: aplicaciones (NOF + capex) y orígenes (fondos propios + endeudamiento)
   const B = bal(Y), hojas = [];
-  const GR = { "1":["Empleos","1. NOF (necesidades operativas de fondos)", 1], "2":["Empleos","2. Capex (activo no corriente)", 1], "3":["Recursos","3. Fondos propios", -1], "4":["Recursos","4. Endeudamiento financiero", -1] };
+  const GR = { "1":["Aplicaciones","1. NOF (necesidades operativas de fondos)", 1], "2":["Aplicaciones","2. Capex (activo no corriente)", 1], "3":["Orígenes","3. Fondos propios", -1], "4":["Orígenes","4. Endeudamiento financiero", -1] };
   const agrPyg = new Map();
   for (const [c, acu] of B.acu){
     const kk = cta(Y, c), n = (kk.nof || "").trim().slice(0, 1), g = GR[n]; if (!g) continue;
     const v = [acu[0], acu[H], acu[H] - acu[0]].map(x => x * g[2]);
-    if (esPyg(c)){ const key = "PYG"; const h = agrPyg.get(key); if (h){ h.vals = h.vals.map((x, i) => x + v[i]); } else { const x = { key, lab:"Resultado del ejercicio (grupos 6 y 7)", vals:v, ruta:[g[0], g[1], kk.n3 || "", kk.n4 || ""].filter(Boolean), click:() => { C.tab = "pyg"; render(); }, titleClick:"Ver la cuenta de resultados" }; agrPyg.set(key, x); hojas.push(x); } continue; }
+    if (esPyg(c)){ const key = "PYG"; const h = agrPyg.get(key); if (h){ h.vals = h.vals.map((x, i) => x + v[i]); } else { const x = { key, lab:"Resultado del ejercicio (grupos 6 y 7)", vals:v, ruta:[g[0], g[1], kk.n3 || "", kk.n4 || ""].filter(Boolean), click:() => irA("internos", "pyg"), titleClick:"Ver la cuenta de resultados" }; agrPyg.set(key, x); hojas.push(x); } continue; }
     hojas.push({ key:c, cuenta:c, lab:nomCta(c), vals:v, ruta:[g[0], g[1], kk.n3 || "", kk.n4 || ""].filter(Boolean), click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:g[2], apertura:true }) });
   }
   const { filas } = arbolDe(hojas.filter(h => h.vals.some(x => Math.abs(x) >= 0.5)), "fin");
-  tablaArbol(box, "Financiación de la compañía (empleos y recursos)", [{ lab:"Apertura" }, { lab:`Fin de ${MESES_L[H - 1]}`, cls:"cie-acu" }, { lab:"Variación", fmt:"dif" }], filas, defNiv, { lab0:"Empleos = recursos" });
-  // 2) Fondo de maniobra por meses
-  const hf = [];
-  for (const [c, acu] of B.acu){
-    const kk = cta(Y, c); const ac = kk.n2 === "2. ACTIVO CORRIENTE", pc = kk.n2 === "3. PASIVO CORRIENTE"; if (!ac && !pc) continue;
-    const s = ac ? 1 : -1; hf.push({ key:c, cuenta:c, lab:nomCta(c), vals:ix.map(i => acu[i] * s), ruta:[ac ? "Activo corriente" : "Pasivo corriente", kk.n3 || "", kk.n4 || ""].filter(Boolean), click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:s, apertura:true }) });
+  tablaArbol(box, "Financiación de la compañía (aplicaciones y orígenes)", [{ lab:"Apertura" }, { lab:`Fin de ${MESES_L[H - 1]}`, cls:"cie-acu" }, { lab:"Variación", fmt:"dif" }], filas, defNiv, { lab0:"Aplicaciones = orígenes" });
+  // 2) Fondo de maniobra por meses (activo y pasivo corriente del balance según el PGC)
+  const EB = balancesMes(Y, H), como = comoDe(Y), r2 = { filas:[] };
+  const dentro = b => b.id === "B" || b.id.startsWith("B.") || b.id === "PC" || b.id.startsWith("PC.");
+  const hojaB = new Set(BAL.filter((b, i) => !(BAL[i + 1] && BAL[i + 1].niv > b.niv)).map(b => b.id));
+  for (const b of BAL.filter(dentro)){
+    const v = ix.map(i => EB[i].val.get(b.id) || 0);
+    if (b.niv > 1 && v.every(x => Math.abs(x) < 0.5)) continue;
+    r2.filas.push({ key:"fmp|" + b.id, niv:b.niv - 1, lab:b.lab, vals:v, cls: b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null });
+    if (!hojaB.has(b.id)) continue;
+    const ctas = new Map(); EB.forEach((e, i) => { for (const x of e.det.get(b.id) || []){ const a = ctas.get(x.cuenta) || Array(H + 1).fill(0); a[i] += x.v; ctas.set(x.cuenta, a); } });
+    const s2 = b.lado === "A" ? 1 : -1;
+    for (const [c, a] of [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((x, y) => x[0].localeCompare(y[0])))
+      r2.filas.push({ key:`fmp|${b.id}|${c}`, niv:b.niv, lab:nomCta(c) + (como.get(c) ? ` (tratada como ${como.get(c)})` : ""), vals:a, cls:"cie-lin", click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:s2, apertura:true }) });
   }
-  const r2 = arbolDe(hf.filter(h => h.vals.some(x => Math.abs(x) >= 0.5)), "fm");
   r2.filas.push({ key:"fmcalc", niv:0, lab:"Fondo de maniobra (activo corriente − pasivo corriente)", vals:ix.map(i => S.FM[i]), cls:"cie-calc", calc:true });
-  tablaArbol(box, "Fondo de maniobra por meses", ix.map(i => ({ lab:et[i], cls: i === 0 ? "cie-acu" : null })), r2.filas, defNiv, { lab0:"Saldo a fin de mes" });
-  box.append(el("p","hint","NOF = existencias, clientes, administraciones, tesorería y periodificaciones menos proveedores, acreedores y otras deudas no financieras (columna «Nof» de la hoja). Capex = inmovilizado neto. Empleos (NOF + capex) = recursos (fondos propios + endeudamiento)."));
+  tablaArbol(box, "Fondo de maniobra por meses (balance según el PGC)", ix.map(i => ({ lab:et[i], cls: i === 0 ? "cie-acu" : null })), r2.filas, defNiv, { lab0:"Saldo a fin de mes" });
+  box.append(el("p","hint","NOF = existencias, clientes, administraciones, tesorería y periodificaciones menos proveedores, acreedores y otras deudas no financieras (columna «Nof» de la hoja). Capex = inmovilizado neto. Aplicaciones (NOF + capex) = orígenes (fondos propios + endeudamiento). El fondo de maniobra se calcula con el activo y el pasivo corriente del balance según el PGC."));
 }
 
 // ================= Capex =================
