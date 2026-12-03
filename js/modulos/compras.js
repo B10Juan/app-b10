@@ -1,5 +1,5 @@
 // APP B10 · Compras: análisis por proveedor de las facturas de compra (tabla ax.facturas_compras_lineas)
-import { sb, ctx, render, cabecera } from "../app.js";
+import { sb, ctx, render, cabecera, isAdmin } from "../app.js";
 import { el, toast, ddMulti, dLong, parseKey, xDate, fmtE, fmtN, fmtM, sheet, saveXlsx, safe, stamp } from "../util.js";
 
 const A = { prov:"", refs:[], gran:"mes", medida:"uds", moneda:"div", anio:"", per:null, openGroups:new Set(), _last:null };
@@ -163,9 +163,99 @@ function exportar(){
 
 /* ===================== Pestañas del módulo ===================== */
 function pestanas(app, activa){
-  const nav = el("nav","tabs pad"); nav.style.marginBottom = "14px";
+  const nav = el("nav","tabs pad"); nav.style.marginBottom = "4px";
   for (const [h,t] of [["compras","Análisis por proveedor"],["compras-ref","Análisis por referencia"]]){ const a = el("a",null,t); a.href = "#"+h; if (h === activa) a.setAttribute("aria-current","page"); nav.append(a); }
+  if (isAdmin()){   // escribir en las facturas solo lo permite la seguridad de la base de datos a los administradores
+    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
+    const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.style.marginLeft = "auto";
+    up.title = "Subir el fichero Lineas_facturas_compras de AX (hoja «Datos»)"; up.addEventListener("click", () => inp.click());
+    inp.addEventListener("change", () => { if (inp.files[0]) cargarFicheroFacturas(inp.files[0], inp); });
+    nav.append(up, inp);
+  }
   app.append(nav);
+  // fecha del fichero cargado
+  const info = el("p","hint pad"); info.style.cssText = "margin:0 0 12px;font-size:13px";
+  if (!FI.info){ if (!FI.cargando) cargarInfoFacturas(); info.textContent = "Comprobando el fichero cargado…"; }
+  else info.textContent = FI.info;
+  app.append(info);
+  if (FI.msg) { const m = el("p","hint pad",FI.msg); m.style.cssText = "margin:-6px 0 12px;font-weight:600"; app.append(m); }
+}
+
+/* ===================== Fichero de facturas: fecha y actualización ===================== */
+const FI = { info:null, cargando:false, msg:"" };
+const fD = s => s ? dLong(parseKey(String(s).slice(0,10))) : "";
+const fDH = s => { const d = new Date(s); return isNaN(d) ? "" : d.toLocaleString("es-ES",{ day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit" }).replace(".",""); };
+async function cargarInfoFacturas(){
+  FI.cargando = true;
+  try{
+    const [c, u] = await Promise.all([
+      sb.schema("core").from("cargas").select("fichero,periodo,filas,fecha_datos,cargado_en").eq("tipo","facturas_compra").eq("estado","ok").order("cargado_en",{ ascending:false }).limit(1),
+      sb.schema("ax").from("facturas_compras_lineas").select("factura_fecha,origen_fichero,cargado_en").order("factura_fecha",{ ascending:false }).limit(1),
+    ]);
+    const k = c.data && c.data[0], l = u.data && u.data[0];
+    if (!l) FI.info = "Todavía no hay facturas cargadas.";
+    else if (k) FI.info = `Fichero: ${k.fichero}${k.fecha_datos ? ` (guardado el ${fDH(k.fecha_datos)})` : ""} · subido a la app el ${fDH(k.cargado_en)} · última factura del ${fD(l.factura_fecha)}.`;
+    else FI.info = `Fichero: ${l.origen_fichero || "no consta"} · cargado el ${fDH(l.cargado_en)} · última factura del ${fD(l.factura_fecha)}.`;
+  } catch(e){ console.error(e); FI.info = "No se ha podido comprobar la fecha del fichero."; }
+  FI.cargando = false; render();
+}
+const S = v => { if (v == null) return null; if (v instanceof Date) return v.toISOString().slice(0,10); const s = String(v).trim(); return s && !/^#(REF|N\/A|VALUE|DIV\/0|NAME|NUM|NULL)/.test(s) && s !== "nan" ? s : null; };
+const N = v => { if (v == null || v === "") return null; const x = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
+const DT = v => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); if (isNaN(d) || d.getFullYear() < 1950) return null; const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
+const errTxt = e => !e ? "error desconocido" : [e.message, e.details, e.hint].filter(Boolean).join(" · ") + (e.code ? ` (código ${e.code})` : "");
+async function cargarFicheroFacturas(file, inp){
+  const set = t => { FI.msg = t; render(); };
+  let paso = "leer el fichero";
+  try{
+    inp.disabled = true; set("Leyendo el fichero…");
+    const wb = XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true, cellFormula:false, sheets:["Datos"] });
+    const ws = wb.Sheets["Datos"]; if (!ws) throw new Error("el fichero no tiene la hoja «Datos» (la exportación de líneas de facturas de compra de AX)");
+    const R = XLSX.utils.sheet_to_json(ws, { defval:null, raw:true });
+    const req = ["INVOICEACCOUNT","INVOICEID","INVOICEDATE","LINENUM","ITEMID","QTY","PURCHPRICE","CURRENCYCODE","LINEAMOUNT","LINEAMOUNTMST","INTERNALINVOICEID"];
+    const falta = req.filter(c => !R.length || !(c in R[0]));
+    if (falta.length) throw new Error(`no es el fichero de líneas de facturas de compra: en la hoja «Datos» faltan las columnas ${falta.join(", ")}`);
+    const vistos = new Map();
+    for (const r of R){
+      const fecha = DT(r.INVOICEDATE); if (!fecha || !S(r.INVOICEACCOUNT) || !S(r.INVOICEID) || N(r.LINENUM) == null) continue;
+      const g = S(r["Grupo Import"]);
+      const x = { proveedor_cuenta:S(r.INVOICEACCOUNT), proveedor_nombre:S(r.NAME), proveedor_alias:S(r.NAMEALIAS), factura_id:S(r.INVOICEID), factura_fecha:fecha, linea:N(r.LINENUM),
+        pais_destino:S(r.DESTCOUNTRYREGIONID), articulo_id:S(r.ITEMID), config_id:S(r.CONFIGID), talla_id:S(r.INVENTSIZEID), articulo_ref_proveedor:S(r.EXTERNALITEMID), articulo_descripcion:S(r.NAME2),
+        grupo_impuesto:S(r.TAXGROUP), moneda:S(r.CURRENCYCODE), unidad_precio:N(r.PRICEUNIT), cantidad:N(r.QTY), unidad_compra:S(r.PURCHUNIT), precio_compra:N(r.PURCHPRICE), descuento_pct:N(r.DISCPERCENT),
+        descuento_importe:N(r.DISCAMOUNT), importe_linea_divisa:N(r.LINEAMOUNT), importe_impuesto:N(r.TAXAMOUNT), pedido_compra:S(r.PURCHID), pedido_origen:S(r.ORIGPURCHID), factura_interna:S(r.INTERNALINVOICEID),
+        asiento:S(r.LEDGERVOUCHER), invent_dim_id:S(r.INVENTDIMID), fecha_inventario:DT(r.INVENTDATE), cantidad_inventario:N(r.INVENTQTY), importe_eur:N(r.LINEAMOUNTMST), familia_ban:S(r.BANFAMILYID),
+        tipo:S(r.TIPOID), familia:S(r.FAMILIAID), subfamilia:S(r.SUBFAMILIAID), grupo_articulo:S(r.ITEMGROUPID), cuenta_contable:S(r.LEDGERACCOUNTID),
+        cuenta_3d:S(r["3d"]) || (S(r.LEDGERACCOUNTID) ? S(r.LEDGERACCOUNTID).slice(0,3) : null), grupo_articulo_nombre:S(r["Descripición"] ?? r["Descripción"]), grupo_compra: g && g !== "0" ? g : null,
+        anio:+fecha.slice(0,4), mes:+fecha.slice(5,7), origen_fichero:file.name };
+      vistos.set([x.proveedor_cuenta, x.factura_id, x.factura_interna, x.linea].join("|"), x);   // una línea repetida en el Excel se guarda una sola vez
+    }
+    const rows = [...vistos.values()];
+    if (!rows.length) throw new Error("la hoja «Datos» no tiene líneas con fecha de factura");
+    const meses = [...new Set(rows.map(r => r.anio*100 + r.mes))].sort();
+    const desde = rows.reduce((m,r) => r.factura_fecha < m ? r.factura_fecha : m, "9999"), hasta = rows.reduce((m,r) => r.factura_fecha > m ? r.factura_fecha : m, "");
+    const imp = Math.round(rows.reduce((s,r) => s + (r.importe_eur || 0), 0)*100)/100;
+    const txtMes = k => `${MESES[k%100-1]} ${Math.floor(k/100)}`;
+    if (!confirm(`El fichero tiene ${rows.length.toLocaleString("es-ES")} líneas de facturas del ${fD(desde)} al ${fD(hasta)} (${fmtM(imp,"EUR",0)}).\n\n` +
+      `Se sustituirán las líneas de ${meses.length === 1 ? txtMes(meses[0]) : `${meses.length} meses (de ${txtMes(meses[0])} a ${txtMes(meses[meses.length-1])})`}. Los demás meses no se tocan.\n\n¿Continuar?`)){ FI.msg = ""; inp.disabled = false; inp.value = ""; render(); return; }
+    paso = "registrar la carga";
+    const anios = [...new Set(rows.map(r => r.anio))];
+    const c = await sb.schema("core").from("cargas").insert({ tipo:"facturas_compra", fichero:file.name, periodo:anios.join(", "), filas:rows.length, importe_total:imp, fecha_datos:new Date(file.lastModified || Date.now()).toISOString(), notas:"Carga desde la app" }).select("id").single();
+    if (c.error) throw c.error; const id = c.data.id;
+    // 1) se guardan las líneas: las que ya existían se actualizan y las nuevas se añaden (los datos anteriores no se quedan nunca a medias)
+    paso = "guardar las líneas";
+    for (let i = 0; i < rows.length; i += 500){ set(`Guardando líneas ${(i+1).toLocaleString("es-ES")}–${Math.min(i+500, rows.length).toLocaleString("es-ES")} de ${rows.length.toLocaleString("es-ES")}…`);
+      const r = await sb.schema("ax").from("facturas_compras_lineas").upsert(rows.slice(i, i+500).map(x => Object.assign({ carga_id:id, cargado_en:new Date().toISOString() }, x)), { onConflict:"proveedor_cuenta,factura_id,factura_interna,linea" });
+      if (r.error) throw r.error; }
+    // 2) se quitan las líneas de esos meses que ya no vienen en el fichero (anuladas o corregidas en AX)
+    paso = "quitar las líneas que ya no están en el fichero";
+    for (const k of meses){ set(`Revisando ${txtMes(k)}…`);
+      const d = await sb.schema("ax").from("facturas_compras_lineas").delete().eq("anio", Math.floor(k/100)).eq("mes", k%100).or(`carga_id.is.null,carga_id.neq.${id}`); if (d.error) throw d.error; }
+    FI.msg = `Hecho: ${rows.length.toLocaleString("es-ES")} líneas cargadas, facturas hasta el ${fD(hasta)}.`; toast("Facturas de proveedores actualizadas");
+    FI.info = null; D.provs = null; D.lineas = {}; DR.arts = null; DR.lineas = {};
+  } catch(e){
+    console.error(e);
+    FI.msg = `No se ha podido cargar (al ${paso}): ${errTxt(e)}.` + (paso === "guardar las líneas" ? " Parte de las líneas pueden haberse actualizado ya: vuelve a subir el mismo fichero." : paso === "leer el fichero" ? " No se ha cambiado nada." : "");
+  }
+  inp.disabled = false; inp.value = ""; render();
 }
 
 /* ===================== Análisis por referencia ===================== */
