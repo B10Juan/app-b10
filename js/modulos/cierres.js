@@ -17,8 +17,8 @@ const fz = () => sb.schema("finanzas");
 const puedeEd = () => nivel("cierres") === "editar";
 // Dos pantallas con los mismos datos: cierres internos (analítica) y cierres oficiales (estados según el PGC)
 const MODOS = {
-  internos: { ruta:"cierres", titulo:"Cierres internos", sub:"Cuenta de resultados analítica, fondo de maniobra y NOF, capex y deuda a partir de los asientos contables (hoja Combinar1 del fichero de cierre).",
-    tabs:[["pyg","Cuenta de resultados analítica"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
+  internos: { ruta:"cierres", titulo:"Cierres internos", sub:"Cuenta de resultados analítica, balance (el oficial, según el PGC), fondo de maniobra y NOF, capex y deuda a partir de los asientos contables (hoja Combinar1 del fichero de cierre).",
+    tabs:[["pyg","Cuenta de resultados analítica"],["balpgc","Balance (PGC)"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
   oficiales: { ruta:"cierres-oficiales", titulo:"Cierres oficiales", sub:"Pérdidas y ganancias y balance según el modelo normal del Plan General de Contabilidad, comparativa entre años y estado de origen y aplicación de fondos, a partir de los mismos asientos contables.",
     tabs:[["pygpgc","Pérdidas y ganancias (PGC)"],["balpgc","Balance (PGC)"],["comp","Comparativa"],["eoaf","EOAF (origen y aplicación de fondos)"]] },
 };
@@ -141,7 +141,7 @@ const deltaTxt = (a, b, txt) => { const v = varf(a, b); return v == null ? { t:t
 export function renderCierres(app, modo = "internos"){
   const M = MODOS[modo] || MODOS.internos, TABS = M.tabs;
   if (!TABS.some(t => t[0] === C.tabM[modo])) C.tabM[modo] = TABS[0][0];
-  C.tab = C.tabM[modo];
+  C.tab = C.tabM[modo]; C.modo = modo;
   document.title = M.titulo;
   cabecera(app, M.titulo, M.sub, { txt:"Finanzas" }, "cierres");
   const box = el("div","pad cie"); box.style.paddingBottom = "32px"; app.append(box);
@@ -311,7 +311,7 @@ function tabBalPGC(box, Y, H){
       const lst = [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((a, b) => a[0].localeCompare(b[0]));
       if (lst.length) filas[filas.length - 1].abrir = false;
       for (const [c, a] of lst) filas.push({ key:`bp|${b.id}|${c}`, niv:b.niv + 1, lab: c === "PYG" ? "Gastos e ingresos del periodo (grupos 6 y 7)" : nomCta(c) + (como.get(c) ? ` (tratada como ${como.get(c)})` : ""), vals:a, cls:"cie-lin",
-        click: c === "PYG" ? () => irA("oficiales", "pygpgc") : () => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo: BAL.find(x => x.id === b.id).lado === "A" ? 1 : -1, apertura:true }), titleClick: c === "PYG" ? "Ver la cuenta de pérdidas y ganancias" : null });
+        click: c === "PYG" ? () => (C.modo === "internos" ? irA("internos", "pyg") : irA("oficiales", "pygpgc")) : () => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo: BAL.find(x => x.id === b.id).lado === "A" ? 1 : -1, apertura:true }), titleClick: c === "PYG" ? "Ver la cuenta de pérdidas y ganancias" : null });
     }
   }
   tablaArbol(box, null, cols, filas, defNiv, { lab0:`Balance al cierre de ${MESES_L[H - 1]} de ${Y}`, tab:"balpgc", cls:"cie-pgc cie-estrecha" });
