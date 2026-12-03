@@ -1,0 +1,202 @@
+// APP B10 · Explicación de la app: qué hace cada área, módulo y apartado.
+// Es la fuente del panel «Qué hace este módulo» (pestaña con el lápiz, a la derecha de cada módulo)
+// y del módulo Administración › Explicación de la app (exportación completa a Word y PDF).
+//
+// AL AÑADIR UN MÓDULO NUEVO: añadir aquí su ficha en el área que toque, con las rutas (#…) que abre.
+//   rutas: lista de rutas; «prefijo*» vale para todas las que empiezan así (p. ej. "prov-*").
+//   resumen: una o dos frases. apartados: [{ t:"Nombre del apartado", d:"qué permite hacer" }].
+//   pronto:true si todavía no está construido.
+// Explicación de la app avisa de los módulos del menú que no tienen ficha.
+
+export const AYUDA_FECHA = "03/12/2026";
+
+export const AREAS = [
+  { id:"plan", titulo:"Plan Estratégico",
+    intro:"Seguimiento del plan estratégico de B10.",
+    modulos:[
+      { id:"plan", titulo:"Plan Estratégico", rutas:["plan"],
+        resumen:"Nos permite seguir el plan de acción del plan estratégico: qué hay que hacer, quién lo hace y cómo va.",
+        apartados:[
+          { t:"Estructura del plan", d:"Líneas estratégicas, acciones clave, actividades y tareas, cada una con su responsable." },
+          { t:"Seguimiento", d:"Estado de cada acción y tarea, con calendario y cronograma para ver qué va en plazo y qué va con retraso." },
+        ]},
+    ]},
+
+  { id:"operaciones", titulo:"Operaciones",
+    intro:"Compras a proveedores y planificación de las compras de importación.",
+    modulos:[
+      { id:"compras", titulo:"Facturas Proveed.", rutas:["compras","compras-ref"],
+        resumen:"Análisis de las facturas de compra a proveedores.",
+        apartados:[
+          { t:"Análisis por proveedor", d:"Nos permite ver la evolución de los consumos de cada proveedor por referencia." },
+          { t:"Análisis por referencia", d:"Nos permite ver a quién hemos comprado una referencia y qué cantidad, con el detalle hasta las facturas." },
+          { t:"Actualización", d:"Se actualiza subiendo el fichero Lineas_facturas_compras de AX con «Actualizar con Excel». La pantalla indica la fecha del fichero cargado." },
+        ]},
+      { id:"planificador", titulo:"Planificador de compras", rutas:["proveedores","planificador","prov-*"],
+        resumen:"Planificación de las compras de importación a partir de la venta estimada.",
+        apartados:[
+          { t:"Consulta por referencia", d:"Buscamos una referencia y nos dice qué proveedor o proveedores la traen." },
+          { t:"Consulta por proveedor", d:"Para planificar las entradas. Parte de la venta estimada y tiene en cuenta los plazos de entrega, las unidades por pallet y el stock de seguridad. La entrada se cuenta una semana después de la llegada a puerto, que es lo que tarda el despacho del contenedor." },
+        ]},
+      { id:"stock", titulo:"Evolución del stock", rutas:["stock"],
+        resumen:"Vista rápida del stock previsto por proveedor y semana.",
+        apartados:[
+          { t:"Semáforo por proveedor", d:"Para cada proveedor nos permite ver de un vistazo si hay ruptura (en rojo) o si estamos bajo mínimos (en amarillo) en algún artículo y hay que revisar si hacer un pedido." },
+        ]},
+      { id:"pagos", titulo:"Previsión de pagos import.", rutas:["pagos"],
+        resumen:"Pagos de importación que vienen según los pedidos planificados.",
+        apartados:[
+          { t:"Necesidad de financiación", d:"Nos permite ver qué líneas de financiación vamos a necesitar según la planificación de compras y la forma de pago de cada proveedor (adelantado, a la carga, 15 días antes de ETA…)." },
+        ]},
+    ]},
+
+  { id:"finanzas", titulo:"Finanzas",
+    intro:"Tesorería, cierres contables, presupuestos y márgenes.",
+    modulos:[
+      { id:"tesoreria_prov", seccion:"Tesorería", titulo:"Pagos a proveedores", rutas:["tesoreria-proveedores"],
+        resumen:"Facturas de proveedores pendientes de pago.",
+        apartados:[
+          { t:"Pendiente por proveedor y vencimiento", d:"Importes pendientes por proveedor y mes de vencimiento, separando lo vencido de lo que vence más adelante, con la forma de pago y el detalle de cada factura." },
+          { t:"Actualización", d:"Se actualiza subiendo el Excel de tesorería." },
+        ]},
+      { id:"tesoreria_cli", seccion:"Tesorería", titulo:"Cobros de clientes", rutas:["tesoreria-clientes"],
+        resumen:"Facturas de clientes pendientes de cobro y seguimiento de la gestión de cobro.",
+        apartados:[
+          { t:"Pendiente de cobro", d:"Importes pendientes por mercado, sistema de cobro y cliente, separados en vencidos y no vencidos por mes. Se filtra por estado (General, Remesa, Impago, Cartera, Dotación). También muestra el riesgo en remesas no vencidas." },
+          { t:"Ficha del cliente", d:"Facturas pendientes con su saldo acumulado y exportación del extracto a Excel." },
+          { t:"Gestión del cobro", d:"Se apuntan las gestiones (llamada, email, burofax, promesa de pago…) y la próxima acción con su fecha. La app avisa de las que tocan hoy o van con retraso." },
+          { t:"Actualización", d:"Se actualiza subiendo el Excel de transacciones abiertas de clientes de AX." },
+        ]},
+      { id:"presupuestos", titulo:"Presupuestos", rutas:["presupuesto*"],
+        resumen:"Nos permite crear varios presupuestos con nombre para cada año, partiendo de una base y cambiando partidas. Uno se marca como oficial.",
+        apartados:[
+          { t:"Resumen analítico", d:"El presupuesto por meses con la misma estructura que la cuenta analítica de Cierres, para poder compararlo con el real." },
+          { t:"Ventas", d:"Venta anual repartida por UEN y por meses según los días." },
+          { t:"Gastos variables", d:"Consumos, MOD, transportes, comisiones y promociones como % sobre las ventas, con la posibilidad de cambiarlo mes a mes." },
+          { t:"Personal de estructura", d:"Coste de cada persona por meses, con el real del año anterior como referencia." },
+          { t:"Gastos de explotación", d:"Cuentas 62x con su reparto mensual (constante, personalizado o como el año anterior)." },
+          { t:"Amortizaciones y extraordinarios", d:"La amortización anual se reparte en doce meses y los extraordinarios se meten a mano cada mes." },
+        ]},
+      { id:"cierres", seccion:"Cierres", titulo:"Cierres internos", rutas:["cierres"],
+        resumen:"Réplica del Power BI financiero a partir de los asientos contables del fichero de cierre.",
+        apartados:[
+          { t:"Cuenta de resultados analítica", d:"Resultado por grupos y subgrupos, mes a mes, con un botón para incluir o quitar la venta del inmueble." },
+          { t:"Fondo de maniobra y NOF", d:"Activo y pasivo corriente, y necesidades operativas de fondos (aplicaciones y orígenes)." },
+          { t:"Capex", d:"Inversiones del periodo." },
+          { t:"Deuda y financieros", d:"Evolución de la deuda y de los gastos financieros." },
+        ]},
+      { id:"cierres_oficiales", seccion:"Cierres", titulo:"Cierres oficiales", rutas:["cierres-oficiales"],
+        resumen:"Estados según el PGC, montados cuenta a cuenta, para presentar a terceros.",
+        apartados:[
+          { t:"Pérdidas y ganancias y balance (PGC)", d:"Estados oficiales del año y del mes elegido." },
+          { t:"Comparativa", d:"Comparación entre años con % sobre el total y variaciones." },
+          { t:"EOAF", d:"Cuadro de origen y aplicación de fondos." },
+          { t:"Exportar a PDF", d:"Informe en formato de presentación a bancos, eligiendo las páginas que se incluyen." },
+          { t:"Años", d:"Cada año se carga subiendo su fichero «Cierre AAAA.xlsx»." },
+        ]},
+      { id:"margenes", titulo:"Márgenes por producto", rutas:["margenes"],
+        resumen:"Venta, coste estándar de fabricación (materiales + MOD) y margen por producto.",
+        apartados:[
+          { t:"Análisis detalle", d:"Para un mes o el acumulado, venta, coste y margen. Se baja en árbol por UEN › grupo › familia › producto › artículo." },
+          { t:"Análisis evolución", d:"La evolución mes a mes de la venta, el coste y el margen, en euros y en %." },
+        ]},
+      { id:"inventario", titulo:"Inventario valorado", rutas:[], pronto:true,
+        resumen:"Valoración mensual del inventario.",
+        apartados:[
+          { t:"Valoración", d:"Las unidades salen de los movimientos de AX y el coste de la tipología de cada artículo (escandallo, acuerdo comercial, último coste…). Comprueba que las existencias iniciales del mes cuadran con las finales del anterior." },
+        ]},
+    ]},
+
+  { id:"personas", titulo:"Personas",
+    intro:"Plantilla, costes de personal, vacaciones y organización.",
+    modulos:[
+      { id:"rrhh", titulo:"Costes de personal", rutas:["personas-costes"],
+        resumen:"Coste de empresa por mes, sección, puesto y persona (nómina y ETT).",
+        apartados:[
+          { t:"Resumen", d:"Coste total de personal del mes por sección (nómina, prorrata de pagas, Seguridad Social y ETT), con los ajustes de vacaciones, bolsa de horas y días efectivos." },
+          { t:"Imputación por puestos", d:"Reparte el coste de la MOD entre los puestos de producción según las horas efectivas de cada persona." },
+          { t:"Cuadre y previsión", d:"Va de la nómina al coste imputado por sección o departamento y enseña la provisión acumulada de cada ajuste, que tiene que quedar a cero a final de año. Pulsando un importe se ve cómo se ha calculado." },
+          { t:"Por empleado", d:"Coste de cada trabajador, con filtros por departamento, sección y puesto, y con la opción de incluir o no las indemnizaciones y los ajustes." },
+          { t:"ETT", d:"Coste del personal de ETT." },
+        ]},
+      { id:"vacaciones", titulo:"Vacaciones", rutas:["vacaciones"],
+        resumen:"Gestión de las vacaciones para imputarlas bien en el coste de cada mes.",
+        apartados:[
+          { t:"Vacaciones", d:"Nos permite gestionar las vacaciones para poder imputar en los costes de cada mes la parte devengada y no disfrutada. Cuando se disfrutan cuentan en negativo. Para cada día se indica si son vacaciones del trabajador o de la empresa. Informe en PDF." },
+          { t:"Calendario laboral", d:"Para definir cada año el calendario laboral y los festivos (Planta y Oficinas), con los días de cierre." },
+        ]},
+      { id:"organigrama", titulo:"Organigrama", rutas:["organigrama"],
+        resumen:"Estructura de la empresa.",
+        apartados:[
+          { t:"Organigrama", d:"Dirección, apoyo a la dirección, pilares y departamentos, vistos como organigrama y exportables a PowerPoint." },
+        ]},
+      { id:"datos", titulo:"Introducción de datos", rutas:["datos"],
+        resumen:"Tablas maestras de personas y puestos, y evolución de la plantilla.",
+        apartados:[
+          { t:"Introducción de datos", d:"Para dar de alta y de baja a las personas y registrar las incidencias del mes." },
+          { t:"Evolución de la plantilla", d:"Por departamento y por trabajador: un cuadrante mensual de quién está de alta, de baja o en IT, con vistas propias que se pueden guardar." },
+          { t:"Maestros", d:"Maestro de personas y maestro de puestos de trabajo." },
+        ]},
+    ]},
+
+  { id:"comercial", titulo:"Comercial",
+    intro:"Demanda, rappels y CRM de clientes.",
+    modulos:[
+      { id:"demanda", titulo:"Análisis de la demanda", rutas:["demanda"],
+        resumen:"Evolución de los pedidos de venta desde 2023 a partir del diario de pedidos de AX.",
+        apartados:[
+          { t:"Seguimiento de la demanda", d:"Comparativa con el año anterior a la misma fecha, estacionalidad y reparto por país, grupo, UEN y familia." },
+          { t:"Clientes", d:"Clientes principales y su evolución." },
+          { t:"Cartera pendiente", d:"Pedidos pendientes de servir." },
+          { t:"Detalle de líneas", d:"Las líneas de pedido con todos sus datos." },
+        ]},
+      { id:"rappels", titulo:"Rappels de clientes", rutas:["rappels"],
+        resumen:"Nos permite calcular y provisionar el rappel de cada grupo (Ibergroup, Gamma…) o cliente a partir de la facturación y de las condiciones de su ficha para ese año.",
+        apartados:[
+          { t:"Ficha de condiciones", d:"Escalado del grupo, condiciones generales de los asociados, descuentos particulares y productos que computan pero no devengan. Los clientes nuevos del grupo entran solos." },
+          { t:"Cálculo y exportación", d:"Rappel del mes o acumulado, con exportación a Excel de un resumen y del detalle por factura para comunicarlo al cliente." },
+        ]},
+      { id:"crm_clientes", seccion:"CRM de clientes", titulo:"Tabla de clientes", rutas:["crm-clientes"],
+        resumen:"Maestro de clientes de AX.",
+        apartados:[
+          { t:"Tabla de clientes", d:"Clientes con municipio y provincia calculados a partir del código postal, condiciones de pago con su descripción y avisos de los datos que hay que corregir." },
+        ]},
+      { id:"crm_plantillas", seccion:"CRM de clientes", titulo:"Plantillas clientes", rutas:["crm-plantillas"],
+        resumen:"Acuerdos firmados con grupos y clientes, en PDF.",
+        apartados:[
+          { t:"Acuerdos", d:"Para guardar en PDF los acuerdos firmados con un grupo o con un cliente (condiciones, rappels, tarifas, contratos), con sus fechas de vigencia. Avisa cuando un acuerdo caduca o cuando se acerca el plazo de preaviso de la renovación tácita." },
+        ]},
+      { id:"crm_vista_cliente", seccion:"CRM de clientes", titulo:"Vista Cliente", rutas:[], pronto:true,
+        resumen:"Ficha completa del cliente.",
+        apartados:[
+          { t:"Ficha", d:"Contactos, condiciones comerciales, riesgo concedido frente al riesgo actual, incidencias SAT, consumos, cartera pendiente y visitas." },
+        ]},
+      { id:"crm_vista_oportunidad", seccion:"CRM de clientes", titulo:"Vista Oportunidad", rutas:[], pronto:true,
+        resumen:"Seguimiento de clientes potenciales.",
+        apartados:[]},
+    ]},
+
+  { id:"admin", titulo:"Administración",
+    intro:"Usuarios, permisos y documentación de la app.",
+    modulos:[
+      { id:"usuarios", titulo:"Usuarios y permisos", rutas:["usuarios"],
+        resumen:"Alta de usuarios y permisos por módulo.",
+        apartados:[
+          { t:"Usuarios", d:"Altas, contraseñas temporales y bajas." },
+          { t:"Permisos", d:"Sin acceso, lectura o edición en cada área, módulo y submódulo. Cada usuario solo ve lo que tiene permitido." },
+        ]},
+      { id:"explicacion", titulo:"Explicación de la app", rutas:["explicacion"],
+        resumen:"Descripción de lo que hace cada área, módulo y apartado de la app.",
+        apartados:[
+          { t:"Consulta", d:"Todas las fichas de la app en una sola pantalla, agrupadas por área." },
+          { t:"Exportar", d:"Descarga en Word o PDF de la explicación completa o de las áreas que se elijan." },
+        ]},
+    ]},
+];
+
+// Ficha del módulo que abre una ruta (o null)
+const casa = (patron, r) => patron.endsWith("*") ? r.startsWith(patron.slice(0, -1)) : r === patron;
+export function ayudaDeRuta(r){
+  for (const a of AREAS) for (const m of a.modulos) if (m.rutas.some(p => casa(p, r))) return { area:a, modulo:m };
+  return null;
+}
