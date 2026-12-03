@@ -1005,7 +1005,7 @@ function buscarArticulo(app){
 }
 
 /* ===== Resumen por proveedor: stock de seguridad y stock previsto ===== */
-const RS = { abiertos:new Set(), semanas:12, medida:"uds", tipo:"disp", q:"" };
+const RS = { abiertos:new Set(), semanas:12, medida:"uds", tipo:"disp", q:"", alertas:new Set() };   // alertas vacío = todos
 // Stock real = columna «Disponible» del fichero de AX; stock disponible = «Disponible real». Los negativos cuentan como cero.
 const stHoyRaw = p => RS.tipo === "real" ? (p.stockAX ? (p.stockReal || 0) : (p.stock || 0)) : (p.stock || 0);
 const stHoy = p => Math.max(0, stHoyRaw(p));
@@ -1036,12 +1036,26 @@ function resumenProveedores(app){
   const leg = el("div","rleg"); leg.append(el("span","l-under","bajo stock de seguridad"), el("span","l-neg","rotura"), el("span","l-low","cubre menos de 4 semanas"));
   const qs = el("input","rbusq"); qs.type = "search"; qs.placeholder = "Buscar referencia o descripción"; qs.value = RS.q; qs.dataset.k = "rs-q"; qs.setAttribute("aria-label","Buscar artículo por referencia o descripción");
   qs.addEventListener("input", () => { RS.q = qs.value; render(); });
-  ctl.append(qs, l0, l1, l2, allOpen, ex, leg); box.append(ctl);
+  const la = el("label"); la.append("Mostrar ");
+  const sa = el("div","seg alseg"); const ALS = [["","Todos"],["bajo","Bajo stock de seguridad"],["rotura","Rotura"],["cubre","Cubre < 4 semanas"]];
+  for (const [k,l] of ALS){ const b = el("button",null,l); b.type = "button"; b.setAttribute("aria-pressed", String(k ? RS.alertas.has(k) : !RS.alertas.size));
+    b.title = k ? "Pulsa varias opciones para ver los artículos que cumplen cualquiera de ellas" : "Todos los artículos";
+    b.addEventListener("click", () => { if (!k) RS.alertas.clear(); else RS.alertas.has(k) ? RS.alertas.delete(k) : RS.alertas.add(k); render(); }); sa.append(b); }
+  la.append(sa);
+  ctl.append(qs, la, l0, l1, l2, allOpen, ex, leg); box.append(ctl);
   const W = weeks(state.suppliers[0] ? state.suppliers[0]._id : "").slice(0, RS.semanas);
   const nq = x => (x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   const words = nq(RS.q).split(/\s+/).filter(Boolean);
   const coincide = p => !words.length || words.every(w => nq(`${p.codigo_ax||""} ${p.clave||""} ${p.name||""} ${p.model||""}`).includes(w));
-  const prodsRS = sid => prodsOf(sid).filter(coincide);
+  // alertas de cada artículo en las semanas que se ven (mismo criterio que los colores de la tabla)
+  const alertasDe = (p, sid) => { const Ws = weeks(sid), r = calc(p, sid), out = new Set(); if (p.extinguir) return out;
+    for (const w of W){ const i = Ws.findIndex(x => key(x) === key(w)); if (i < 0) continue; const raw = stPrevRaw(p, r.net[i], r, i), v = Math.max(0, raw);
+      if (raw < -1e-9) out.add("rotura"); else if (v < (p.ss || 0)) out.add("bajo"); }
+    if (stHoyRaw(p) < -1e-9) out.add("rotura");
+    if ((p.avg || 0) > 0 && (p.ss || 0) / p.avg < 4) out.add("cubre");
+    return out; };
+  const pasaAlerta = (p, sid) => { if (!RS.alertas.size) return true; const a = alertasDe(p, sid); return [...RS.alertas].some(x => a.has(x)); };
+  const prodsRS = sid => prodsOf(sid).filter(p => coincide(p) && pasaAlerta(p, sid));
   const sups = state.suppliers.filter(s => prodsRS(s._id).length).sort((a,b) => (a.name||"").localeCompare(b.name||""));
   const tw = el("div","rwrap"); const t = el("table","rtbl");
   // cabecera en dos niveles y títulos en dos renglones
@@ -1071,7 +1085,7 @@ function resumenProveedores(app){
     add(mon,"ss",upr.reduce((a,p) => a + (p.ss || 0), 0)); add(mon,"ssc",upr.reduce((a,p) => a + (p.ss || 0) * (p.price || 0), 0));
     add(mon,"st",upr.reduce((a,p) => a + Math.max(0, stHoy(p)), 0)); add(mon,"stc",upr.reduce((a,p) => a + Math.max(0, stHoy(p)) * (p.price || 0), 0));
     add(mon,"w",W.map((_,i) => un.reduce((a,x) => a + (RS.medida === "coste" ? (x.prev[i] || 0) * (x.p.price || 0) : (x.prev[i] || 0)), 0)));
-    const open = RS.abiertos.has(s._id) || words.length > 0;   // con búsqueda se ven los artículos directamente
+    const open = RS.abiertos.has(s._id) || words.length > 0 || RS.alertas.size > 0;   // con búsqueda o filtro se ven los artículos directamente
     const tr = el("tr","rsup"+(open?" open":"")); tr.title = open ? "Plegar" : "Ver los artículos"; tr.addEventListener("click", () => { open ? RS.abiertos.delete(s._id) : RS.abiertos.add(s._id); render(); });
     const c0 = el("td","l fix f1 sup"); c0.colSpan = 2; c0.append(el("span","chev", open ? "▾" : "▸"), el("b",null,s.name), el("small",null,` ${ps.length} art. · ${mon}`));
     tr.append(c0, cel(""), cel(""), cel(fmtN(ssU,0),"gsl"), cel(fmtC(ssC,mon)), cel(""), cel(fmtN(stU,0),"gsl"), cel(fmtC(stC,mon)));
@@ -1101,18 +1115,61 @@ function resumenProveedores(app){
     T.w.forEach((v,i) => fr.append(cel(RS.medida === "coste" ? fmtC(v,mon) : fmtN(v,0), "wk"+(i===0?" gsl":"")))); tf.append(fr); }
   t.append(tf); tw.append(t); box.append(tw);
   box.append(el("p","hint","Pulsa un proveedor para ver sus artículos. El stock de seguridad se puede cambiar aquí y se guarda en la planificación del proveedor. «Semanas que cubre» = stock de seguridad ÷ venta media semanal. El stock negativo (rotura) se valora como cero y se marca en rojo. Stock disponible = «Disponible real» del fichero de AX; stock real = «Disponible». Los totales se separan por moneda."));
-  RS._W = W; RS._sups = sups; RS._match = coincide;
-  if (!sups.length){ const tr = el("tr"), td = el("td","empty", "Ningún artículo coincide con la búsqueda."); td.colSpan = 9 + W.length; td.style.textAlign = "left"; tr.append(td); tb.append(tr); }
+  RS._W = W; RS._sups = sups; RS._prods = prodsRS;
+  if (!sups.length){ const tr = el("tr"), td = el("td","empty", RS.alertas.size ? "Ningún artículo cumple el filtro elegido." : "Ningún artículo coincide con la búsqueda."); td.colSpan = 9 + W.length; td.style.textAlign = "left"; tr.append(td); tb.append(tr); }
   app.append(box);
 }
-function exportResumen(){
-  const W = RS._W || [], wb = XLSX.utils.book_new();
-  const A = [["Proveedor","Moneda","Código","Descripción","Modelo","A extinguir","Precio","Venta media semanal","Stock seguridad","Coste stock seguridad","Semanas que cubre",RS.tipo==="real"?"Stock real":"Stock disponible",RS.tipo==="real"?"Coste stock real":"Coste stock disponible", ...W.map(w => `${wLabel(w)} ${dShort(w)}`)]];
-  for (const s of RS._sups || []){ const mon = cfg(s._id).moneda || "EUR", Ws = weeks(s._id);
-    for (const p of prodsOf(s._id).filter(RS._match || (() => true))){ const r = calc(p, s._id); const prev = W.map(w => { const i = Ws.findIndex(x => key(x) === key(w)); return i >= 0 ? Math.round(stPrev(p, r.net[i], r, i)*100)/100 : ""; });
-      A.push([s.name, mon, dispCode(p), p.name, p.model || "", p.extinguir ? "Sí" : "", p.price ?? "", p.avg ?? "", p.ss ?? "", p.ss != null && p.price != null ? Math.round(p.ss*p.price*100)/100 : "", p.avg ? Math.round((p.ss||0)/p.avg*10)/10 : "", stHoy(p), p.price != null ? Math.round(Math.max(0,stHoy(p))*p.price*100)/100 : "", ...prev]); } }
-  XLSX.utils.book_append_sheet(wb, sheet(A, [24,6,18,34,12,10,10,12,12,14,12,10,14, ...W.map(() => 9)]), "Resumen por proveedor");
-  saveXlsx(wb, `Resumen_stock_proveedores_${stamp()}.xlsx`);
+// Exportación con formato (ExcelJS): cabecera como el modelo «Resumen_stock_proveedores» y los colores de la tabla
+const EXCELJS_URL = "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js";
+async function cargarExcelJS(){
+  if (window.ExcelJS) return window.ExcelJS;
+  await new Promise((ok, ko) => { const sc = document.createElement("script"); sc.src = EXCELJS_URL; sc.onload = ok; sc.onerror = () => ko(new Error("no se pudo cargar la librería de Excel")); document.head.append(sc); });
+  return window.ExcelJS;
+}
+async function exportResumen(){
+  let ExcelJS; try { ExcelJS = await cargarExcelJS(); } catch(e){ toast(e.message); return; }
+  const W = RS._W || [], coste = RS.medida === "coste", real = RS.tipo === "real";
+  const wb = new ExcelJS.Workbook(); wb.creator = "APP B10"; wb.created = new Date();
+  const ws = wb.addWorksheet("Resumen por proveedor", { views:[{ state:"frozen", xSplit:4, ySplit:1 }] });
+  const H = ["Proveedor","Moneda","Código","Descripción","Modelo","Precio","Venta media semanal","Stock seguridad","Coste stock seguridad","Semanas que cubre",
+    real ? "Stock real" : "Stock disponible", real ? "Coste stock real" : "Coste stock disponible", ...W.map(w => `${wLabel(w)} ${dShort(w)}`)];
+  const anchos = [9.1,6.9,18.9,22.8,8.8,7.9,9.2,8.1,9.2,9.2,10.9,10.4]; ws.columns = H.map((_,i) => ({ width: anchos[i] || 10.2 }));
+  // cabecera: Calibri 10 negrita blanca sobre azul oscuro, ajustada en dos renglones, con autofiltro (igual que el modelo)
+  const hr = ws.addRow(H); hr.height = 35.25;
+  hr.eachCell(c => { c.font = { name:"Calibri", size:10, bold:true, color:{ argb:"FFFFFFFF" } }; c.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:"FF366092" } };
+    c.alignment = { wrapText:true, vertical:"middle" }; });
+  const F = { name:"Calibri", size:11 }, GRIS = { argb:"FF808080" };
+  const AMB = { type:"pattern", pattern:"solid", fgColor:{ argb:"FFFFEB9C" } }, ROJO = { type:"pattern", pattern:"solid", fgColor:{ argb:"FFFFC7CE" } };
+  let n = 0;
+  for (const s2 of RS._sups || []){ const mon = cfg(s2._id).moneda || "EUR", Ws = weeks(s2._id), mf = mon === "USD" ? '#,##0 "$"' : '#,##0 "€"', mf2 = mon === "USD" ? '#,##0.00 "$"' : '#,##0.00 "€"';
+    for (const p of (RS._prods ? RS._prods(s2._id) : prodsOf(s2._id))){
+      const r = calc(p, s2._id), hoy = stHoy(p), cv = p.avg ? Math.round((p.ss||0)/p.avg*10)/10 : null;
+      const idx = W.map(w => Ws.findIndex(x => key(x) === key(w)));
+      const raw = idx.map(i => i >= 0 ? stPrevRaw(p, r.net[i], r, i) : null), prev = raw.map(v => v == null ? null : Math.max(0, v));
+      const row = ws.addRow([s2.name, mon, dispCode(p), p.name + (p.extinguir ? " (a extinguir)" : ""), p.model || "", p.price ?? null, p.avg ?? null, p.ss ?? null,
+        p.ss != null && p.price != null ? Math.round(p.ss*p.price*100)/100 : null, cv, hoy, p.price != null ? Math.round(hoy*p.price*100)/100 : null,
+        ...prev.map(v => v == null ? null : Math.round((coste ? v*(p.price||0) : v)*100)/100)]);
+      row.eachCell({ includeEmpty:true }, c => { c.font = p.extinguir ? { ...F, italic:true, color:GRIS } : F; });
+      row.getCell(6).numFmt = mf2; row.getCell(7).numFmt = "#,##0.##"; row.getCell(8).numFmt = "#,##0"; row.getCell(9).numFmt = mf; row.getCell(10).numFmt = "0.0"; row.getCell(11).numFmt = "#,##0"; row.getCell(12).numFmt = mf;
+      if (!p.extinguir && cv != null && cv < 4){ const c = row.getCell(10); c.font = { ...F, bold:true, color:{ argb:"FFC00000" } }; c.note = "Cubre menos de 4 semanas de venta"; }
+      if (stHoyRaw(p) < -1e-9){ const c = row.getCell(11); c.fill = ROJO; c.font = { ...F, bold:true, color:{ argb:"FF9C0006" } }; c.note = `Rotura: faltan ${fmtN(-stHoyRaw(p),0)} uds (se valora como cero)`; }
+      raw.forEach((v,i) => { const c = row.getCell(13 + i); c.numFmt = coste ? mf : "#,##0"; if (v == null || p.extinguir) return;
+        if (v < -1e-9){ c.fill = ROJO; c.font = { ...F, bold:true, color:{ argb:"FF9C0006" } }; c.note = `Rotura: faltan ${fmtN(-v,0)} uds (se valora como cero)`; }
+        else if (v < (p.ss || 0)){ c.fill = AMB; c.font = { ...F, color:{ argb:"FF9C5700" } }; } });
+      n++;
+    }
+  }
+  ws.autoFilter = { from:{ row:1, column:1 }, to:{ row:1 + n, column:H.length } };
+  // leyenda
+  const lg = wb.addWorksheet("Leyenda"); lg.columns = [{ width:16 }, { width:70 }];
+  const lr = (t, d, fill, color, bold) => { const r = lg.addRow([t, d]); const c = r.getCell(1); if (fill) c.fill = fill; c.font = { ...F, bold:!!bold, color:{ argb:color || "FF000000" } }; r.getCell(2).font = F; };
+  lr("Exportado", `${new Date().toLocaleString("es-ES")} · ${real ? "stock real" : "stock disponible"} en ${coste ? "coste" : "unidades"} · ${W.length} semanas` + (RS.alertas.size ? ` · filtro: ${[...RS.alertas].map(a => ({ bajo:"bajo stock de seguridad", rotura:"rotura", cubre:"cubre < 4 semanas" })[a]).join(", ")}` : "") + (RS.q ? ` · búsqueda: «${RS.q}»` : ""));
+  lr("123", "Bajo stock de seguridad", AMB, "FF9C5700"); lr("0", "Rotura: stock negativo, se valora como cero (la nota de la celda indica cuántas unidades faltan)", ROJO, "FF9C0006", true);
+  lr("3,5", "En «Semanas que cubre»: el stock de seguridad cubre menos de 4 semanas de venta", null, "FFC00000", true); lr("Gris cursiva", "Artículo a extinguir", null, "FF808080");
+  const buf = await wb.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  const aEl = document.createElement("a"); aEl.href = url; aEl.download = `Resumen_stock_proveedores_${stamp()}.xlsx`;
+  document.body.append(aEl); aEl.click(); aEl.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 /* ===== Entradas manuales de almacén ===== */
