@@ -1223,3 +1223,9 @@ dialog.crmc-plazos .tblwrap{max-height:60vh}
 .crm-dlg .fc-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .crm-dlg .fc-bts{display:flex;gap:8px;flex-wrap:wrap}
 dialog.crmc-ficha table.crmc-fic{width:100%;table-layout:fixed}
+/* v0.33.2 · Rappels: nueva ficha eligiendo el grupo de la lista */
+.rap-nf{display:grid;gap:4px;margin:0 0 12px;font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.rap-nf select,.rap-nf input{width:100%;box-sizing:border-box;height:36px;border:1px solid var(--line-strong);border-radius:6px;padding:0 10px;background:var(--surface);font:inherit;font-size:14px;font-weight:400;color:var(--ink)}
+.rap-grid .rap-dato.ancho{grid-column:span 2}
+.rap-dato.ancho .rap-id{flex-wrap:nowrap}
+.rap-dato.ancho .rap-id select{min-width:0}
