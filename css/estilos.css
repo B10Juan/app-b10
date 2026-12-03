@@ -1201,3 +1201,25 @@ input.pin.pin-calc{color:var(--ink-2)}
 .mar-tbl td.mar-tot,.mar-tbl th.mar-tot{font-weight:700}
 .mar-tbl tr.cie-lin .cie-nota{display:inline-block;max-width:280px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}
 .mar .cie-h3{margin-top:22px}
+/* v0.33.0 · CRM › Tabla de clientes */
+.crmc-top{align-items:center}
+.crmc-top .crmc-msg{flex-basis:100%}
+.crmc-wrap{max-height:70vh}
+.crmc-tbl td{white-space:nowrap;font-size:13.5px}
+.crmc-tbl td.crmc-mail{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.crmc-tbl tbody tr{cursor:pointer}
+.crmc-tbl tbody tr:hover td{background:var(--surface-2)}
+.crmc-tbl tr.crmc-bloq td{color:var(--ink-3)}
+.crmc-tbl td.crmc-falta{color:var(--amber);font-style:italic}
+.crmc-tbl .tag{font-size:11.5px;padding:0 6px}
+dialog.crmc-ficha{max-width:720px}
+dialog.crmc-ficha h3{margin:14px 0 4px;font-size:15px}
+.crmc-fic th{width:200px;font-weight:600;color:var(--ink-2);background:transparent;position:static}
+.crmc-fic td small{color:var(--ink-3)}
+dialog.crmc-plazos{max-width:640px}
+dialog.crmc-plazos .tblwrap{max-height:60vh}
+.crmc-plazos tr.crmc-faltarow td{background:var(--amber-soft)}
+.crmc-plazos .crmc-ip{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:5px;padding:4px 8px;background:var(--surface-2)}
+.crm-dlg .fc-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.crm-dlg .fc-bts{display:flex;gap:8px;flex-wrap:wrap}
+dialog.crmc-ficha table.crmc-fic{width:100%;table-layout:fixed}
