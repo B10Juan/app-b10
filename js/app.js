@@ -33,7 +33,7 @@ export const puedeEditar = modulo => nivel(modulo) === "editar";
 
 // Módulos de la pantalla de inicio. Los que aún no están construidos aparecen como «Próximamente».
 const MODULOS = [
-  { codigo:"compras",      ruta:"compras",  titulo:"Compras", texto:"Dashboard de facturas de proveedores: análisis por proveedor y artículo, unidades, precios medios e importes.", clase:"buy", listo:true },
+  { codigo:"compras",      ruta:"compras",  titulo:"Facturas Proveed.", texto:"Dashboard de facturas de proveedores: análisis por proveedor y artículo, unidades, precios medios e importes.", clase:"buy", listo:true },
   { codigo:"planificador", ruta:"planificador", titulo:"Planificador de compras", texto:"Revisión de artículos por proveedor, pedidos lanzados y previsión de pagos de importaciones.", clase:"", listo:true, tambien:"pagos" },
   { codigo:"plan_accion",  ruta:"plan",     titulo:"Plan Estratégico", texto:"Seguimiento del plan estratégico: líneas estratégicas, acciones clave, actividades y tareas, con responsables, estados, calendario y cronograma.", listo:true },
   { codigo:"demanda",      ruta:"demanda",  titulo:"Análisis de la demanda", texto:"Evolución de los pedidos de venta desde 2023: comparativas por año, estacionalidad, clientes, productos, zonas y agentes, cartera pendiente y detalle de líneas.", clase:"buy", listo:true },
@@ -147,7 +147,7 @@ function estructuraMenu(r){
     { id:"inicio", ic:"inicio", ...m("Inicio", "#", true, r === "inicio") },
     { id:"plan", ic:"plan", ...m("Plan Estratégico", "#plan", nivel("plan_accion"), r === "plan") },
     { grupo:"operaciones", ic:"operaciones", txt:tituloArea("operaciones"), items:[
-      m("Compras", "#compras", nivel("compras"), r.startsWith("compras")),
+      m("Facturas Proveed.", "#compras", nivel("compras"), r.startsWith("compras")),
       m("Planificador de compras", "#proveedores", nivel("planificador"), r === "proveedores" || r === "planificador" || /^prov-/.test(r)),
       m("Evolución del stock", "#stock", nivel("planificador"), r === "stock"),
       m("Previsión de pagos import.", "#pagos", nivel("pagos"), r === "pagos"),
