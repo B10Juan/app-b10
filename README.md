@@ -235,6 +235,8 @@ v0.28.3: ficha más compacta: datos, rappel del grupo y condiciones generales en
 
 v0.28.4: una sola exportación con el formato «Listado_clientes»: hoja «Informe resumido» (cliente, NIF, columnas de la ficha y total) y hoja «Detalle por cliente» (cada cliente con sus líneas de factura debajo, agrupadas y plegables, con subtotales y total). Usa ExcelJS (cdnjs) para los formatos. El rappel de asociados llega también al cliente, producto y factura.
 
+v0.33.2 (migración 51): «Nueva ficha» abre un cuadro para elegir el grupo de la lista de SHOPGROUPID que hay en las facturas del año y del anterior (con clientes y facturación; los que ya tienen condiciones ese año salen desactivados). Al editar la ficha, el grupo también se elige en un desplegable (`comercial.rappel_grupos`).
+
 ## Finanzas · Cierres mensuales (v0.31.0, con PGC y reglas de cuentas)
 
 Réplica del Power BI «B10 Financiero» a partir de los asientos de la hoja «Combinar1» de «Cierre AAAA.xlsx».
