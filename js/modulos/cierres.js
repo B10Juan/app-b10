@@ -39,9 +39,33 @@ async function cargarCargas(){
   try{
     const { data, error } = await fz().from("cierre_cargas").select("*").order("anio", { ascending:false }); if (error) throw error;
     C.cargas = data;
+    await leerGrupos();
     if (data.length && (!C.anio || !data.some(c => c.anio === C.anio))){ C.anio = data[0].anio; C.hasta = data[0].hasta_mes || 12; }
   } catch(e){ console.error(e); toast("No se han podido cargar los cierres. ¿Está ejecutada la migración 48 y el esquema «finanzas» expuesto?"); C.cargas = []; C.error = true; }
   C.loading = false; render();
+}
+// ---------- Agrupación de la 629 (tabla cierre_grupos): nivel por encima de la cuenta en la analítica ----------
+async function leerGrupos(){
+  const { data, error } = await fz().from("cierre_grupos").select("cuenta,grupo").order("cuenta");
+  if (error){ console.warn(error); C.grupos = new Map(); C.gruposError = true; return; }
+  C.grupos = new Map(data.map(r => [r.cuenta, r.grupo])); C.gruposError = false;
+}
+// Prefijos (3 dígitos) que llevan agrupación: los de las cuentas de la tabla (629 y 631)
+const prefGrupos = () => new Set([...(C.grupos || new Map()).keys()].map(c => c.slice(0, 3)));
+// Grupo de una cuenta: el suyo o, si se trata como otra cuenta (regla «tratar como»), el de esa cuenta
+function grupoDe(a, c){
+  const G = C.grupos; if (!G || !G.size) return null;
+  if (G.has(c)) return G.get(c);
+  const k = cta(a, c), d = k.como || (cta(a - 1, c) || {}).como; if (d && G.has(d)) return G.get(d);
+  return null;
+}
+const necesitaGrupo = c => prefGrupos().has(c.slice(0, 3));
+// Cuentas de gastos de los años indicados que deberían tener agrupación y no la tienen
+function sinGrupo(anios){
+  const m = new Map();
+  for (const a of anios){ const P = a && pyg(a, true); if (!P) continue;
+    for (const c of P.cta.keys()) if (necesitaGrupo(c) && !grupoDe(a, c)) m.set(c, (m.get(c) || 0) + suma(P.m.get("C|" + c), 1, 12)); }
+  return [...m].sort((x, y) => x[0].localeCompare(y[0]));
 }
 async function cargarAnio(a){
   if (C.cargando.has(a) || C.datos.has(a)) return; C.cargando.add(a);
@@ -200,7 +224,19 @@ function filasPyg(Y, Yp){
         filas.push({ key:`S|${g}|${s}`, niv:1, lab:s, cls:"cie-n2" });
         if (g.startsWith("E.")) filas.push({ key:`P|${g}|${s}`, niv:2, lab:"% s/ cifra de negocio", cls:"cie-pct", fmt:"pct", pctDe:`S|${g}|${s}` });
         const ctas = new Set(); for (const X of [P, Pp]) if (X) for (const [c, v] of X.cta) if (v.g1 === g && v.g2 === s) ctas.add(c);
-        for (const c of [...ctas].sort()) filas.push({ key:"C|" + c, niv:2, lab:nomCta(c), cuenta:c });
+        // Agrupación de la 629: grupo por encima de las cuentas; las que deberían tenerlo y no lo tienen van a «Sin agrupar»
+        const porGrupo = new Map(), sueltas = [];
+        for (const c of [...ctas].sort()){
+          const gr = grupoDe(Y, c) || (Yp && grupoDe(Yp, c)) || (necesitaGrupo(c) ? "Sin agrupar" : null);
+          if (gr){ if (!porGrupo.has(gr)) porGrupo.set(gr, []); porGrupo.get(gr).push(c); } else sueltas.push(c);
+        }
+        const nomG = [...porGrupo.keys()].sort((a, b) => (a === "Sin agrupar") - (b === "Sin agrupar") || ord(a, b));
+        for (const gr of nomG){
+          const cs = porGrupo.get(gr);
+          filas.push({ key:`A|${g}|${s}|${gr}`, niv:2, lab:gr, cls: gr === "Sin agrupar" ? "cie-singrupo" : "cie-n3", sumaDe:cs.map(c => "C|" + c), title: gr === "Sin agrupar" ? "Cuentas sin agrupación: asígnales grupo en «Años y actualización de datos › Agrupación de la 629»" : null });
+          for (const c of cs) filas.push({ key:"C|" + c, niv:3, lab:nomCta(c), cuenta:c });
+        }
+        for (const c of sueltas) filas.push({ key:"C|" + c, niv:2, lab:nomCta(c), cuenta:c });
       }
     }
     PYG_CALC.filter(c => c.tras === L).forEach(calc);
@@ -248,6 +284,7 @@ function tabPyg(box, Y, H){
   const valor = (f, c, i) => {
     if (f.calc) return colCalc[i] ? colCalc[i][f.calc.id] : null;
     const P = pyg(c.a); if (!P) return null;
+    if (f.sumaDe) return f.sumaDe.reduce((t, k) => t + suma(P.m.get(k), c.d, c.h), 0);
     if (f.pctDe){ const A = colCalc[i] && colCalc[i].A, x = suma(P.m.get(f.pctDe), c.d, c.h); return A && x ? x / A : null; }
     const key = f.grupo ? "G|" + f.grupo : f.key; return suma(P.m.get(key), c.d, c.h);
   };
@@ -268,6 +305,15 @@ function tabPyg(box, Y, H){
   const sinG = new Map(); for (const x of D(Y).saldos) if (x.tipo === "E" && x.mes <= H && /^[67]/.test(x.cuenta) && !cta(Y, x.cuenta).g1 && (C.inm || !x.inmueble)) sinG.set(x.cuenta, (sinG.get(x.cuenta) || 0) - x.importe);
   const sg = [...sinG].filter(([, v]) => Math.abs(v) >= 0.5);
   if (sg.length) box.append(el("p","cie-aviso", `Cuentas de resultados sin agrupación analítica en «TABLA ESTRUCTURAS» (no salen arriba): ${sg.map(([c, v]) => `${nomCta(c)} (${eur(v)} €)`).join("; ")}. Asígnales G1/G2 en el Excel y vuelve a cargar el fichero.`));
+  // Cuentas de la 629/631 sin agrupación: salen en «Sin agrupar»
+  if (C.gruposError) box.append(el("p","cie-aviso", "No se ha podido leer la agrupación de la 629 (tabla cierre_grupos). ¿Está ejecutada la migración 53?"));
+  const sgr = sinGrupo([Y, Yp]);
+  if (sgr.length){
+    const p = el("p","cie-aviso", `${sgr.length === 1 ? "Hay 1 cuenta" : `Hay ${sgr.length} cuentas`} de los grupos ${[...prefGrupos()].sort().join(" y ")} sin agrupación (salen en «Sin agrupar»): ${sgr.map(([c]) => nomCta(c)).join("; ")}. `);
+    if (puedeEd()){ const b = el("button","btn small","Asignar grupo"); b.type = "button"; b.addEventListener("click", () => dlgGrupos(sgr.map(([c]) => c))); p.append(b); }
+    else p.append(document.createTextNode("Pide a quien mantiene los cierres que les asigne grupo."));
+    box.append(p);
+  }
   box.append(el("p","hint", "Importes en euros: ingresos en positivo y gastos en negativo (como «Importe PyG»). Los % de margen y costes son sobre la cifra de negocio; el EBITDA y el resultado, sobre los ingresos de explotación. Var. %: positivo = mejora el resultado. Pulsa una cuenta para ver los apuntes por proveedor y mes." + (C.inm ? "" : " Venta del inmueble EXCLUIDA: no cuentan los asientos de la venta (ni en este año ni en el de comparación).")));
 }
 
@@ -940,6 +986,7 @@ function cargaBox(box){
   inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], msg, inp); });
   d.append(inp, msg);
   reglasBox(d);
+  gruposBox(d);
   if (C.cargas && C.cargas.length){
     d.append(el("h4",null,"Años cargados"));
     const t = el("table","tbl cie-anios-t"), tb = el("tbody"); t.append(tb);
@@ -992,6 +1039,66 @@ function reglasBox(d){
     td.append(b); tr.append(td); tb.append(tr);
   }
   w.append(t);
+}
+// Mantenimiento de la agrupación de la 629 (tabla cierre_grupos). Se aplica al momento, sin volver a cargar ficheros.
+const nombreEnAnios = c => { for (const x of (C.cargas || [])){ const n = cta(x.anio, c).nombre; if (n) return n.trim(); } return ""; };
+const listaGrupos = () => [...new Set((C.grupos || new Map()).values())].sort((a, b) => a.localeCompare(b, "es"));
+async function guardarGrupos(filas){
+  const { error } = await fz().from("cierre_grupos").upsert(filas.map(f => ({ cuenta:f.cuenta, grupo:f.grupo, actualizado_en:new Date().toISOString() })));
+  if (error){ console.error(error); toast("No se ha podido guardar la agrupación."); return false; }
+  await leerGrupos(); return true;
+}
+function selGrupo(valor){
+  const w = el("span","cie-selgr"); const sc = el("select"); sc.append(new Option("— elige —", ""));
+  for (const g of listaGrupos()) sc.append(new Option(g, g)); sc.append(new Option("Nuevo grupo…", "_nuevo"));
+  const nu = el("input"); nu.placeholder = "Nombre del grupo"; nu.style.display = "none";
+  if (valor) sc.value = valor;
+  sc.addEventListener("change", () => { nu.style.display = sc.value === "_nuevo" ? "" : "none"; if (sc.value === "_nuevo") nu.focus(); });
+  w.append(sc, nu); w.valor = () => sc.value === "_nuevo" ? nu.value.trim() : sc.value; return w;
+}
+function gruposBox(d){
+  const w = el("div","cie-reglas"); d.append(w);
+  w.append(el("h4",null,"Agrupación de la 629"), el("p","hint","Grupo por encima de las cuentas contables en la cuenta de resultados analítica (cuentas 629 y 631). Se aplica al momento a todos los años, sin volver a cargar ficheros. Una cuenta que se trata como otra (regla «tratar como») toma el grupo de esa cuenta. Si aparece una cuenta nueva de estos grupos sin agrupación, sale en «Sin agrupar» y se avisa en la cuenta de resultados."));
+  if (C.gruposError){ w.append(el("p","cie-aviso","No se ha podido leer la tabla cierre_grupos: ejecuta la migración 53 en Supabase.")); return; }
+  const anios = (C.cargas || []).map(x => x.anio).filter(a => D(a));
+  const pend = sinGrupo(anios);
+  if (pend.length){
+    const p = el("p","cie-aviso", `${pend.length === 1 ? "1 cuenta sin agrupación" : `${pend.length} cuentas sin agrupación`}: ${pend.map(([c]) => nomCta(c)).join("; ")}. `);
+    const b = el("button","btn small","Asignar grupo"); b.type = "button"; b.addEventListener("click", () => dlgGrupos(pend.map(([c]) => c))); p.append(b); w.append(p);
+  }
+  const t = el("table","tbl cie-tbl"); const hr = el("tr"); for (const h of ["Cuenta","Descripción","Grupo",""]) hr.append(el("th",null,h)); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  for (const [c, g] of [...(C.grupos || new Map())].sort((x, y) => x[0].localeCompare(y[0]))){
+    const tr = el("tr"); tr.append(el("td",null,c), el("td",null,nombreEnAnios(c) || "—"));
+    const tdG = el("td"), sg = selGrupo(g); tdG.append(sg);
+    const tdB = el("td"); const bg = el("button","btn small","Guardar"), bq = el("button","btn small","Quitar"); bg.type = bq.type = "button";
+    bg.addEventListener("click", async () => { const v = sg.valor(); if (!v){ toast("Elige o escribe un grupo."); return; } if (await guardarGrupos([{ cuenta:c, grupo:v }])){ toast(`Cuenta ${c} → ${v}.`); render(); } });
+    bq.addEventListener("click", async () => { const { error } = await fz().from("cierre_grupos").delete().eq("cuenta", c); if (error){ toast("No se ha podido quitar."); return; } await leerGrupos(); toast(`Cuenta ${c} sin agrupación.`); render(); });
+    tdB.append(bg, bq); tr.append(tdG, tdB); tb.append(tr);
+  }
+  // Fila para añadir una cuenta
+  const tr = el("tr"); const ic = el("input"); ic.placeholder = "Nº de cuenta (9 dígitos)"; ic.inputMode = "numeric"; ic.maxLength = 9;
+  const nom = el("td","hint",""); ic.addEventListener("input", () => { nom.textContent = ic.value.length === 9 ? (nombreEnAnios(ic.value) || "no está en los años cargados") : ""; });
+  const sg = selGrupo(""); const tdA = el("td"); const ba = el("button","btn small","Añadir"); ba.type = "button";
+  ba.addEventListener("click", async () => { const c = ic.value.trim(), v = sg.valor(); if (!/^\d{9}$/.test(c)){ toast("La cuenta debe tener 9 dígitos."); return; } if (!v){ toast("Elige o escribe un grupo."); return; } if (await guardarGrupos([{ cuenta:c, grupo:v }])){ toast(`Cuenta ${c} → ${v}.`); render(); } });
+  const td0 = el("td"); td0.append(ic); const td2 = el("td"); td2.append(sg); tdA.append(ba); tr.append(td0, nom, td2, tdA); tb.append(tr);
+  w.append(t);
+}
+// Diálogo para asignar grupo a las cuentas que no lo tienen
+function dlgGrupos(cuentas){
+  const { dlg, f } = dialogo("dlgCieGrupos", "Asignar grupo a cuentas de la 629", "Elige el grupo de cada cuenta (o escribe uno nuevo). Se aplica al momento a todos los años.", "760px");
+  const t = el("table","tbl cie-tbl"); const hr = el("tr"); for (const h of ["Cuenta","Grupo"]) hr.append(el("th",null,h)); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb); const sels = [];
+  for (const c of cuentas){ const tr = el("tr"), td = el("td"), sg = selGrupo(""); td.append(sg); tr.append(el("td",null,nomCta(c)), td); tb.append(tr); sels.push([c, sg]); }
+  const bar = el("div","cie-dlgbar"); const no = el("button","btn","Cancelar"), si = el("button","btn small","Guardar"); no.type = si.type = "button"; bar.append(no, si);
+  f.append(t, bar);
+  no.addEventListener("click", () => dlg.close());
+  si.addEventListener("click", async () => {
+    const filas = sels.map(([c, sg]) => ({ cuenta:c, grupo:sg.valor() })).filter(x => x.grupo);
+    if (!filas.length){ toast("No has elegido ningún grupo."); return; }
+    if (await guardarGrupos(filas)){ dlg.close(); toast(`${filas.length} cuenta${filas.length === 1 ? "" : "s"} agrupada${filas.length === 1 ? "" : "s"}.`); render(); }
+  });
+  dlg.showModal();
 }
 // Cuentas sin estructura: propone la cuenta más parecida y devuelve las reglas elegidas (o null si se cancela)
 function dlgSinClasificar(lista){
