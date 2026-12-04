@@ -1318,3 +1318,4 @@ dialog.crmc-ficha table.crmc-fic{width:100%;table-layout:fixed}
 .kpis>.kpi{display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:0;align-content:start}
 .kpis>.kpi small{align-self:start}
 .kpis>.kpi b{align-self:end}
+.cie-tbl th.cie-gini,.cie-tbl td.cie-gini{padding-left:26px;border-left:1px solid var(--line,#e5e2dc)}
