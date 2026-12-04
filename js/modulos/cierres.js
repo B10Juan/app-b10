@@ -94,7 +94,11 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
   if (titulo) box.append(el("h3","cie-h3", titulo));
   const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl" + (opts.cls ? " " + opts.cls : "") + (cols.length <= 6 && !/cie-estrecha/.test(opts.cls || "") ? " cie-estrecha" : "")); w.append(t); // tablas de pocas columnas: ajustadas a la izquierda
   const th = t.createTHead();
-  if (opts.grupos){ const tr = el("tr","cie-gr"); tr.append(el("th")); for (const g of opts.grupos){ const x = el("th","n", g.lab); x.colSpan = g.n; tr.append(x); } th.append(tr); }
+  if (opts.grupos){
+    // Separación entre bloques de columnas: la primera columna de cada bloque (salvo el primero) lleva un margen y una línea a la izquierda
+    let n0 = 0; opts.grupos.forEach((g, gi) => { if (gi && cols[n0]) cols[n0] = { ...cols[n0], cls:((cols[n0].cls || "") + " cie-gini").trim() }; n0 += g.n; });
+    const tr = el("tr","cie-gr"); tr.append(el("th")); opts.grupos.forEach((g, gi) => { const x = el("th","n" + (gi ? " cie-gini" : ""), g.lab); x.colSpan = g.n; tr.append(x); }); th.append(tr);
+  }
   const hr = el("tr"); hr.append(el("th", null, opts.lab0 || "")); for (const c of cols){ const x = el("th","n" + (c.cls ? " " + c.cls : ""), c.lab); if (c.title) x.title = c.title; hr.append(x); } th.append(hr);
   const tb = el("tbody"); t.append(tb);
   let oculto = null;
