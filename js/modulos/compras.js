@@ -28,16 +28,35 @@ async function cargarProveedores(){
   D.cargandoProvs = false; render();
 }
 
+// Lee las líneas de varios proveedores a la vez (opción «Todos los proveedores») y las guarda por proveedor
+async function cargarLineasVarios(cods){
+  const falta = cods.filter(c => !D.lineas[c]); if (!falta.length) return;
+  D.cargandoTodos = true; const por = Object.fromEntries(falta.map(c => [c, []]));
+  for (let j = 0; j < falta.length; j += 60){ const grupo = falta.slice(j, j+60);
+    for (let i = 0; ; i += 1000){
+      const { data, error } = await sb.schema("ax").from("facturas_compras_lineas")
+        .select("proveedor_cuenta,factura_id,factura_fecha,articulo_id,articulo_descripcion,unidad_compra,cantidad,precio_compra,unidad_precio,importe_linea_divisa,moneda,importe_eur,linea,pedido_compra")
+        .in("proveedor_cuenta", grupo).order("id").range(i, i+999);
+      if (error){ toast("No se han podido cargar las facturas."); D.cargandoTodos = false; render(); return; }
+      for (const r of data) por[r.proveedor_cuenta].push(lineaDe(r));
+      if (data.length < 1000) break;
+    }
+  }
+  for (const c of falta) if (!D.lineas[c]) D.lineas[c] = por[c].sort((a,b) => a.fecha === b.fecha ? (a.fac === b.fac ? a.lin - b.lin : (a.fac < b.fac ? -1 : 1)) : (a.fecha < b.fecha ? -1 : 1));
+  D.cargandoTodos = false; render();
+}
+const lineaDe = r => ({ fac:r.factura_id, fecha:r.factura_fecha, ped:r.pedido_compra || "", lin:+r.linea, item:r.articulo_id || "(sin artículo)", desc:(r.articulo_descripcion||"").split(" | ")[0],
+  ud:r.unidad_compra, qty:+r.cantidad, pu:+r.precio_compra/((+r.unidad_precio)||1), imp:+r.importe_linea_divisa, mon:r.moneda, eur:+r.importe_eur, prov:r.proveedor_cuenta });
+
 // Lee todas las líneas de un proveedor, de 1.000 en 1.000
 async function cargarLineas(cod){
   D.cargando[cod] = true; const out = [];
   for (let i = 0; ; i += 1000){
     const { data, error } = await sb.schema("ax").from("facturas_compras_lineas")
-      .select("factura_id,factura_fecha,articulo_id,articulo_descripcion,unidad_compra,cantidad,precio_compra,unidad_precio,importe_linea_divisa,moneda,importe_eur,linea,pedido_compra")
+      .select("proveedor_cuenta,factura_id,factura_fecha,articulo_id,articulo_descripcion,unidad_compra,cantidad,precio_compra,unidad_precio,importe_linea_divisa,moneda,importe_eur,linea,pedido_compra")
       .eq("proveedor_cuenta", cod).order("factura_fecha").order("factura_id").order("linea").range(i, i+999);
     if (error){ toast("No se han podido cargar las facturas."); break; }
-    for (const r of data) out.push({ fac:r.factura_id, fecha:r.factura_fecha, ped:r.pedido_compra || "", lin:+r.linea, item:r.articulo_id || "(sin artículo)", desc:(r.articulo_descripcion||"").split(" | ")[0],
-      ud:r.unidad_compra, qty:+r.cantidad, pu:+r.precio_compra/((+r.unidad_precio)||1), imp:+r.importe_linea_divisa, mon:r.moneda, eur:+r.importe_eur });
+    for (const r of data) out.push(lineaDe(r));
     if (data.length < 1000) break;
   }
   D.lineas[cod] = out; D.cargando[cod] = false; render();
@@ -56,18 +75,24 @@ export function renderCompras(app){
   const segOrigen = seg(ORIGENES, A.origen, v => { A.origen = v; A.refs = []; A.per = null; A.anio = ""; ctx.ui.dd = null; render(); });
   segOrigen.title = "Según el grupo de impuestos de las facturas en AX (IMPORT, INTRAC o NORMAL); sin ese dato, los proveedores en otra moneda cuentan como importación";
   if (!provs.length){ const c0 = el("div","ctrl"); const d0 = el("div","fld"); d0.append(el("span",null,"Origen"), segOrigen); c0.append(d0); box.append(c0, el("div","card empty","No hay proveedores de este origen.")); return; }
-  if (!A.prov || !provs.some(p => p.cod===A.prov)) A.prov = provs[0].cod;
-  const prov = provs.find(p => p.cod===A.prov);
+  if (!A.prov || (A.prov !== "*" && !provs.some(p => p.cod===A.prov))) A.prov = provs[0].cod;
+  const todos = A.prov === "*", nomOrigen = { imp:"importación", intra:"intracomunitarios", nac:"nacionales" }[A.origen];
+  const prov = todos ? { cod:"todos", nombre:`Todos los proveedores${nomOrigen ? " " + nomOrigen : ""}`, mon:"EUR" } : provs.find(p => p.cod===A.prov);
+  A._nom = Object.fromEntries(D.provs.map(p => [p.cod, p.nombre.replace(/@+$/,"")]));
   const ui = ctx.ui;
 
   // Controles
   const c = el("div","ctrl");
   const fs = (lab,node) => { const isSel = node.tagName==="SELECT"; const d = el(isSel?"label":"div","fld"); d.append(isSel?lab:el("span",null,lab), node); return d; };
-  const sp = el("select"); for (const p of provs){ const o = el("option",null,`${p.nombre} (${p.cod}) · ${fmtE(p.eur)}`); o.value = p.cod; sp.append(o); } sp.value = A.prov;
+  const sp = el("select");
+  { const o = el("option",null,`Todos los proveedores (${provs.length}) · ${fmtE(provs.reduce((a,p) => a + p.eur, 0))}`); o.value = "*"; sp.append(o); }
+  for (const p of provs){ const o = el("option",null,`${p.nombre} (${p.cod}) · ${fmtE(p.eur)}`); o.value = p.cod; sp.append(o); } sp.value = A.prov;
   sp.addEventListener("change", () => { A.prov = sp.value; A.refs = []; A.per = null; A.anio = ""; ui.dd = null; render(); });
   c.append(fs("Origen", segOrigen), fs("Proveedor", sp));
-  const L = D.lineas[A.prov];
-  if (!L){ box.append(c); if (!D.cargando[A.prov]) cargarLineas(A.prov); box.append(el("div","card empty","Cargando facturas del proveedor…")); return; }
+  const L = todos ? (provs.every(p => D.lineas[p.cod]) ? provs.flatMap(p => D.lineas[p.cod]) : null) : D.lineas[A.prov];
+  if (!L){ box.append(c);
+    if (todos){ if (!D.cargandoTodos) cargarLineasVarios(provs.map(p => p.cod)); box.append(el("div","card empty",`Cargando las facturas de ${provs.length} proveedores…`)); return; }
+    if (!D.cargando[A.prov]) cargarLineas(A.prov); box.append(el("div","card empty","Cargando facturas del proveedor…")); return; }
 
   const years = [...new Set(L.map(l => l.fecha.slice(0,4)))].sort();
   const sy = el("select"); const o0 = el("option",null,"Todos"); o0.value = ""; sy.append(o0); for (const y of years){ const o = el("option",null,y); o.value = y; sy.append(o); }
@@ -91,7 +116,7 @@ export function renderCompras(app){
 
   // Indicadores
   const k = el("div","kpis"); const kp = (t,v) => { const d = el("div","kpi"); d.append(el("small",null,t), el("b",null,v)); return d; };
-  k.append(kp("Importe", fmtM(sel.reduce((a,l)=>a+imp(l),0), mon, 0)), kp("Facturas", String(new Set(sel.map(l=>l.fac)).size)), kp("Artículos", String(new Set(sel.map(l=>l.item)).size)),
+  k.append(kp("Importe", fmtM(sel.reduce((a,l)=>a+imp(l),0), mon, 0)), kp("Facturas", String(new Set(sel.map(l=>l.prov+"|"+l.fac)).size)), kp("Artículos", String(new Set(sel.map(l=>l.item)).size)),
     kp("Líneas", String(sel.length)), kp("Última factura", sel.length ? dLong(parseKey(sel.map(l=>l.fecha).sort().pop())) : "—"));
   box.append(k);
 
@@ -141,7 +166,7 @@ export function renderCompras(app){
     if (A.refs.length) fb.append(el("span","tag neutral", A.refs.length===1 ? `Artículo ${A.refs[0]}` : `${A.refs.length} artículos`));
     if (A.per){ fb.append(el("span","tag pend", `Periodo ${perLabel(A.per, A.gran)}`)); const qb = el("button","btn small","Quitar periodo"); qb.addEventListener("click", () => { A.per = null; render(); }); fb.append(qb); }
     const cb = el("button","btn small","Ver todo"); cb.addEventListener("click", () => { A.per = null; A.refs = []; render(); }); fb.append(cb);
-    const nf = new Set(detSel.map(l => l.fac)).size;
+    const nf = new Set(detSel.map(l => l.prov + "|" + l.fac)).size;
     fb.append(el("span","cnt", `${detSel.length} ${detSel.length===1?"línea":"líneas"} en ${nf} ${nf===1?"factura":"facturas"}`)); box.append(fb);
   }
   const dw = el("div","tblwrap"); dw.style.maxHeight = "70vh"; const dt = el("table","tbl det");
@@ -155,7 +180,7 @@ export function renderCompras(app){
     if (!open) continue;
     for (const l of detSel.filter(x => x.item===r.item).sort((a,b) => a.fecha<b.fecha?1:-1)){
       const tr = el("tr", l.qty<0 || imp(l)<0 ? "neg" : ""); const pu = useEur && l.qty ? l.eur/l.qty : l.pu;
-      tr.append(el("td",null,dLong(parseKey(l.fecha))), el("td",null,l.fac), el("td",null,l.item), el("td",null,l.desc), el("td",null,l.ud||""), el("td","n",fmtN(l.qty)), el("td","n",fmtM(pu,mon,2)), el("td","n",fmtM(imp(l),mon,2)));
+      tr.append(el("td",null,dLong(parseKey(l.fecha))), el("td",null, prov.cod === "todos" ? `${l.fac} · ${A._nom[l.prov] || l.prov}` : l.fac), el("td",null,l.item), el("td",null,l.desc), el("td",null,l.ud||""), el("td","n",fmtN(l.qty)), el("td","n",fmtM(pu,mon,2)), el("td","n",fmtM(imp(l),mon,2)));
       dbody.append(tr);
     }
   }
@@ -168,25 +193,26 @@ export function renderCompras(app){
 // Vista agrupada por facturas: una fila por factura, que se despliega para ver sus líneas
 function vistaFacturas(box, sel, mon, useEur, imp, prov){
   const fm = new Map();
-  for (const l of sel){ const f = fm.get(l.fac) || { fac:l.fac, fecha:l.fecha, peds:new Set(), lineas:[], i:0 }; if (l.ped) f.peds.add(l.ped); f.lineas.push(l); f.i += imp(l); if (l.fecha > f.fecha) f.fecha = l.fecha; fm.set(l.fac, f); }
+  for (const l of sel){ const k = l.prov + "|" + l.fac; const f = fm.get(k) || { k, fac:l.fac, nom:A._nom[l.prov] || l.prov, fecha:l.fecha, peds:new Set(), lineas:[], i:0 }; if (l.ped) f.peds.add(l.ped); f.lineas.push(l); f.i += imp(l); if (l.fecha > f.fecha) f.fecha = l.fecha; fm.set(k, f); }
+  const varios = prov.cod === "todos";
   const facs = [...fm.values()].sort((a,b) => a.fecha === b.fecha ? (a.fac < b.fac ? 1 : -1) : (a.fecha < b.fecha ? 1 : -1));
   const h = el("div","prow"); h.style.cssText = "margin:6px 0 10px;align-items:center";
   h.append(el("h2","sec","Facturas")); h.lastChild.style.margin = "0";
-  const todas = facs.length && facs.every(f => A.openFac.has(f.fac));
+  const todas = facs.length && facs.every(f => A.openFac.has(f.k));
   const bt = el("button","btn small", todas ? "Plegar todas" : "Desplegar todas"); bt.type = "button";
-  bt.addEventListener("click", () => { if (todas) A.openFac.clear(); else facs.forEach(f => A.openFac.add(f.fac)); render(); });
+  bt.addEventListener("click", () => { if (todas) A.openFac.clear(); else facs.forEach(f => A.openFac.add(f.k)); render(); });
   h.append(bt, el("span","cnt", `${facs.length} ${facs.length === 1 ? "factura" : "facturas"} · ${sel.length} ${sel.length === 1 ? "línea" : "líneas"}${A.refs.length ? " · solo las líneas de los artículos elegidos" : ""}`));
   box.append(h);
   const dw = el("div","tblwrap"); dw.style.maxHeight = "75vh"; const dt = el("table","tbl det");
   const dh = el("thead"), dr = el("tr"); for (const [x,cl] of [["Factura",""],["Pedido",""],["Artículo",""],["Descripción",""],["Unidad",""],["Cantidad","n"],[`Precio (${mon})`,"n"],[`Total (${mon})`,"n"]]) dr.append(el("th",cl,x)); dh.append(dr); dt.append(dh);
   const tb = el("tbody");
   for (const f of facs){
-    const open = A.openFac.has(f.fac);
+    const open = A.openFac.has(f.k);
     const g = el("tr","grp"); g.title = open ? "Plegar la factura" : "Ver las líneas de la factura";
-    const td = el("td"); td.colSpan = 7; td.append(`${open ? "▾" : "▸"} ${dLong(parseKey(f.fecha))}  ·  ${f.fac}`);
+    const td = el("td"); td.colSpan = 7; td.append(`${open ? "▾" : "▸"} ${dLong(parseKey(f.fecha))}  ·  ${f.fac}${varios ? "  ·  " + f.nom : ""}`);
     td.append(el("small",null, `${f.peds.size ? "pedido " + [...f.peds].join(", ") + " · " : ""}${f.lineas.length} ${f.lineas.length === 1 ? "línea" : "líneas"}`));
     g.append(td, el("td","n"+(f.i < 0 ? " neg" : ""), fmtM(f.i, mon, 2)));
-    g.addEventListener("click", () => { open ? A.openFac.delete(f.fac) : A.openFac.add(f.fac); render(); }); tb.append(g);
+    g.addEventListener("click", () => { open ? A.openFac.delete(f.k) : A.openFac.add(f.k); render(); }); tb.append(g);
     if (!open) continue;
     for (const l of f.lineas.sort((a,b) => a.lin - b.lin)){
       const tr = el("tr", l.qty < 0 || imp(l) < 0 ? "neg" : ""); const pu = useEur && l.qty ? l.eur/l.qty : l.pu;
@@ -204,12 +230,12 @@ function exportar(){
   const X = A._last; if (!X) return;
   if (X.fac){   // agrupado por facturas
     const wb = XLSX.utils.book_new(), im = l => X.useEur ? l.eur : l.imp, r2 = v => Math.round(v*100)/100;
-    const F = [[`Proveedor: ${X.prov.nombre} (${X.prov.cod})`], [`Importes en ${X.mon}`], [], ["Fecha factura","Nº factura","Pedido","Líneas",`Total (${X.mon})`]];
-    for (const f of X.facs) F.push([xDate(parseKey(f.fecha)), f.fac, [...f.peds].join(", "), f.lineas.length, r2(f.i)]);
-    XLSX.utils.book_append_sheet(wb, sheet(F, [13,20,16,8,14]), "Facturas");
-    const Dt = [["Fecha factura","Nº factura","Pedido","Artículo","Descripción","Unidad","Cantidad",`Precio (${X.mon})`,`Total línea (${X.mon})`]];
-    for (const f of X.facs) for (const l of [...f.lineas].sort((a,b) => a.lin - b.lin)) Dt.push([xDate(parseKey(l.fecha)), l.fac, l.ped, l.item, l.desc, l.ud || "", l.qty, X.useEur && l.qty ? Math.round(l.eur/l.qty*10000)/10000 : Math.round(l.pu*10000)/10000, im(l)]);
-    XLSX.utils.book_append_sheet(wb, sheet(Dt, [13,20,16,18,44,8,10,14,14]), "Detalle");
+    const F = [[`Proveedor: ${X.prov.nombre} (${X.prov.cod})`], [`Importes en ${X.mon}`], [], ["Fecha factura","Nº factura","Proveedor","Pedido","Líneas",`Total (${X.mon})`]];
+    for (const f of X.facs) F.push([xDate(parseKey(f.fecha)), f.fac, f.nom, [...f.peds].join(", "), f.lineas.length, r2(f.i)]);
+    XLSX.utils.book_append_sheet(wb, sheet(F, [13,20,34,16,8,14]), "Facturas");
+    const Dt = [["Fecha factura","Nº factura","Proveedor","Pedido","Artículo","Descripción","Unidad","Cantidad",`Precio (${X.mon})`,`Total línea (${X.mon})`]];
+    for (const f of X.facs) for (const l of [...f.lineas].sort((a,b) => a.lin - b.lin)) Dt.push([xDate(parseKey(l.fecha)), l.fac, f.nom, l.ped, l.item, l.desc, l.ud || "", l.qty, X.useEur && l.qty ? Math.round(l.eur/l.qty*10000)/10000 : Math.round(l.pu*10000)/10000, im(l)]);
+    XLSX.utils.book_append_sheet(wb, sheet(Dt, [13,20,34,16,18,44,8,10,14,14]), "Detalle");
     saveXlsx(wb, `Facturas_proveedor_${safe(X.prov.nombre)}_${stamp()}.xlsx`); return;
   }
   const wb = XLSX.utils.book_new(), med = { uds:"Unidades", precio:"Precio medio", imp:"Importe" }[A.medida];
@@ -217,11 +243,11 @@ function exportar(){
   const C = [[`Proveedor: ${X.prov.nombre} (${X.prov.cod})`], [`Medida: ${med}${A.medida!=="uds" ? " ("+X.mon+")" : ""}`], [], ["Código","Descripción","Unidad", ...X.per.map(p => perLabel(p, A.gran)), "Total"]];
   for (const r of X.rows) C.push([r.item, r.desc, r.ud||"", ...X.per.map(p => val(r.p[p])), val({ q:r.q, i:r.i })]);
   XLSX.utils.book_append_sheet(wb, sheet(C, [18,40,10,...X.per.map(()=>12),14]), "Cabecera");
-  const Dt = [["Fecha factura","Nº factura","Artículo","Descripción","Unidad","Cantidad",`Precio (${X.mon})`,`Total línea (${X.mon})`]];
+  const Dt = [["Fecha factura","Nº factura","Proveedor","Artículo","Descripción","Unidad","Cantidad",`Precio (${X.mon})`,`Total línea (${X.mon})`]];
   for (const l of [...X.sel].sort((a,b) => a.item===b.item ? (a.fecha<b.fecha?1:-1) : (a.item<b.item?-1:1))){
-    const im = X.useEur ? l.eur : l.imp; Dt.push([xDate(parseKey(l.fecha)), l.fac, l.item, l.desc, l.ud||"", l.qty, X.useEur && l.qty ? Math.round(l.eur/l.qty*10000)/10000 : Math.round(l.pu*10000)/10000, im]);
+    const im = X.useEur ? l.eur : l.imp; Dt.push([xDate(parseKey(l.fecha)), l.fac, A._nom[l.prov] || l.prov, l.item, l.desc, l.ud||"", l.qty, X.useEur && l.qty ? Math.round(l.eur/l.qty*10000)/10000 : Math.round(l.pu*10000)/10000, im]);
   }
-  XLSX.utils.book_append_sheet(wb, sheet(Dt, [13,20,18,44,8,10,14,14]), "Detalle");
+  XLSX.utils.book_append_sheet(wb, sheet(Dt, [13,20,34,18,44,8,10,14,14]), "Detalle");
   saveXlsx(wb, `Facturas_proveedor_${safe(X.prov.nombre)}_${stamp()}.xlsx`);
 }
 
