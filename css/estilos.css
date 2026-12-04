@@ -1312,3 +1312,9 @@ dialog.crmc-ficha table.crmc-fic{width:100%;table-layout:fixed}
 .cie-apart .acc{display:flex;gap:6px;justify-content:flex-end;margin:4px 0}
 .cie-tbl tr.cie-grrow{cursor:pointer}
 .cie-tbl td.cie-ind{padding-left:28px}
+/* Indicadores (toda la app): importes a la misma altura aunque la etiqueta ocupe más líneas.
+   Cada tarjeta ocupa tres filas de la rejilla (etiqueta, importe, nota) y las comparte con las demás de su fila. */
+.kpis{grid-auto-rows:auto}
+.kpis>.kpi{display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:0;align-content:start}
+.kpis>.kpi small{align-self:start}
+.kpis>.kpi b{align-self:end}
