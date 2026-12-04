@@ -315,6 +315,8 @@ function tabPyg(box, Y, H, modo = "mes"){
       return null;
     });
     if (f.cuenta) f.click = () => dlgCuenta({ anio:Y, cuenta:f.cuenta, hasta:H, signo:-1, pyg:true, cmp: cmp ? Yp : null });
+    // En la comparativa, las agrupaciones (grupo, subgrupo, grupo 629) abren su desglose comparado con el año anterior
+    else if (cmp && !f.calc && !f.pctDe && (f.grupo || /^(S|A)\|/.test(f.key))) { f.click = () => dlgGrupoCmp(Y, Yp, H, f); f.titleClick = "Ver el desglose mensual comparado con " + Yp; }
   }
   tablaArbol(box, null, cols, filas, defNiv, { lab0: cmp ? "PyG analítica comparativa N-1" : "PyG analítica evolución mensual", grupos, cls:"cie-pyg" + (cmp ? " cie-estrecha" : ""), tab: cmp ? "pygcmp" : "pyg" });
   // Cuentas de gastos e ingresos sin agrupación analítica en TABLA ESTRUCTURAS: no entran en la cuenta de resultados
@@ -1050,7 +1052,7 @@ async function dlgCuenta(o){
       const d0T = acum || meses.length > 1 ? 1 : meses[0], hT = meses[meses.length - 1];
       let aT = 0; for (let x = d0T; x <= hT; x++) aT += tot[x]; const bT = suma(Pc.m.get("C|" + o.cuenta), d0T, hT);
       const dif = a.map((v, i) => v == null ? null : v - b[i]), vr = a.map((v, i) => v == null ? null : varf(v, b[i]));
-      if (acum || orden.length > 1) tbody.append(filaN(acum ? `Acumulado ${o.anio}` : String(o.anio), a, aT, "wk"));
+      tbody.append(filaN(acum ? `Acumulado ${o.anio}` : String(o.anio), a, aT, "wk"));
       tbody.append(filaN(acum ? `Acumulado ${o.cmp}` : String(o.cmp), b, bT, "wk"), filaN("Variación (€)", dif, aT - bT, null, "dif"), filaN("Variación (%)", vr, varf(aT, bT), null, "var"));
     };
     if (Pc) bloqueCmp(tb, false);
@@ -1071,6 +1073,54 @@ async function dlgCuenta(o){
   pinta();
 }
 
+// Desglose mensual de una agrupación de la PyG analítica (grupo, subgrupo o grupo 629) comparado con el año anterior
+function dlgGrupoCmp(Y, Yp, H, f){
+  const P = pyg(Y), Pp = pyg(Yp);
+  const key = f.grupo ? "G|" + f.grupo : f.key;
+  const ctasDe = (g1, g2) => { const s = new Set(); for (const X of [P, Pp]) if (X) for (const [c, v] of X.cta) if (v.g1 === g1 && (g2 == null || v.g2 === g2)) s.add(c); return [...s].sort(); };
+  // Filas de detalle: grupo → subgrupos (desplegables a sus cuentas); subgrupo → cuentas; grupo 629 → sus cuentas
+  let det;
+  if (f.grupo){ const subs = new Set(); for (const X of [P, Pp]) if (X) for (const k of X.m.keys()) if (k.startsWith(`S|${f.grupo}|`)) subs.add(k.slice(f.grupo.length + 3)); det = [...subs].sort((a, b) => a.localeCompare(b, "es", { numeric:true })).map(s => ({ lab:s, key:`S|${f.grupo}|${s}`, hijos:ctasDe(f.grupo, s) })); }
+  else if (f.sumaDe) det = f.sumaDe.map(k => ({ cuenta:k.slice(2) }));
+  else { const [, g1, g2] = f.key.split("|"); det = ctasDe(g1, g2).map(c => ({ cuenta:c })); }
+  const meses = Array.from({ length:H }, (_, i) => i + 1);
+  const valY = (k, d0, h) => suma(P.m.get(k), d0, h), valP = (k, d0, h) => suma(Pp.m.get(k), d0, h);
+  const totY = (d0, h) => f.sumaDe ? f.sumaDe.reduce((t, k) => t + valY(k, d0, h), 0) : valY(key, d0, h);
+  const totP = (d0, h) => f.sumaDe ? f.sumaDe.reduce((t, k) => t + valP(k, d0, h), 0) : valP(key, d0, h);
+  const { dlg, f:cu } = dialogo("dlgCieGr", f.lab, `${Y} frente a ${Yp} · importes de la cuenta de resultados (gastos en negativo)${C.inm ? "" : " · sin la venta del inmueble"}. Pulsa una cuenta para ver sus apuntes.`);
+  const abiertos = new Set();
+  const celda = (v, fmt, extra) => { let txt = "", c = "n" + (extra || ""); if (v == null || !isFinite(v)) txt = ""; else if (fmt === "var"){ txt = (v > 0 ? "+" : "") + pctf(v); if (Math.abs(v) >= 0.0005) c += v > 0 ? " up" : " down"; } else if (fmt === "dif"){ txt = Math.abs(v) >= 0.5 ? (v > 0 ? "+" : "") + eur(v) : ""; if (Math.abs(v) >= 0.5) c += v > 0 ? " up" : " down"; } else txt = eur(v); return el("td", c, txt); };
+  const fila = (tb, lab, vals, total, cls, fmt, nodoLab) => { const tr = el("tr", cls); const td = el("td"); if (nodoLab) td.append(nodoLab); else td.append(document.createTextNode(lab)); tr.append(td); for (const m of meses) tr.append(celda(vals[m], fmt)); tr.append(celda(total, fmt, " cie-acu")); tb.append(tr); return tr; };
+  const lnk = (c, pad) => { const sp = el("span"); if (pad) sp.style.paddingLeft = pad; const a = el("a","cie-lnk", nomCta(c)); a.href = "#"; a.addEventListener("click", e => { e.preventDefault(); dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:-1, pyg:true, cmp:Yp }); }); sp.append(a); return sp; };
+  const tabla = (acum) => {
+    const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl"); w.append(t);
+    const hr = el("tr"); hr.append(el("th",null, acum ? "Acumulado a fin de" : "Detalle")); for (const m of meses) hr.append(el("th","n", mesTxt(m, Y))); hr.append(el("th","n cie-acu","Total")); t.createTHead().append(hr);
+    const tb = el("tbody"); t.append(tb);
+    const rango = m => acum ? [1, m] : [m, m];
+    if (!acum){
+      for (const d of det){
+        if (d.cuenta){ const v = Array(13).fill(null); for (const m of meses) v[m] = valY("C|" + d.cuenta, m, m); if (v.every(x => !x) && !valP("C|" + d.cuenta, 1, H)) continue; fila(tb, "", v, valY("C|" + d.cuenta, 1, H), "cie-lin", null, lnk(d.cuenta)); continue; }
+        const ab = abiertos.has(d.key), v = Array(13).fill(null); for (const m of meses) v[m] = valY(d.key, m, m);
+        const sp = el("span"), b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { if (ab) abiertos.delete(d.key); else abiertos.add(d.key); pinta(); }); sp.append(b, document.createTextNode(d.lab));
+        fila(tb, "", v, valY(d.key, 1, H), "cie-n2", null, sp);
+        if (ab) for (const c of d.hijos){ const vc = Array(13).fill(null); for (const m of meses) vc[m] = valY("C|" + c, m, m); if (vc.every(x => !x) && !valP("C|" + c, 1, H)) continue; fila(tb, "", vc, valY("C|" + c, 1, H), "cie-lin", null, lnk(c, "22px")); }
+      }
+    }
+    const a = Array(13).fill(null), b = Array(13).fill(null); for (const m of meses){ const [d0, h] = rango(m); a[m] = totY(d0, h); b[m] = totP(d0, h); }
+    const aT = totY(1, H), bT = totP(1, H);
+    fila(tb, acum ? `Acumulado ${Y}` : String(Y), a, aT, "wk"); fila(tb, acum ? `Acumulado ${Yp}` : String(Yp), b, bT, "wk");
+    fila(tb, "Variación (€)", a.map((v, i) => v == null ? null : v - b[i]), aT - bT, null, "dif");
+    fila(tb, "Variación (%)", a.map((v, i) => v == null ? null : varf(v, b[i])), varf(aT, bT), null, "var");
+    return w;
+  };
+  const cuerpo = el("div"); cu.append(cuerpo);
+  const pinta = () => {
+    cuerpo.textContent = "";
+    const bar = el("div","cie-dlgbar"); const exb = el("button","btn small","Exportar a Excel"); exb.type = "button"; exb.addEventListener("click", () => exportarVista(cuerpo, `${f.lab} ${Y} frente a ${Yp}`)); bar.append(exb); cuerpo.append(bar);
+    cuerpo.append(tabla(false), el("h3","cie-h3", `Acumulado desde enero: ${Y} frente a ${Yp}`), tabla(true));
+  };
+  pinta(); dlg.showModal();
+}
 // Asientos de la venta del inmueble de los años en pantalla
 async function dlgInmueble(Y, Yp){
   const { dlg, f } = dialogo("dlgCieInm", "Asientos de la venta del inmueble", "Se detectan al cargar el fichero: los que tocan las cuentas 771 / 671 (resultado por venta de inmovilizado), los que hablan de la venta del inmueble o la nave, las facturas que esos asientos anulan o modifican y, si el fichero la tiene, la columna «Asiento vta inmueble». Al excluirlos se quitan todas sus líneas de la cuenta de resultados.", "980px");
