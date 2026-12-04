@@ -351,8 +351,14 @@ function tabBalPGC(box, Y, H){
   ctl.append(ch);
   const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "balpgc", 99); ctl.append(acc); box.append(ctl);
   const como = comoDe(Y);
-  const cols = [{ lab:`${String(new Date(Date.UTC(Y, H, 0)).getUTCDate()).padStart(2,"0")}/${String(H).padStart(2,"0")}/${Y}`, cls:"cie-acu" }, { lab:`31/12/${Y - 1}` }];
+  const f0 = `${String(new Date(Date.UTC(Y, H, 0)).getUTCDate()).padStart(2,"0")}/${String(H).padStart(2,"0")}/${Y}`, f1 = `31/12/${Y - 1}`;
+  // Importe y % sobre el total del activo de cada fecha; después la diferencia en euros y en %
+  const cols = [{ lab:f0, cls:"cie-acu" }, { lab:"% s/ activo", fmt:"pct", title:`% sobre el total del activo a ${f0}` }, { lab:f1 }, { lab:"% s/ activo", fmt:"pct", title:`% sobre el total del activo a ${f1}` },
+    { lab:"Diferencia", fmt:"dif", title:`${f0} − ${f1}` }, { lab:"Var. %", fmt:"var", title:`Diferencia / |${f1}|` }];
+  const grupos = [{ lab:f0, n:2 }, { lab:f1, n:2 }, { lab:`${f0} frente a ${f1}`, n:2 }];
   const E = [balancePGC(saldosA(Y, H), { como }), balancePGC(saldosA(Y, 0), { como, cierreAnterior:true })];
+  const TA = E.map(e => e.val.get("ACT") || 0);
+  const ext = v => [v[0], TA[0] ? v[0] / TA[0] : null, v[1], TA[1] ? v[1] / TA[1] : null, v[0] - v[1], varf(v[0], v[1])];
   const Pr = pygPGC(importesPyg(Y, 1, H), { como });
   const cuadra = E.every(e => Math.abs((e.val.get("ACT") || 0) - (e.val.get("PNP") || 0)) < 0.5);
   const resOk = Math.abs((E[0].val.get("PN.A1.VII") || 0) - (Pr.val.get("A.5") || 0)) < 0.5;
@@ -363,17 +369,17 @@ function tabBalPGC(box, Y, H){
   for (const b of BAL){
     const v = E.map(e => e.val.get(b.id) || 0);
     if (!C.pgcVacias && b.niv > 0 && v.every(x => Math.abs(x) < 0.5)) continue;
-    filas.push({ key:"bp|" + b.id, niv:b.niv, lab:b.lab, vals:v, cls: b.niv === 0 ? "cie-calc" : b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null, abrir:true });
+    filas.push({ key:"bp|" + b.id, niv:b.niv, lab:b.lab, vals:ext(v), cls: b.niv === 0 ? "cie-calc" : b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null, abrir:true });
     if (hojaNiv.has(b.id)){
       const ctas = new Map(); E.forEach((e, i) => { for (const x of e.det.get(b.id) || []){ const key = /^[67]/.test(x.cuenta) ? "PYG" : x.cuenta; const a = ctas.get(key) || [0, 0]; a[i] += x.v; ctas.set(key, a); } });
       const lst = [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((a, b) => a[0].localeCompare(b[0]));
       if (lst.length) filas[filas.length - 1].abrir = false;
-      for (const [c, a] of lst) filas.push({ key:`bp|${b.id}|${c}`, niv:b.niv + 1, lab: c === "PYG" ? "Gastos e ingresos del periodo (grupos 6 y 7)" : nomCta(c) + (como.get(c) ? ` (tratada como ${como.get(c)})` : ""), vals:a, cls:"cie-lin",
+      for (const [c, a] of lst) filas.push({ key:`bp|${b.id}|${c}`, niv:b.niv + 1, lab: c === "PYG" ? "Gastos e ingresos del periodo (grupos 6 y 7)" : nomCta(c) + (como.get(c) ? ` (tratada como ${como.get(c)})` : ""), vals:ext(a), cls:"cie-lin",
         click: c === "PYG" ? () => (C.modo === "internos" ? irA("internos", "pyg") : irA("oficiales", "pygpgc")) : () => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo: BAL.find(x => x.id === b.id).lado === "A" ? 1 : -1, apertura:true }), titleClick: c === "PYG" ? "Ver la cuenta de pérdidas y ganancias" : null });
     }
   }
-  tablaArbol(box, null, cols, filas, defNiv, { lab0:`Balance al cierre de ${MESES_L[H - 1]} de ${Y}`, tab:"balpgc", cls:"cie-pgc cie-estrecha" });
-  box.append(el("p","hint", "Balance según el modelo normal del Plan General de Contabilidad, clasificando cada cuenta por su número (no por las agrupaciones del Excel). Por su saldo: tesorería acreedora → deudas con entidades de crédito; 551 y 5525 deudoras → otros activos financieros y acreedoras → otros pasivos financieros. Las retenciones y pagos a cuenta (473) van con los activos por impuesto corriente. En los cierres intermedios el resultado del año anterior aún sin aplicar (cuenta 129) va en «Resultados de ejercicios anteriores» y el del periodo en «Resultado del ejercicio»; en la columna del 31 de diciembre, la 129 es el resultado de ese año. Incluye la venta del inmueble. Pulsa ▸ en una partida para ver sus cuentas."));
+  tablaArbol(box, null, cols, filas, defNiv, { lab0:`Balance al cierre de ${MESES_L[H - 1]} de ${Y}`, grupos, tab:"balpgc", cls:"cie-pgc cie-estrecha" });
+  box.append(el("p","hint", "Balance según el modelo normal del Plan General de Contabilidad, clasificando cada cuenta por su número (no por las agrupaciones del Excel). Por su saldo: tesorería acreedora → deudas con entidades de crédito; 551 y 5525 deudoras → otros activos financieros y acreedoras → otros pasivos financieros. Las retenciones y pagos a cuenta (473) van con los activos por impuesto corriente. En los cierres intermedios el resultado del año anterior aún sin aplicar (cuenta 129) va en «Resultados de ejercicios anteriores» y el del periodo en «Resultado del ejercicio»; en la columna del 31 de diciembre, la 129 es el resultado de ese año. Incluye la venta del inmueble. % s/ activo: sobre el total del activo de cada fecha (el patrimonio neto y el pasivo, también sobre el total del activo, que es igual). Var. % = diferencia / |importe del 31 de diciembre anterior|. Pulsa ▸ en una partida para ver sus cuentas."));
 }
 function tabPygPGC(box, Y, H){
   const Yp = D(Y - 1) && carga(Y - 1) ? Y - 1 : null;
