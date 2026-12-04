@@ -3,7 +3,8 @@
 // títulos técnicos de AX en una de las primeras filas: ACCOUNTNUM, NAME…). Solo se guardan los campos acordados.
 // Lo calculado (municipio por CP, provincia por código, descripción del plazo, móvil/contacto) sale de la vista
 // comercial.clientes_v (migración 50). Al abrir no se lee ningún cliente: solo el resumen; la lista se pide al servidor
-// al buscar o filtrar (migración 55). Permiso: «crm». Ficha del cliente con pestañas: Datos, Facturas, Pendiente de cobro, Cartera
+// al buscar o filtrar (migración 55). Permiso: «crm». Ficha del cliente con pestañas: Datos generales (resumen y evolución mensual
+// por UEN › familia › producto), Contacto y condiciones, Facturas, Pendiente de cobro, Cartera
 // y Acuerdos (lectura de las tablas de Rappels, Cobros de clientes y Análisis de la demanda: migración 54).
 import { sb, ctx, render, cabecera, nivel, isAdmin } from "../app.js";
 import { el, toast, ddMulti, sheet, saveXlsx, stamp } from "../util.js";
@@ -201,12 +202,12 @@ function ficha(r, tab){
   const cab = el("div","fc-cab"); const tit = el("div"); tit.append(el("h2",null,r.nombre || r.cliente_cod), el("p","sub",`Cliente ${r.cliente_cod}${r.grupo ? " · grupo " + r.grupo : ""} · ${estado(r)}`));
   const cerrar = el("button","btn small","Cerrar"); cerrar.type = "button"; cerrar.addEventListener("click", () => dlg.close()); cab.append(tit, cerrar); dlg.append(cab);
   const tabs = el("div","seg crmc-tabs"), cuerpo = el("div","crmc-cuerpo");
-  const pestanas = [["datos","Datos"],["facturas","Facturas"],["cobro","Pendiente de cobro"],["cartera","Cartera"],["acuerdos","Acuerdos"]];
-  const ir = t => { for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.t === t)); dlg.classList.toggle("ancha", t !== "datos"); cuerpo.textContent = "";
-    ({ datos:datosCliente, facturas:facturasCliente, cobro:cobroCliente, cartera:carteraCliente, acuerdos:acuerdosCliente })[t](r, cuerpo); };
+  const pestanas = [["general","Datos generales"],["datos","Contacto y condiciones"],["facturas","Facturas"],["cobro","Pendiente de cobro"],["cartera","Cartera"],["acuerdos","Acuerdos"]];
+  const ir = t => { for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.t === t)); dlg.classList.toggle("ancha", t !== "datos"); dlg.classList.toggle("gen", t === "general"); cuerpo.textContent = "";
+    ({ general:generalCliente, datos:datosCliente, facturas:facturasCliente, cobro:cobroCliente, cartera:carteraCliente, acuerdos:acuerdosCliente })[t](r, cuerpo); };
   for (const [t, txt] of pestanas){ const b = el("button",null,txt); b.type = "button"; b.dataset.t = t; b.addEventListener("click", () => ir(t)); tabs.append(b); }
   dlg.append(tabs, cuerpo);
-  dlg.addEventListener("close", () => dlg.remove()); dlg.showModal(); ir(tab || "datos"); cerrar.focus();
+  dlg.addEventListener("close", () => dlg.remove()); dlg.showModal(); ir(tab || "general"); cerrar.focus();
 }
 function datosCliente(r, box){
   if (r._av.length) box.append(el("p","err-msg", "A revisar: " + r._av.join(" · ")));
@@ -232,8 +233,9 @@ async function cargarAnios(cod){
   // años con facturas cargadas (registro de cargas de Rappels); el del cliente se ve al cargarlo
   const c = await sb.schema("core").from("cargas").select("periodo,fecha_datos,cargado_en").eq("tipo","facturas_venta").order("periodo",{ ascending:false });
   if (c.error) throw c.error;
-  const vistos = new Set(); FX.anios = [];
-  for (const x of c.data || []){ const a = +x.periodo; if (a && !vistos.has(a)){ vistos.add(a); FX.anios.push(a); } }
+  const vistos = new Set(); FX.anios = []; FX.fechaDatos = new Map();
+  for (const x of c.data || []){ const a = +x.periodo; if (a && !vistos.has(a)){ vistos.add(a); FX.anios.push(a); }
+    const f = (x.fecha_datos || "").slice(0,10); if (a && f && f > (FX.fechaDatos.get(a) || "")) FX.fechaDatos.set(a, f); }
   if (!FX.anios.length) FX.anios = [new Date().getFullYear()];
 }
 async function cargarLineas(cod, anio){
@@ -259,19 +261,23 @@ async function facturasCliente(r, box){
   const ctl = el("div","ctrl crmc-fctl");
   const fa = el("div","fld"); const sa = el("select"); for (const a of FX.anios) sa.append(new Option(String(a), a)); sa.value = FX.anio;
   sa.addEventListener("change", () => { FX.anio = +sa.value; FX.tog.clear(); FX.todas = null; pinta(); }); fa.append(el("span",null,"Año"), sa);
-  const fq = el("div","fld"); const q = el("input"); q.type = "search"; q.placeholder = "Nº factura, artículo o descripción"; q.value = FX.q;
+  const fq = el("div","fld"); const q = el("input"); q.type = "search"; q.placeholder = "Nº factura, artículo, descripción, familia…"; q.value = FX.q;
   q.addEventListener("input", () => { FX.q = q.value; pinta(); const n = box.querySelector("input[type=search]"); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); fq.append(el("span",null,"Buscar"), q);
   const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Plegar todo"), ex = el("button","btn small","Exportar a Excel"); ab.type = pl.type = ex.type = "button";
   ab.addEventListener("click", () => { FX.todas = true; FX.tog.clear(); pinta(); }); pl.addEventListener("click", () => { FX.todas = false; FX.tog.clear(); pinta(); });
   ctl.append(fa, fq, ab, pl, ex); box.append(ctl);
 
-  // Agrupar por factura (cabecera = suma de sus líneas)
+  // Búsqueda: por nº de factura (toda la factura) o por artículo, descripción, familia o producto (solo las líneas que coinciden)
   const qq = FX.q.trim().toLowerCase();
-  const porF = new Map();
-  for (const x of L){ const k = x.factura || "(sin número)"; if (!porF.has(k)) porF.set(k, { factura:k, fecha:x.fecha, tipo:x.tipo_doc, agente:x.agente, lineas:[], bruto:0, dpp:0, neto:0, uds:0 });
+  const lineaOk = x => !qq || (x.factura || "").toLowerCase().includes(qq) || [x.articulo_id, x.descripcion, x.articulo_nombre, x.config_id, x.familia, x.producto, x.uen].join(" ").toLowerCase().includes(qq);
+  // Agrupar por factura (cabecera = suma de sus líneas que se ven)
+  const porF = new Map(), nLin = new Map();
+  for (const x of L){ const k = x.factura || "(sin número)"; nLin.set(k, (nLin.get(k) || 0) + 1);
+    if (!lineaOk(x)) continue;
+    if (!porF.has(k)) porF.set(k, { factura:k, fecha:x.fecha, tipo:x.tipo_doc, agente:x.agente, lineas:[], bruto:0, dpp:0, neto:0, uds:0 });
     const f = porF.get(k); f.lineas.push(x); f.bruto += +x.importe_mst || 0; f.dpp += +x.dpp_importe || 0; f.neto += +x.importe || 0; f.uds += +x.cantidad || 0; if (x.fecha > f.fecha) f.fecha = x.fecha; }
-  let F = [...porF.values()].sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : a.factura < b.factura ? 1 : -1);
-  if (qq) F = F.filter(f => f.factura.toLowerCase().includes(qq) || f.lineas.some(x => [x.articulo_id, x.descripcion, x.articulo_nombre].join(" ").toLowerCase().includes(qq)));
+  for (const f of porF.values()) f.total = nLin.get(f.factura);
+  const F = [...porF.values()].sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : a.factura < b.factura ? 1 : -1);
   const esAbono = f => /^ab/i.test(f.tipo || "") || f.neto < 0;
   ex.addEventListener("click", () => exportarFacturas(r, F));
 
@@ -279,7 +285,8 @@ async function facturasCliente(r, box){
   const sum = (a, k) => a.reduce((s, f) => s + f[k], 0), fac = F.filter(f => !esAbono(f)), abo = F.filter(esAbono);
   const k = el("div","kpis crmc-fkpi"); const kp = (t, v, s) => { const d = el("div","kpi"); d.append(el("small",null,t), el("b",null,v)); if (s) d.append(el("span","delta",s)); return d; };
   const ult = L.reduce((m, x) => x.fecha > m ? x.fecha : m, "");
-  k.append(kp(`Facturación neta ${FX.anio}`, imp2(sum(F,"neto")) + " €", `bruto ${imp2(sum(F,"bruto"))} € · DPP ${imp2(sum(F,"dpp"))} €`),
+  const nVis = F.reduce((s, f) => s + f.lineas.length, 0), udsVis = F.reduce((s, f) => s + f.uds, 0);
+  k.append(kp(qq ? `Neto ${FX.anio} de lo buscado` : `Facturación neta ${FX.anio}`, imp2(sum(F,"neto")) + " €", qq ? `${nVis.toLocaleString("es-ES")} líneas · ${cant(udsVis)} unidades` : `bruto ${imp2(sum(F,"bruto"))} € · DPP ${imp2(sum(F,"dpp"))} €`),
     kp("Facturas", fac.length.toLocaleString("es-ES"), imp2(sum(fac,"neto")) + " € netos"),
     kp("Abonos", abo.length.toLocaleString("es-ES"), abo.length ? imp2(sum(abo,"neto")) + " € netos" : "ninguno"),
     kp("Última factura", ult ? fec(ult) : "—", `${L.length.toLocaleString("es-ES")} líneas en el año`));
@@ -296,7 +303,7 @@ async function facturasCliente(r, box){
     const open = abierta(f), tr = el("tr","crmc-fcab" + (esAbono(f) ? " abono" : "")); tr.title = open ? "Plegar" : "Ver el detalle de la factura";
     tr.addEventListener("click", () => { FX.tog.set(f.factura, !open); pinta(); });
     const c1 = el("td","l"); c1.append(el("span","chev", open ? "▾" : "▸"), el("b",null,f.factura));
-    tr.append(c1, el("td","l", fec(f.fecha)), el("td","l", esAbono(f) ? "Abono" : "Factura"), el("td","n", String(f.lineas.length)), el("td"), el("td"),
+    tr.append(c1, el("td","l", fec(f.fecha)), el("td","l", esAbono(f) ? "Abono" : "Factura"), el("td","n", qq && f.lineas.length < f.total ? `${f.lineas.length} de ${f.total}` : String(f.lineas.length)), el("td"), el("td"),
       el("td","n", imp2(f.bruto)), el("td","n", f.dpp ? imp2(f.dpp) : ""), el("td","n b", imp2(f.neto)));
     tb.append(tr);
     if (!open) continue;
@@ -308,12 +315,12 @@ async function facturasCliente(r, box){
       tb.append(d);
     }
   }
-  if (!F.length){ const tr = el("tr"); const td = el("td","empty","Ninguna factura con esta búsqueda."); td.colSpan = 9; tr.append(td); tb.append(tr); }
+  if (!F.length){ const tr = el("tr"); const td = el("td","empty","Ninguna línea de factura con esta búsqueda."); td.colSpan = 9; tr.append(td); tb.append(tr); }
   t.append(tb);
-  const tf = el("tfoot"), fr = el("tr"); const c0 = el("td","l"); c0.colSpan = 6; c0.append(el("b",null,`Total ${F.length} documentos`));
+  const tf = el("tfoot"), fr = el("tr"); const c0 = el("td","l"); c0.colSpan = 6; c0.append(el("b",null,`Total ${F.length} documentos` + (qq ? ` (${nVis.toLocaleString("es-ES")} líneas buscadas · ${cant(udsVis)} unidades)` : "")));
   fr.append(c0, el("td","n", imp2(sum(F,"bruto"))), el("td","n", imp2(sum(F,"dpp"))), el("td","n", imp2(sum(F,"neto")))); tf.append(fr); t.append(tf);
   w.append(t); box.append(w);
-  box.append(el("p","hint",`Líneas de factura de venta de AX (las que se cargan por año en Rappels de clientes; datos hasta el ${ult ? fec(ult) : "—"} para este cliente). Importes sin IVA: «Importe» es el de la línea y «Neto» descuenta el descuento por pronto pago (DPP). Pulsa una factura para ver o plegar su detalle.`));
+  box.append(el("p","hint",`Líneas de factura de venta de AX (las que se cargan por año en Rappels de clientes; datos hasta el ${ult ? fec(ult) : "—"} para este cliente). Importes sin IVA: «Importe» es el de la línea y «Neto» descuenta el descuento por pronto pago (DPP). Pulsa una factura para ver o plegar su detalle. Al buscar un artículo, descripción, familia o producto solo se ven sus líneas y los importes son los de esas líneas (con el nº de factura se ve la factura completa).`));
 }
 function exportarFacturas(r, F){
   const wb = XLSX.utils.book_new();
@@ -349,6 +356,158 @@ function filaGrupo(tb, clave, abiertoDef, celdas, pinta){
   tb.append(tr); return open;
 }
 
+const leerCobro = cod => datosDe(cod, "cobro", () => todas(() => sb.schema("tesoreria").from("facturas_clientes").select("factura,asiento,texto,fecha_factura,vencimiento,importe,modo_pago,estado,estado_efecto,remesa,banco")
+  .eq("cliente_cod", cod).neq("importe", 0).order("vencimiento")));
+const leerCartera = cod => datosDe(cod, "cartera", () => todas(() => sb.schema("ax").from("cartera_pendiente")
+  .select("pedido,linea,articulo_id,config_id,talla_id,descripcion,articulo_nombre,almacen,cantidad,pendiente,precio,dto_pct,importe,importe_pendiente,fecha_pedido,fecha_entrega_solicitada,pedido_cliente,familia")
+  .eq("cliente_id", cod).order("fecha_pedido").order("pedido").order("linea")));
+// Cálculos de cobro compartidos por «Datos generales» y «Pendiente de cobro»
+const vencida = x => x.vencimiento && x.vencimiento < hoyK;
+const estCobro = x => x.estado || "(sin estado)";
+const sumaImp = a => a.reduce((s, x) => s + (+x.importe || 0), 0);
+function resumenCobro(P){
+  const cobrar = P.filter(x => ["General","Impago"].includes(estCobro(x)));
+  const V = cobrar.filter(x => vencida(x) && +x.importe > 0);
+  const RM = P.filter(x => estCobro(x) === "Remesa" && !vencida(x));
+  return { cobrar, V, V90:V.filter(x => diasDesde(x.vencimiento) > 90), RM, maxD:V.reduce((m, x) => Math.max(m, diasDesde(x.vencimiento)), 0) };
+}
+
+// ---- Datos generales: resumen del cliente y evolución mensual (facturas del año elegido frente al anterior) ----
+const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+const GV = { cliente:null, anio:null, medida:"eur", debajo:"pct" };
+async function lineasDe(cod, anio){
+  if (FX.cliente !== cod) Object.assign(FX, { cliente:cod, anios:null, anio:null, lineas:new Map(), q:"", tog:new Map(), todas:null });
+  if (!FX.anios) await cargarAnios(cod);
+  if (!FX.lineas.has(anio)) FX.lineas.set(anio, await cargarLineas(cod, anio));
+  return FX.lineas.get(anio);
+}
+const mesDe = x => +String(x.fecha).slice(5,7);
+const varPct = (a, b) => !b ? null : (a - b) / Math.abs(b) * 100;
+function txtVar(v){ return v == null ? "" : (v > 0 ? "+" : "") + v.toLocaleString("es-ES", { maximumFractionDigits:1, minimumFractionDigits:1 }) + " %"; }
+function claseVar(v){ return v == null ? "" : v > 0.05 ? " up" : v < -0.05 ? " down" : ""; }
+
+async function generalCliente(r, box){
+  if (GV.cliente !== r.cliente_cod) Object.assign(GV, { cliente:r.cliente_cod, anio:null });
+  const pinta = () => { box.textContent = ""; generalCliente(r, box); };
+  let A, LA, LB, P, C;
+  try{
+    box.append(el("p","hint","Cargando…"));
+    if (FX.cliente !== r.cliente_cod) Object.assign(FX, { cliente:r.cliente_cod, anios:null, anio:null, lineas:new Map(), q:"", tog:new Map(), todas:null });
+    if (!FX.anios) await cargarAnios(r.cliente_cod);
+    A = GV.anio || FX.anios[0];
+    [LA, LB, P, C] = await Promise.all([lineasDe(r.cliente_cod, A), lineasDe(r.cliente_cod, A - 1), leerCobro(r.cliente_cod), leerCartera(r.cliente_cod)]);
+    box.textContent = "";
+  } catch(e){ return errorPestana(box, e); }
+  const B = A - 1;
+
+  // Fecha de corte para comparar el mismo periodo: fecha de los datos cargados de ese año (si es un año cerrado, 31/12;
+  // si la carga no la indica, la última factura de todos los clientes no se conoce aquí y se usa la última del cliente)
+  const ultCli = LA.reduce((m, x) => x.fecha > m ? x.fecha : m, "");
+  const ult = A < +hoyK.slice(0,4) ? `${A}-12-31` : (FX.fechaDatos && FX.fechaDatos.get(A)) || ultCli;
+  const corte = ult ? ult.slice(5,10) : "12-31";
+  const neto = L => L.reduce((s, x) => s + (+x.importe || 0), 0);
+  const nA = neto(LA), nBp = neto(LB.filter(x => String(x.fecha).slice(5,10) <= corte)), nB = neto(LB);
+  const { cobrar, V, RM, maxD } = resumenCobro(P);
+  const pend = sumaImp(cobrar), rem = sumaImp(RM), venc = sumaImp(V);
+  const cart = C.reduce((s, x) => s + (+x.importe_pendiente || 0), 0);
+  const riesgoSin = pend + rem, riesgo = riesgoSin + cart, lim = +r.limite_credito || 0;
+  const vA = varPct(nA, nBp);
+
+  // Controles
+  const ctl = el("div","ctrl crmc-fctl");
+  const fa = el("div","fld"); const sa = el("select"); for (const a of FX.anios) sa.append(new Option(`${a} frente a ${a - 1}`, a)); sa.value = A;
+  sa.addEventListener("change", () => { GV.anio = +sa.value; pinta(); }); fa.append(el("span",null,"Años"), sa); ctl.append(fa);
+  box.append(ctl);
+
+  // KPIs
+  const k = el("div","kpis crmc-fkpi");
+  const kv = kpiF(`Facturación ${A}`, imp2(nA) + " €", `datos hasta el ${ult ? fec(ult) : "—"} · ${B} mismo periodo: ${imp2(nBp)} €`);
+  if (vA != null){ const s = el("span","crmc-var" + claseVar(vA), txtVar(vA)); s.title = `Variación frente a ${B} hasta el mismo día`; kv.querySelector("b").append(" ", s); }
+  k.append(kv,
+    kpiF(`Facturación ${B} (año completo)`, imp2(nB) + " €", nB ? `en ${A} va el ${Math.round(nA / nB * 100)} % de lo facturado en ${B}` : ""),
+    kpiF("Cartera pendiente de servir", imp2(cart) + " €", `${new Set(C.map(x => x.pedido)).size} pedidos`),
+    kpiF("Total riesgo sin pedidos", imp2(riesgoSin) + " €", `cobro ${imp2(pend)} + remesado sin vencer ${imp2(rem)}` + (lim > 1 ? ` · ${Math.round(riesgoSin / lim * 100)} % del límite (${fmtE(lim)})` : ""), lim > 1 && riesgoSin > lim ? "bad" : ""),
+    kpiF("Total riesgo con pedidos", imp2(riesgo) + " €", `sin pedidos ${imp2(riesgoSin)} + cartera ${imp2(cart)}` + (lim > 1 ? ` · ${Math.round(riesgo / lim * 100)} % del límite` : ""), lim > 1 && riesgo > lim ? "bad" : ""),
+    kpiF("Facturas vencidas pendientes de cobro", imp2(venc) + " €", V.length ? `${V.length} facturas · la más antigua, ${maxD} días` : "nada vencido", venc > 0.5 ? "bad" : ""));
+  box.append(k);
+
+  // Evolución mensual: UEN › Familia › Producto
+  const ctl2 = el("div","ctrl crmc-fctl");
+  const seg = (opc, val, fn) => { const d = el("div","seg"); for (const [v, t] of opc){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String(v === val)); b.addEventListener("click", () => fn(v)); d.append(b); } return d; };
+  ctl2.append(seg([["eur","Valor (€)"],["uds","Unidades"]], GV.medida, v => { GV.medida = v; pinta(); }),
+    el("span","hint", "Debajo de cada cifra:"), seg([["pct","% variación"],["prev",String(B)],["dif","Diferencia"]], GV.debajo, v => { GV.debajo = v; pinta(); }));
+  const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Plegar todo"), ex = el("button","btn small","Exportar a Excel"); ab.type = pl.type = ex.type = "button";
+  ctl2.append(ab, pl, ex);
+  box.append(el("h3",null,`Evolución mensual ${A} frente a ${B}`), ctl2);
+
+  const val = x => GV.medida === "uds" ? (+x.cantidad || 0) : (+x.importe || 0);
+  const nodo = (n, nivel, clave) => ({ n, nivel, clave, a:Array(12).fill(0), b:Array(12).fill(0), hijos:new Map() });
+  const raiz = nodo("Total cliente", 0, "ev");
+  const añadir = (x, lado) => { const m = mesDe(x) - 1; if (!(m >= 0 && m < 12)) return; const v = val(x);
+    const ks = [x.uen || "(sin UEN)", x.familia || "(sin familia)", x.producto || "(sin producto)"]; let nd = raiz; nd[lado][m] += v;
+    ks.forEach((kk, i) => { if (!nd.hijos.has(kk)) nd.hijos.set(kk, nodo(kk, i + 1, nd.clave + "|" + kk)); nd = nd.hijos.get(kk); nd[lado][m] += v; }); };
+  for (const x of LA) añadir(x, "a"); for (const x of LB) añadir(x, "b");
+  const mesUlt = ult ? +ult.slice(5,7) : 0;            // meses del año elegido con datos
+  const todosNodos = []; const recorre = nd => { for (const h of nd.hijos.values()){ todosNodos.push(h); recorre(h); } }; recorre(raiz);
+  ab.addEventListener("click", () => { for (const nd of todosNodos) if (nd.hijos.size) FC.tog.set(nd.clave, true); pinta(); });
+  pl.addEventListener("click", () => { for (const nd of todosNodos) FC.tog.set(nd.clave, false); pinta(); });
+  ex.addEventListener("click", () => exportarEvolucion(r, A, B, raiz, mesUlt));
+  const fmtV = v => GV.medida === "uds" ? cant(Math.round(v * 100) / 100) : imp2(v);
+  const tot = arr => arr.reduce((s, v) => s + v, 0);
+  const ordenar = m => [...m.values()].sort((x, y) => (tot(y.a) - tot(x.a)) || (tot(y.b) - tot(x.b)));   // de más a menos en el año elegido
+
+  const tabla = (acum) => {
+    const w = el("div","tblwrap crmc-fwrap crmc-evwrap"); const t = el("table","tbl crmc-ftbl crmc-ev");
+    const th = el("thead"), hr = el("tr"); hr.append(el("th","l", "UEN / familia / producto"));
+    MESES.forEach(m => hr.append(el("th","n", acum ? "a " + m : m)));
+    hr.append(el("th","n", acum ? `Acum. a ${MESES[Math.max(mesUlt,1) - 1]}` : `Total ${A}`), el("th","n", acum ? `${B} a ${MESES[Math.max(mesUlt,1) - 1]}` : `Total ${B}`), el("th","n", mesUlt < 12 ? `Var. ene-${MESES[Math.max(mesUlt,1) - 1].toLowerCase()}` : "Var."));
+    th.append(hr); t.append(th); const tb = el("tbody");
+    const serie = arr => { if (!acum) return arr; const o = []; arr.reduce((s, v, i) => (o[i] = s + v), 0); return o; };
+    const fila = nd => {
+      const a = serie(nd.a), b = serie(nd.b), tr = el("tr", "crmc-evn lv" + nd.nivel + (nd.nivel === 0 ? " tot" : ""));
+      const c0 = el("td","l"); c0.style.paddingLeft = (8 + Math.max(nd.nivel - 1, 0) * 18) + "px";
+      const open = nd.hijos.size ? (FC.tog.has(nd.clave) ? FC.tog.get(nd.clave) : false) : false;
+      if (nd.nivel > 0 && nd.hijos.size){ c0.append(el("span","chev", open ? "▾" : "▸")); tr.classList.add("crmc-fcab0"); tr.title = open ? "Plegar" : "Desplegar"; tr.addEventListener("click", () => { FC.tog.set(nd.clave, !open); pinta(); }); }
+      c0.append(nd.nivel === 3 ? nd.n : el("b",null,nd.n)); tr.append(c0);
+      for (let m = 0; m < 12; m++){
+        const sinDatos = m + 1 > mesUlt;                // mes del año elegido todavía sin facturas cargadas
+        const td = el("td","n"); const va = a[m], vb = b[m];
+        if (!sinDatos && (va || vb)){ td.append(el("div",null, va ? fmtV(va) : "–"));
+          const v = varPct(va, vb), sub = GV.debajo === "pct" ? (vb ? txtVar(v) : va ? "nuevo" : "") : GV.debajo === "prev" ? (vb ? fmtV(vb) : "–") : fmtV(va - vb);
+          td.append(el("small","crmc-sub" + (GV.debajo === "prev" ? "" : claseVar(GV.debajo === "pct" ? v : va - vb)), sub)); td.title = `${A}: ${fmtV(va)} · ${B}: ${fmtV(vb)}`; }
+        else if (sinDatos && vb){ td.classList.add("crmc-fut"); td.append(el("small",null, `${B}: ${fmtV(vb)}`)); }
+        tr.append(td);
+      }
+      const ta = acum ? a[Math.max(mesUlt,1) - 1] : tot(nd.a), tb2 = acum ? b[Math.max(mesUlt,1) - 1] : tot(nd.b);
+      const bMismo = tot(nd.b.slice(0, Math.max(mesUlt, 1))), vv = varPct(ta, bMismo);   // variación siempre frente a los mismos meses del año anterior
+      const cv = el("td","n crmc-var" + claseVar(vv), bMismo ? txtVar(vv) : ta ? "nuevo" : ""); cv.title = `${A} hasta ${MESES[Math.max(mesUlt,1) - 1]}: ${fmtV(ta)} · ${B} mismos meses: ${fmtV(bMismo)}`;
+      tr.append(el("td","n b", fmtV(ta)), el("td","n", fmtV(tb2)), cv);
+      tb.append(tr);
+      if (nd.nivel === 0 || open) for (const h of ordenar(nd.hijos)) fila(h);
+    };
+    fila(raiz);
+    t.append(tb); w.append(t); return w;
+  };
+  if (!LA.length && !LB.length){ box.append(el("div","card empty",`Este cliente no tiene facturas en ${A} ni en ${B}.`)); return; }
+  box.append(tabla(false));
+  box.append(el("h3",null,`Acumulado ${A} frente a ${B}`), tabla(true));
+  box.append(el("p","hint",`Facturas de venta de AX (las que se cargan por año en Rappels de clientes), en valor neto sin DPP ni IVA o en unidades; los abonos restan. ` +
+    `Las comparaciones con ${B} son a la misma fecha: hasta el ${ult ? fec(ult) : "—"} (fecha de los datos de ${A}). En los meses de ${A} aún sin facturas se muestra en gris lo de ${B}. ` +
+    `«Var.» compara siempre con los mismos meses de ${B} (en la tabla mensual, meses completos). Pulsa una UEN o familia para desplegarla. ` +
+    `Total riesgo sin pedidos = pendiente de cobro (General e Impago) + remesado sin vencer; con pedidos, además la cartera pendiente de servir.`));
+}
+function exportarEvolucion(r, A, B, raiz, mesUlt){
+  const H = ["Nivel","UEN","Familia","Producto","Año", ...MESES, "Total"];
+  const filas = [H]; const med = GV.medida === "uds" ? "Unidades" : "Neto €";
+  const recorre = (nd, ruta) => { for (const h of nd.hijos.values()){ const rr = [...ruta, h.n];
+    for (const [anio, arr] of [[A, h.a], [B, h.b]]) filas.push([["","UEN","Familia","Producto"][h.nivel], rr[0] || "", rr[1] || "", rr[2] || "", anio, ...arr.map(v => Math.round(v * 100) / 100), Math.round(arr.reduce((s, v) => s + v, 0) * 100) / 100]);
+    recorre(h, rr); } };
+  for (const [anio, arr] of [[A, raiz.a], [B, raiz.b]]) filas.push(["Total cliente","","","",anio, ...arr.map(v => Math.round(v * 100) / 100), Math.round(arr.reduce((s, v) => s + v, 0) * 100) / 100]);
+  recorre(raiz, []);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, sheet(filas, [10,18,22,22,6,...MESES.map(() => 11),13]), med === "Neto €" ? "Evolución €" : "Evolución uds");
+  saveXlsx(wb, `Evolucion_${r.cliente_cod}_${A}_${B}_${GV.medida}_${stamp()}.xlsx`);
+}
+
 // ---- Pendiente de cobro (Cobros de clientes: tesoreria.facturas_clientes y gestion_cobro) ----
 const ORDEN_EST = ["Impago","General","Cartera","Remesa","Dotación"];
 async function cobroCliente(r, box){
@@ -357,20 +516,14 @@ async function cobroCliente(r, box){
   try{
     box.append(el("p","hint","Cargando…"));
     [P, G, carga] = await Promise.all([
-      datosDe(r.cliente_cod, "cobro", () => todas(() => sb.schema("tesoreria").from("facturas_clientes").select("factura,asiento,texto,fecha_factura,vencimiento,importe,modo_pago,estado,estado_efecto,remesa,banco")
-        .eq("cliente_cod", r.cliente_cod).neq("importe", 0).order("vencimiento"))),
+      leerCobro(r.cliente_cod),
       datosDe(r.cliente_cod, "gestion", async () => { const g = await sb.schema("tesoreria").from("gestion_cobro").select("*").eq("cliente_cod", r.cliente_cod).order("fecha",{ ascending:false }).order("id",{ ascending:false }).limit(20); if (g.error) throw g.error; return g.data; }),
       datosDe(r.cliente_cod, "carga_cobro", () => ultimaCarga("tesoreria_clientes")),
     ]);
     box.textContent = "";
   } catch(e){ return errorPestana(box, e); }
-  const venc = x => x.vencimiento && x.vencimiento < hoyK;
-  const est = x => x.estado || "(sin estado)";
-  const cuenta = a => a.reduce((s, x) => s + (+x.importe || 0), 0);
-  const cobrar = P.filter(x => ["General","Impago"].includes(est(x)));
-  const V = cobrar.filter(x => venc(x) && +x.importe > 0), V90 = V.filter(x => diasDesde(x.vencimiento) > 90 && +x.importe > 0);
-  const RM = P.filter(x => est(x) === "Remesa" && !venc(x));
-  const maxD = V.filter(x => +x.importe > 0).reduce((m, x) => Math.max(m, diasDesde(x.vencimiento)), 0);
+  const venc = vencida, est = estCobro, cuenta = sumaImp;
+  const { cobrar, V, V90, RM, maxD } = resumenCobro(P);
   const k = el("div","kpis crmc-fkpi");
   k.append(kpiF("Pendiente de cobro", imp2(cuenta(cobrar)) + " €", "estados General e Impago (con abonos)"),
     kpiF("Vencido", imp2(cuenta(V)) + " €", V.length ? `${V.length} facturas · la más antigua, ${maxD} días` : "nada vencido", cuenta(V) > 0.5 ? "bad" : ""),
@@ -421,9 +574,7 @@ async function carteraCliente(r, box){
   try{
     box.append(el("p","hint","Cargando…"));
     [C, carga] = await Promise.all([
-      datosDe(r.cliente_cod, "cartera", () => todas(() => sb.schema("ax").from("cartera_pendiente")
-        .select("pedido,linea,articulo_id,config_id,talla_id,descripcion,articulo_nombre,almacen,cantidad,pendiente,precio,dto_pct,importe,importe_pendiente,fecha_pedido,fecha_entrega_solicitada,pedido_cliente,familia")
-        .eq("cliente_id", r.cliente_cod).order("fecha_pedido").order("pedido").order("linea"))),
+      leerCartera(r.cliente_cod),
       datosDe(r.cliente_cod, "carga_cartera", () => ultimaCarga("cartera")),
     ]);
     box.textContent = "";
