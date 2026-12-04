@@ -1013,50 +1013,76 @@ async function dlgCuenta(o){
     const fuera = o.pyg && !C.inm ? L.filter(r => r.inmueble) : [];
     if (fuera.length) L = L.filter(r => !r.inmueble);
     const qq = st.q.trim().toLowerCase(); if (qq) L = L.filter(r => `${r.nombre || ""} ${r.texto || ""} ${r.asiento || ""}`.toLowerCase().includes(qq));
-    const grupos = new Map(); for (const r of L){ const g = r.nombre || (r.origen === "Excel" ? "Ajustes Excel" : "(sin proveedor: por texto)"); if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(r); }
+    const agrupa = rows => { const gm = new Map(); for (const r of rows){ const g = r.nombre || (r.origen === "Excel" ? "Ajustes Excel" : "(sin proveedor: por texto)"); if (!gm.has(g)) gm.set(g, []); gm.get(g).push(r); } return [...gm].map(([g, rs]) => ({ g, rs, s:rs.reduce((s, r) => s + r.v, 0) })).sort((a, b) => Math.abs(b.s) - Math.abs(a.s)); };
+    const orden = agrupa(L);
     const meses = st.mes ? [st.mes] : Array.from({ length:o.hasta }, (_, i) => i + 1);
     const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl"); w.append(t);
     const hr = el("tr"); hr.append(el("th",null,"Proveedor / acreedor · apunte")); if (meses.length > 1) for (const m of meses) hr.append(el("th","n", mesTxt(m, o.anio))); hr.append(el("th","n cie-acu","Total")); t.createTHead().append(hr);
     const tb = el("tbody"); t.append(tb);
-    const tot = Array(13).fill(0);
-    const orden = [...grupos].map(([g, rs]) => ({ g, rs, s:rs.reduce((s, r) => s + r.v, 0) })).sort((a, b) => Math.abs(b.s) - Math.abs(a.s));
-    for (const { g, rs, s } of orden){
-      const pm = Array(13).fill(0); for (const r of rs){ pm[r.mes] += r.v; tot[r.mes] += r.v; }
-      const ab = st.abiertos.has(g), tr = el("tr","cie-n2"), td = el("td");
-      const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { if (ab) st.abiertos.delete(g); else st.abiertos.add(g); pinta(); });
-      td.append(b, document.createTextNode(g), el("small","cie-nota", `${rs.length} apunte${rs.length === 1 ? "" : "s"}`)); tr.append(td);
-      if (meses.length > 1) for (const m of meses) tr.append(el("td","n", eur(pm[m])));
-      tr.append(el("td","n cie-acu", eur(s))); tb.append(tr);
-      if (ab){
-        const MAX = 400;
-        for (const r of rs.slice(0, MAX)){
-          const tl = el("tr","cie-lin"), c0 = el("td"); c0.style.paddingLeft = "34px";
-          c0.append(el("span","cie-fec", fec(r.fecha)), el("span","cie-as", r.asiento || ""), document.createTextNode(" " + (r.texto || ""))); if (r.inmueble) c0.append(el("span","tag warn","venta inmueble"));
-          tl.append(c0);
-          if (meses.length > 1) for (const m of meses) tl.append(el("td","n", r.mes === m ? eur(r.v) : ""));
-          tl.append(el("td","n cie-acu", eur(r.v))); tb.append(tl);
+    const tot = Array(13).fill(0); for (const { rs } of orden) for (const r of rs) tot[r.mes] += r.v;
+    // Filas por proveedor (desplegables a sus apuntes); pref separa el estado de cada año; ind = sangría
+    const pintaGrupos = (lista, pref, ind) => {
+      for (const { g, rs, s } of lista){
+        const pm = Array(13).fill(0); for (const r of rs) pm[r.mes] += r.v;
+        const kk = pref + g, ab = st.abiertos.has(kk), tr = el("tr","cie-n2"), td = el("td"); if (ind) td.style.paddingLeft = ind + "px";
+        const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { if (ab) st.abiertos.delete(kk); else st.abiertos.add(kk); pinta(); });
+        td.append(b, document.createTextNode(g), el("small","cie-nota", `${rs.length} apunte${rs.length === 1 ? "" : "s"}`)); tr.append(td);
+        if (meses.length > 1) for (const m of meses) tr.append(el("td","n", eur(pm[m])));
+        tr.append(el("td","n cie-acu", eur(s))); tb.append(tr);
+        if (ab){
+          const MAX = 400;
+          for (const r of rs.slice(0, MAX)){
+            const tl = el("tr","cie-lin"), c0 = el("td"); c0.style.paddingLeft = (ind + 34) + "px";
+            c0.append(el("span","cie-fec", fec(r.fecha)), el("span","cie-as", r.asiento || ""), document.createTextNode(" " + (r.texto || ""))); if (r.inmueble) c0.append(el("span","tag warn","venta inmueble"));
+            tl.append(c0);
+            if (meses.length > 1) for (const m of meses) tl.append(el("td","n", r.mes === m ? eur(r.v) : ""));
+            tl.append(el("td","n cie-acu", eur(r.v))); tb.append(tl);
+          }
+          if (rs.length > MAX){ const tl = el("tr"), c = el("td","hint", `… y ${rs.length - MAX} apuntes más (usa el buscador o elige un mes).`); c.colSpan = meses.length + 2; tl.append(c); tb.append(tl); }
         }
-        if (rs.length > MAX){ const tl = el("tr"), c = el("td","hint", `… y ${rs.length - MAX} apuntes más (usa el buscador o elige un mes).`); c.colSpan = meses.length + 2; tl.append(c); tb.append(tl); }
       }
-    }
-    // Comparativa con el año anterior (desde la PyG comparativa N-1): sin buscador activo, se cambia la fila de total por año actual, año anterior y variaciones
+    };
+    // Comparativa con el año anterior (desde la PyG comparativa N-1, sin buscador): fila del año actual arriba y del anterior debajo, ambas desplegables a sus proveedores; después las variaciones
     const Pc = o.cmp && !qq ? pyg(o.cmp) : null;
-    const filaN = (lab, vals, total, cls, fmt) => {
-      const tr = el("tr", cls); tr.append(el("td",null,lab));
+    const filaN = (lab, vals, total, cls, fmt, tog) => {
+      const tr = el("tr", cls), td0 = el("td"); if (tog) td0.append(tog); td0.append(document.createTextNode(lab)); tr.append(td0);
       const celda = (v, extra) => { let txt = "", c = "n" + (extra || ""); if (v == null || !isFinite(v)) txt = ""; else if (fmt === "var"){ txt = (v > 0 ? "+" : "") + pctf(v); if (Math.abs(v) >= 0.0005) c += v > 0 ? " up" : " down"; } else if (fmt === "dif"){ txt = Math.abs(v) >= 0.5 ? (v > 0 ? "+" : "") + eur(v) : ""; if (Math.abs(v) >= 0.5) c += v > 0 ? " up" : " down"; } else txt = eur(v); return el("td", c, txt); };
       if (meses.length > 1) for (const m of meses) tr.append(celda(vals[m])); tr.append(celda(total, " cie-acu")); return tr;
     };
-    const bloqueCmp = (tbody, acum) => {
+    const tog = (clave, def) => { const ab = st[clave] ?? def; const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { st[clave] = !ab; pinta(); }); return [ab, b]; };
+    const serie = (acum) => {
       const a = Array(13).fill(null), b = Array(13).fill(null);
       for (const m of meses){ const d0 = acum ? 1 : m; a[m] = 0; for (let x = d0; x <= m; x++) a[m] += tot[x]; b[m] = suma(Pc.m.get("C|" + o.cuenta), d0, m); }
       const d0T = acum || meses.length > 1 ? 1 : meses[0], hT = meses[meses.length - 1];
       let aT = 0; for (let x = d0T; x <= hT; x++) aT += tot[x]; const bT = suma(Pc.m.get("C|" + o.cuenta), d0T, hT);
-      const dif = a.map((v, i) => v == null ? null : v - b[i]), vr = a.map((v, i) => v == null ? null : varf(v, b[i]));
-      tbody.append(filaN(acum ? `Acumulado ${o.anio}` : String(o.anio), a, aT, "wk"));
-      tbody.append(filaN(acum ? `Acumulado ${o.cmp}` : String(o.cmp), b, bT, "wk"), filaN("Variación (€)", dif, aT - bT, null, "dif"), filaN("Variación (%)", vr, varf(aT, bT), null, "var"));
+      return { a, b, aT, bT, dif:a.map((v, i) => v == null ? null : v - b[i]), vr:a.map((v, i) => v == null ? null : varf(v, b[i])) };
     };
-    if (Pc) bloqueCmp(tb, false);
-    else { const tf = el("tr","wk"); tf.append(el("td",null,"Total")); if (meses.length > 1) for (const m of meses) tf.append(el("td","n", eur(tot[m]))); tf.append(el("td","n cie-acu", eur(meses.reduce((s, m) => s + tot[m], 0)))); tb.append(tf); }
+    const bloqueCmp = (tbody, acum) => {
+      const S = serie(acum);
+      tbody.append(filaN(acum ? `Acumulado ${o.anio}` : String(o.anio), S.a, S.aT, "wk"));
+      tbody.append(filaN(acum ? `Acumulado ${o.cmp}` : String(o.cmp), S.b, S.bT, "wk"), filaN("Variación (€)", S.dif, S.aT - S.bT, null, "dif"), filaN("Variación (%)", S.vr, varf(S.aT, S.bT), null, "var"));
+    };
+    if (Pc){
+      const S = serie(false);
+      const [abY, tY] = tog("abY", true); tb.append(filaN(String(o.anio), S.a, S.aT, "wk", null, tY));
+      if (abY) pintaGrupos(orden, "Y|", 22);
+      const [abP, tP] = tog("abP", false); tb.append(filaN(String(o.cmp), S.b, S.bT, "wk", null, tP));
+      if (abP){
+        st.datosP = st.datosP || new Map();
+        if (!st.datosP.has(k)){
+          const tl = el("tr"), c = el("td","hint","Cargando los apuntes de " + o.cmp + "…"); c.colSpan = meses.length + 2; tl.append(c); tb.append(tl);
+          paginar(() => { let x = fz().from("v_cierre_apuntes").select("mes,fecha,asiento,texto,nombre,tipo,origen,importe,inmueble").eq("anio", o.cmp).eq("cuenta", o.cuenta).eq("tipo","E"); x = st.mes ? x.eq("mes", st.mes) : x.lte("mes", o.hasta); return x.order("fecha").order("asiento"); })
+            .then(rows => { st.datosP.set(k, rows.map(r => ({ ...r, v:(+r.importe || 0) * o.signo }))); }).catch(e => { console.error(e); st.datosP.set(k, []); }).finally(() => pinta());
+        } else {
+          let LP = st.datosP.get(k); if (o.pyg && !C.inm) LP = LP.filter(r => !r.inmueble);
+          pintaGrupos(agrupa(LP), "P|", 22);
+        }
+      }
+      tb.append(filaN("Variación (€)", S.dif, S.aT - S.bT, null, "dif"), filaN("Variación (%)", S.vr, varf(S.aT, S.bT), null, "var"));
+    } else {
+      pintaGrupos(orden, "", 0);
+      const tf = el("tr","wk"); tf.append(el("td",null,"Total")); if (meses.length > 1) for (const m of meses) tf.append(el("td","n", eur(tot[m]))); tf.append(el("td","n cie-acu", eur(meses.reduce((s, m) => s + tot[m], 0)))); tb.append(tf);
+    }
     if (!orden.length) cuerpo.append(el("p","hint","No hay apuntes" + (qq ? " con ese texto." : ".")));
     else {
       cuerpo.append(w);
@@ -1097,18 +1123,25 @@ function dlgGrupoCmp(Y, Yp, H, f){
     const hr = el("tr"); hr.append(el("th",null, acum ? "Acumulado a fin de" : "Detalle")); for (const m of meses) hr.append(el("th","n", mesTxt(m, Y))); hr.append(el("th","n cie-acu","Total")); t.createTHead().append(hr);
     const tb = el("tbody"); t.append(tb);
     const rango = m => acum ? [1, m] : [m, m];
-    if (!acum){
+    // Detalle de un año (val = valores de ese año); pref separa el estado desplegado de cada año
+    const detalle = (val, pref) => {
       for (const d of det){
-        if (d.cuenta){ const v = Array(13).fill(null); for (const m of meses) v[m] = valY("C|" + d.cuenta, m, m); if (v.every(x => !x) && !valP("C|" + d.cuenta, 1, H)) continue; fila(tb, "", v, valY("C|" + d.cuenta, 1, H), "cie-lin", null, lnk(d.cuenta)); continue; }
-        const ab = abiertos.has(d.key), v = Array(13).fill(null); for (const m of meses) v[m] = valY(d.key, m, m);
-        const sp = el("span"), b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { if (ab) abiertos.delete(d.key); else abiertos.add(d.key); pinta(); }); sp.append(b, document.createTextNode(d.lab));
-        fila(tb, "", v, valY(d.key, 1, H), "cie-n2", null, sp);
-        if (ab) for (const c of d.hijos){ const vc = Array(13).fill(null); for (const m of meses) vc[m] = valY("C|" + c, m, m); if (vc.every(x => !x) && !valP("C|" + c, 1, H)) continue; fila(tb, "", vc, valY("C|" + c, 1, H), "cie-lin", null, lnk(c, "22px")); }
+        if (d.cuenta){ const v = Array(13).fill(null); for (const m of meses) v[m] = val("C|" + d.cuenta, m, m); if (v.every(x => !x) && !val("C|" + d.cuenta, 1, H)) continue; fila(tb, "", v, val("C|" + d.cuenta, 1, H), "cie-lin", null, lnk(d.cuenta, "22px")); continue; }
+        const kk = pref + d.key, ab = abiertos.has(kk), v = Array(13).fill(null); for (const m of meses) v[m] = val(d.key, m, m);
+        if (v.every(x => !x) && !val(d.key, 1, H)) continue;
+        const sp = el("span"); sp.style.paddingLeft = "22px"; const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { if (ab) abiertos.delete(kk); else abiertos.add(kk); pinta(); }); sp.append(b, document.createTextNode(d.lab));
+        fila(tb, "", v, val(d.key, 1, H), "cie-n2", null, sp);
+        if (ab) for (const c of d.hijos){ const vc = Array(13).fill(null); for (const m of meses) vc[m] = val("C|" + c, m, m); if (vc.every(x => !x) && !val("C|" + c, 1, H)) continue; fila(tb, "", vc, val("C|" + c, 1, H), "cie-lin", null, lnk(c, "44px")); }
       }
-    }
+    };
     const a = Array(13).fill(null), b = Array(13).fill(null); for (const m of meses){ const [d0, h] = rango(m); a[m] = totY(d0, h); b[m] = totP(d0, h); }
     const aT = totY(1, H), bT = totP(1, H);
-    fila(tb, acum ? `Acumulado ${Y}` : String(Y), a, aT, "wk"); fila(tb, acum ? `Acumulado ${Yp}` : String(Yp), b, bT, "wk");
+    if (acum){ fila(tb, `Acumulado ${Y}`, a, aT, "wk"); fila(tb, `Acumulado ${Yp}`, b, bT, "wk"); }
+    else {
+      // Año actual arriba y anterior debajo, ambos desplegables a su detalle
+      const cab = (anio, clave, def, vals, tot, val) => { const ab = abiertos.has(clave) ? true : abiertos.has("!" + clave) ? false : def; const sp = el("span"), bt = el("button","pto-tog", ab ? "▾" : "▸"); bt.type = "button"; bt.addEventListener("click", () => { abiertos.delete(clave); abiertos.delete("!" + clave); abiertos.add(ab ? "!" + clave : clave); pinta(); }); sp.append(bt, document.createTextNode(String(anio))); fila(tb, "", vals, tot, "wk", null, sp); if (ab) detalle(val, clave + "|"); };
+      cab(Y, "Y", true, a, aT, valY); cab(Yp, "P", false, b, bT, valP);
+    }
     fila(tb, "Variación (€)", a.map((v, i) => v == null ? null : v - b[i]), aT - bT, null, "dif");
     fila(tb, "Variación (%)", a.map((v, i) => v == null ? null : varf(v, b[i])), varf(aT, bT), null, "var");
     return w;
