@@ -1305,3 +1305,4 @@ dialog.crmc-ficha table.crmc-fic{width:100%;table-layout:fixed}
 .cie-tbl tr.cie-singrupo td:first-child{color:#9a5b00;font-style:italic}
 .cie-selgr{display:inline-flex;gap:6px;align-items:center}
 .cie-selgr input{width:170px}
+.cie-tbl .cie-pctm{color:var(--ink-3,#777);font-size:12px;font-style:italic}
