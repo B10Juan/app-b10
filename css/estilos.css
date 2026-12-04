@@ -1343,3 +1343,37 @@ dialog.crmc-ficha.ancha{max-width:1180px}
 .crmc-ftbl .lnk{background:none;border:0;padding:0;color:var(--steel);font:inherit;font-weight:600;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px}
 dialog.crmc-ficha h3{margin:16px 0 6px}
 .crmc-tabs button{font-size:13.5px}
+
+/* v0.44.0 · CRM ficha: Datos generales (evolución mensual por UEN › familia › producto) */
+.crmc-var{font-size:13px;font-weight:700;white-space:nowrap}
+.crmc-var.up{color:var(--arrive)}
+.crmc-var.down{color:var(--red)}
+.kpi b .crmc-var{font-size:14px;margin-left:4px}
+.crmc-evwrap{max-height:none;overflow-x:auto}
+.crmc-ev{min-width:1360px}
+dialog.crmc-ficha.ancha.gen{max-width:min(1560px,97vw);width:97vw}
+.crmc-ev th:first-child,.crmc-ev td:first-child{min-width:200px!important}
+.crmc-ev th,.crmc-ev td{white-space:nowrap}
+.crmc-ev th:first-child,.crmc-ev td:first-child{position:sticky;left:0;z-index:1;background:var(--surface);min-width:230px;max-width:300px;overflow:hidden;text-overflow:ellipsis}
+.crmc-ev thead th:first-child{z-index:3;background:var(--surface-2)}
+.crmc-ev td{font-size:13px;vertical-align:top;padding-top:5px;padding-bottom:5px}
+.crmc-ev td small{display:block;font-size:11.5px;color:var(--ink-3);font-weight:500}
+.crmc-ev small.crmc-sub.up{color:var(--arrive)}
+.crmc-ev small.crmc-sub.down{color:var(--red)}
+.crmc-ev td.crmc-fut small{color:var(--ink-3);opacity:.75}
+.crmc-ev tr.tot td{background:var(--surface-2);font-weight:700;border-bottom:2px solid var(--line-strong)}
+.crmc-ev tr.lv1 td{border-top:1px solid var(--line-strong)}
+.crmc-ev tr.lv1 td:first-child{font-weight:700}
+.crmc-ev tr.lv3 td{color:var(--ink-2)}
+.crmc-ev tr.crmc-fcab0{cursor:pointer}
+.crmc-ev tr.crmc-fcab0:hover td{background:var(--line)}
+.crmc-ev .chev{display:inline-block;width:16px;color:var(--ink-3)}
+
+/* v0.45.0 · CRM: ficha del cliente como página propia (se abre en otra pestaña del navegador) */
+.crmc-pagtop{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:2px 0 12px}
+.crmc-pagtop .crmc-tabs{margin:0}
+.crmc-pag .crmc-tabs button{font-size:14px;padding:8px 16px}
+.crmc-pag table.crmc-fic{max-width:860px;width:100%;table-layout:fixed}
+.crmc-pag h3{margin:16px 0 6px;font-size:15px}
+.crmc-pag .crmc-fwrap{max-height:72vh}
+.crmc-tbl a.crmc-lnk{color:var(--steel);font-weight:600;text-decoration:underline;text-underline-offset:2px}
