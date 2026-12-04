@@ -852,6 +852,54 @@ function tabCapex(box, Y, H){
   const { filas, total } = arbolDe(hojas, "capex");
   filas.push({ key:"tot", niv:0, lab:"Total activo no corriente", vals:total, cls:"cie-calc", calc:true });
   tablaArbol(box, null, cols, filas, defNiv, { lab0:"Activo no corriente" });
+  altasBajas(box, Y, H);
+}
+// Altas y bajas del inmovilizado (cuentas 20 a 23) a partir de los apuntes: debe = alta, haber = baja.
+// Los traspasos entre cuentas de inmovilizado (p. ej. de «en curso» a definitivo) se quitan de las dos.
+// En las bajas se muestra también la amortización acumulada dada de baja en los mismos asientos y el valor neto contable.
+function altasBajas(box, Y, H){
+  const w = el("div"); box.append(w);
+  const clave = `${Y}|${(carga(Y) || {}).carga}`;
+  C.apInm = C.apInm || new Map();
+  const ap = C.apInm.get(clave);
+  if (!ap){
+    w.append(el("div","card empty","Cargando las altas y bajas de inmovilizado…"));
+    if (!C.apInmCargando){ C.apInmCargando = true;
+      paginar(() => fz().from("v_cierre_apuntes").select("mes,asiento,cuenta,texto,importe,inmueble").eq("anio", Y).eq("tipo","E").gte("cuenta","200000000").lt("cuenta","300000000").order("cuenta").order("mes"))
+        .then(r => { C.apInm.set(clave, r); }).catch(e => { console.error(e); C.apInm.set(clave, { error:true }); }).finally(() => { C.apInmCargando = false; render(); });
+    }
+    return;
+  }
+  if (ap.error){ w.append(el("p","cie-aviso","No se han podido leer los apuntes de inmovilizado.")); return; }
+  const esInm = c => /^2[0-3]/.test(c), esAm = c => /^28/.test(c);
+  const A = ap.filter(x => x.mes <= H);
+  // Traspasos: asientos cuyo movimiento neto en 20-23 es cero y que tienen debe y haber en 20-23
+  const porAs = new Map(); for (const x of A) if (esInm(x.cuenta)){ const k = x.mes + "|" + x.asiento, o = porAs.get(k) || { n:0, d:0, h:0 }; o.n += x.importe; if (x.importe > 0) o.d++; else if (x.importe < 0) o.h++; porAs.set(k, o); }
+  const traspaso = new Set([...porAs].filter(([, o]) => o.d && o.h && Math.abs(o.n) < 0.5).map(([k]) => k));
+  const asBaja = new Set([...porAs].filter(([k, o]) => !traspaso.has(k) && o.h).map(([k]) => k));
+  const hojasDe = (filtro, signo) => {
+    const m = new Map();
+    for (const x of A){ if (!filtro(x)) continue; const a = m.get(x.cuenta) || Array(H + 1).fill(0); a[x.mes - 1] += signo * x.importe; a[H] += signo * x.importe; m.set(x.cuenta, a); }
+    return [...m].filter(([, a]) => Math.abs(a[H]) >= 0.5).map(([c, a]) => { const kk = cta(Y, c); return { key:c, cuenta:c, lab:nomCta(c) + (A.some(x => x.cuenta === c && x.inmueble && filtro(x)) ? " · incluye la venta del inmueble" : ""), vals:a, ruta:[kk.n3 || "Sin clasificar"], click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:1, apertura:false }) }; });
+  };
+  const k = x => x.mes + "|" + x.asiento;
+  const cols = [...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y) })), { lab:`Total ene-${MESES[H - 1]}`, cls:"cie-acu" }];
+  const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "capexab", 1);
+  const ctl = el("div","ctrl cie-sub"); ctl.append(el("h3",null,"Altas y bajas de inmovilizado"), acc); w.append(ctl);
+  // Altas
+  const hA = hojasDe(x => esInm(x.cuenta) && x.importe > 0 && !traspaso.has(k(x)), 1);
+  const rA = arbolDe(hA, "alta"); rA.filas.push({ key:"alta|tot", niv:0, lab:"Total altas", vals:rA.total.length ? rA.total : Array(H + 1).fill(0), cls:"cie-calc", calc:true });
+  tablaArbol(w, "Altas (cargos en las cuentas 20 a 23)", cols, rA.filas, defNiv, { lab0:"Altas de inmovilizado", tab:"capexab" });
+  // Bajas: coste dado de baja, amortización acumulada de esas bajas y valor neto contable
+  const hB = hojasDe(x => esInm(x.cuenta) && x.importe < 0 && !traspaso.has(k(x)), -1);
+  const hAm = hojasDe(x => esAm(x.cuenta) && x.importe > 0 && asBaja.has(k(x)), 1);
+  const rB = arbolDe(hB, "bajac"), rAm = arbolDe(hAm, "bajaa");
+  const cero = Array(H + 1).fill(0), tB = rB.total.length ? rB.total : cero, tAm = rAm.total.length ? rAm.total : cero;
+  const filasB = [{ key:"baja|coste", niv:0, lab:"Coste dado de baja (abonos en las cuentas 20 a 23)", vals:tB, cls:"wk" }, ...rB.filas.map(f => ({ ...f, niv:f.niv + 1 })),
+    { key:"baja|amort", niv:0, lab:"Amortización acumulada dada de baja (cargos en la 28 en esos asientos)", vals:tAm.map(x => -x), cls:"wk" }, ...rAm.filas.map(f => ({ ...f, niv:f.niv + 1, vals:f.vals.map(x => -x) })),
+    { key:"baja|vnc", niv:0, lab:"Valor neto contable de las bajas", vals:tB.map((x, i) => x - (tAm[i] || 0)), cls:"cie-calc", calc:true }];
+  tablaArbol(w, "Bajas", cols, filasB, defNiv, { lab0:"Bajas de inmovilizado", tab:"capexab" });
+  w.append(el("p","hint", `Altas: cargos (debe) en las cuentas 20 a 23; bajas: abonos (haber). Se quitan los traspasos entre cuentas de inmovilizado (${traspaso.size} asiento${traspaso.size === 1 ? "" : "s"}), que no son ni altas ni bajas. La amortización dada de baja son los cargos en la 28 de los mismos asientos de la baja. Incluye la venta del inmueble. Pulsa una cuenta para ver sus apuntes.`));
 }
 
 // ================= Deuda y gastos financieros =================
