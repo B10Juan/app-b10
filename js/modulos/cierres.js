@@ -944,7 +944,7 @@ function tabDeuda(box, Y, H){
   tablaArbol(box, `Deuda por línea de financiación (${mens ? "variación de cada mes" : "saldo a fin de mes"})`, colsD, r1.filas, defNiv, { lab0:"Tipo · detalle · entidad" });
   const h2 = sel.filter(conSaldo).map(x => hojaD(x, [x.k.banco || "Sin entidad", (x.k.deuda1 || "").trim()].filter(Boolean)));
   const r2 = arbolDe(h2, "ent"); r2.filas.push({ key:"t", niv:0, lab:"Total", vals:r2.total || [], cls:"cie-calc", calc:true });
-  tablaArbol(box, `Deuda por entidad financiera (${mens ? "variación de cada mes" : "saldo a fin de mes"})`, colsD, r2.filas, 1, { lab0:"Entidad · tipo" });
+  tablaArbol(box, `Deuda por entidad financiera (${mens ? "variación de cada mes" : "saldo a fin de mes"})`, colsD, r2.filas, defNiv, { lab0:"Entidad · tipo" });
 
   // Gastos financieros: grupo J de la cuenta de resultados (mensuales o acumulados desde enero)
   const Yp = D(Y - 1) && carga(Y - 1) ? Y - 1 : null, P = pyg(Y), Pp = Yp ? pyg(Yp) : null, g = "J. Resultados financieros";
@@ -967,7 +967,7 @@ function tabDeuda(box, Y, H){
   const vacios = Yp ? [{ t:"" }, { t:"" }] : [];
   r3.filas.push({ key:"pgd", niv:0, lab:`% gastos financieros s/ deuda media (${mens ? "del mes" : "acumulado"})`, vals:[...pMes, ...vacios], fmt:"pct", cls:"cie-pct" },
     { key:"pgda", niv:0, lab:"% anualizado (coste medio de la deuda)", vals:[...pAnu, ...vacios], fmt:"pct", cls:"cie-pct" });
-  tablaArbol(box, `Gastos e ingresos financieros (grupo J de la cuenta de resultados, ${mens ? "cada mes" : "acumulado desde enero"})`, cols, r3.filas, 1, { lab0:"Subgrupo · cuenta" });
+  tablaArbol(box, `Gastos e ingresos financieros (grupo J de la cuenta de resultados, ${mens ? "cada mes" : "acumulado desde enero"})`, cols, r3.filas, defNiv, { lab0:"Subgrupo · cuenta" });
   box.append(el("p","hint","Deuda en positivo (saldo acreedor). Acumulados: saldo a fin de cada mes y gastos acumulados desde enero; mensuales: variación de la deuda en cada mes (en verde si baja) y gastos de cada mes. Clasificación por tipo, detalle y entidad de las columnas «Tipo Deuda», «Detalle Deuda» y «Bancos» de la hoja. Gastos financieros en negativo, como en la cuenta de resultados. % gastos financieros s/ deuda = gastos financieros de las cuentas 66 sin las diferencias de cambio (668) / deuda financiera media del periodo (media de los saldos de inicio y fin de cada mes, toda la deuda aunque se filtre una entidad); el % anualizado lo lleva a 12 meses para compararlo con los tipos de interés."));
 }
 
