@@ -92,7 +92,7 @@ const nomCta = c => { const x = cta(C.anio, c).nombre || cta(C.anio - 1, c).nomb
 const abierto = (key, niv, defNiv) => C.ab.has(key) ? C.ab.get(key) : niv < defNiv;
 function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
   if (titulo) box.append(el("h3","cie-h3", titulo));
-  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl" + (opts.cls ? " " + opts.cls : "")); w.append(t);
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl" + (opts.cls ? " " + opts.cls : "") + (cols.length <= 6 && !/cie-estrecha/.test(opts.cls || "") ? " cie-estrecha" : "")); w.append(t); // tablas de pocas columnas: ajustadas a la izquierda
   const th = t.createTHead();
   if (opts.grupos){ const tr = el("tr","cie-gr"); tr.append(el("th")); for (const g of opts.grupos){ const x = el("th","n", g.lab); x.colSpan = g.n; tr.append(x); } th.append(tr); }
   const hr = el("tr"); hr.append(el("th", null, opts.lab0 || "")); for (const c of cols){ const x = el("th","n" + (c.cls ? " " + c.cls : ""), c.lab); if (c.title) x.title = c.title; hr.append(x); } th.append(hr);
