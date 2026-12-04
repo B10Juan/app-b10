@@ -1306,3 +1306,9 @@ dialog.crmc-ficha table.crmc-fic{width:100%;table-layout:fixed}
 .cie-selgr{display:inline-flex;gap:6px;align-items:center}
 .cie-selgr input{width:170px}
 .cie-tbl .cie-pctm{color:var(--ink-3,#777);font-size:12px;font-style:italic}
+.cie-apart{border-top:1px solid var(--line,#e5e2dc);padding-top:8px}
+.cie-apart>summary{cursor:pointer;list-style:revert}
+.cie-apart>summary h4{display:inline;margin:0}
+.cie-apart .acc{display:flex;gap:6px;justify-content:flex-end;margin:4px 0}
+.cie-tbl tr.cie-grrow{cursor:pointer}
+.cie-tbl td.cie-ind{padding-left:28px}
