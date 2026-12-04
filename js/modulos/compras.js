@@ -2,7 +2,7 @@
 import { sb, ctx, render, cabecera, isAdmin } from "../app.js";
 import { el, toast, ddMulti, dLong, parseKey, xDate, fmtE, fmtN, fmtM, sheet, saveXlsx, safe, stamp } from "../util.js";
 
-const A = { prov:"", refs:[], gran:"mes", medida:"uds", moneda:"div", anio:"", per:null, openGroups:new Set(), _last:null };
+const A = { origen:"", prov:"", refs:[], gran:"mes", medida:"uds", moneda:"div", anio:"", per:null, openGroups:new Set(), _last:null };
 const D = { provs:null, cargandoProvs:false, lineas:{}, cargando:{} };
 const MESES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const perKey = (f,g) => { const y = f.slice(0,4), m = +f.slice(5,7); return g==="anio" ? y : g==="trim" ? `${y}-T${Math.ceil(m/3)}` : f.slice(0,7); };
@@ -11,10 +11,21 @@ const perLabel = (k,g) => g==="anio" ? k : g==="trim" ? k.replace("-"," ") : MES
 async function cargarProveedores(){
   D.cargandoProvs = true;
   const { data, error } = await sb.schema("ax").from("v_compras_proveedores").select("*").order("importe_eur", { ascending:false });
-  D.cargandoProvs = false;
   if (error){ toast("No se han podido cargar los proveedores."); D.provs = []; }
-  else D.provs = data.map(p => ({ cod:p.proveedor_cuenta, nombre:p.nombre, mon:p.moneda || "EUR", eur:+p.importe_eur, n:p.lineas }));
-  render();
+  else {
+    // Origen según el grupo de impuestos de AX de sus facturas: IMPORT = importación, INTRAC = intracomunitario, NORMAL = nacional
+    const g = {};
+    for (let i = 0; ; i += 1000){
+      const r = await sb.schema("ax").from("facturas_compras_lineas").select("proveedor_cuenta,grupo_impuesto").in("grupo_impuesto", ["IMPORT","INTRAC"]).order("id").range(i, i+999);
+      if (r.error || !r.data) break;
+      for (const x of r.data){ const k = g[x.proveedor_cuenta] || (g[x.proveedor_cuenta] = { IMPORT:0, INTRAC:0 }); k[x.grupo_impuesto]++; }
+      if (r.data.length < 1000) break;
+    }
+    D.provs = data.map(p => { const k = g[p.proveedor_cuenta], mon = p.moneda || "EUR";
+      const origen = k && k.IMPORT >= k.INTRAC ? "imp" : k ? "intra" : mon !== "EUR" ? "imp" : "nac";
+      return { cod:p.proveedor_cuenta, nombre:p.nombre, mon, eur:+p.importe_eur, n:p.lineas, origen }; });
+  }
+  D.cargandoProvs = false; render();
 }
 
 // Lee todas las líneas de un proveedor, de 1.000 en 1.000
@@ -39,7 +50,13 @@ export function renderCompras(app){
   const box = el("div","pad"); box.style.paddingBottom = "32px"; app.append(box);
   if (!D.provs){ if (!D.cargandoProvs) cargarProveedores(); box.append(el("div","card empty","Cargando proveedores…")); return; }
   if (!D.provs.length){ box.append(el("div","card empty","Todavía no hay facturas cargadas o no tienes permiso para verlas.")); return; }
-  const provs = D.provs; if (!A.prov || !provs.some(p => p.cod===A.prov)) A.prov = provs[0].cod;
+  const ORIGENES = [["","Todos"],["imp","Importación"],["intra","Intracomunitario"],["nac","Nacional"]];
+  const provs = D.provs.filter(p => !A.origen || p.origen === A.origen);
+  const seg = (opts,val,on) => { const s = el("div","seg"); for (const [v,l] of opts){ const bt = el("button",null,l); bt.type = "button"; bt.setAttribute("aria-pressed", String(v===val)); bt.addEventListener("click", () => on(v)); s.append(bt); } return s; };
+  const segOrigen = seg(ORIGENES, A.origen, v => { A.origen = v; A.refs = []; A.per = null; A.anio = ""; ctx.ui.dd = null; render(); });
+  segOrigen.title = "Según el grupo de impuestos de las facturas en AX (IMPORT, INTRAC o NORMAL); sin ese dato, los proveedores en otra moneda cuentan como importación";
+  if (!provs.length){ const c0 = el("div","ctrl"); const d0 = el("div","fld"); d0.append(el("span",null,"Origen"), segOrigen); c0.append(d0); box.append(c0, el("div","card empty","No hay proveedores de este origen.")); return; }
+  if (!A.prov || !provs.some(p => p.cod===A.prov)) A.prov = provs[0].cod;
   const prov = provs.find(p => p.cod===A.prov);
   const ui = ctx.ui;
 
@@ -48,7 +65,7 @@ export function renderCompras(app){
   const fs = (lab,node) => { const isSel = node.tagName==="SELECT"; const d = el(isSel?"label":"div","fld"); d.append(isSel?lab:el("span",null,lab), node); return d; };
   const sp = el("select"); for (const p of provs){ const o = el("option",null,`${p.nombre} (${p.cod}) · ${fmtE(p.eur)}`); o.value = p.cod; sp.append(o); } sp.value = A.prov;
   sp.addEventListener("change", () => { A.prov = sp.value; A.refs = []; A.per = null; A.anio = ""; ui.dd = null; render(); });
-  c.append(fs("Proveedor", sp));
+  c.append(fs("Origen", segOrigen), fs("Proveedor", sp));
   const L = D.lineas[A.prov];
   if (!L){ box.append(c); if (!D.cargando[A.prov]) cargarLineas(A.prov); box.append(el("div","card empty","Cargando facturas del proveedor…")); return; }
 
@@ -59,11 +76,11 @@ export function renderCompras(app){
   const items = new Map(); for (const l of lp){ const x = items.get(l.item) || { item:l.item, desc:l.desc }; x.desc = l.desc; items.set(l.item, x); }
   const refOpts = [...items.values()].sort((a,b) => a.item<b.item?-1:1).map(x => ({ v:x.item, l:x.item, sub:x.desc }));
   A.refs = A.refs.filter(r => items.has(r));
-  const seg = (opts,val,on) => { const s = el("div","seg"); for (const [v,l] of opts){ const bt = el("button",null,l); bt.type = "button"; bt.setAttribute("aria-pressed", String(v===val)); bt.addEventListener("click", () => on(v)); s.append(bt); } return s; };
   const monProv = prov.mon || "EUR";
   c.append(fs("Año", sy), fs("Referencias", ddMulti(ui, "refs", "Artículos", refOpts, A.refs, n => { A.refs = n; A.per = null; render(); }, render)),
     fs("Periodo", seg([["anio","Año"],["trim","Trimestre"],["mes","Mes"]], A.gran, v => { A.gran = v; A.per = null; render(); })));
   if (monProv !== "EUR") c.append(fs("Moneda", seg([["div",monProv],["eur","EUR"]], A.moneda, v => { A.moneda = v; render(); })));
+  c.append(fs("Ver en la tabla", seg([["uds","Unidades"],["precio","Precio medio"],["imp","Importe"]], A.medida, v => { A.medida = v; render(); })));
   const eb = el("button","btn","Exportar a Excel"); eb.style.marginLeft = "auto"; eb.addEventListener("click", exportar); c.append(eb);
   box.append(c);
 
@@ -79,7 +96,6 @@ export function renderCompras(app){
 
   // Cabecera: tabla dinámica
   box.append(el("h2","sec","Cabecera"));
-  const ms = el("div","measure"); ms.append(seg([["uds","Unidades"],["precio","Precio medio"],["imp","Importe"]], A.medida, v => { A.medida = v; render(); })); box.append(ms);
   box.append(el("p","hint", A.medida==="precio" ? "Precio medio de cada periodo = importe facturado ÷ unidades facturadas. Pulsa una celda para ver sus facturas en el detalle." : "Pulsa un artículo, un periodo o una celda para filtrar el detalle."));
   const per = [...new Set(sel.map(l => perKey(l.fecha, A.gran)))].sort();
   const piv = new Map();
