@@ -5,7 +5,7 @@
 --   (Cierres › Años y actualización de datos › Agrupación de la 629) y se aplica al momento,
 --   sin volver a cargar ningún fichero.
 -- Permiso: módulo «cierres» (ver) y «cierres» editar (mantener).
--- Tabla inicial facilitada por Juan el 03/12/2026.
+-- Tabla inicial facilitada por Juan el 03/12/2026; 7 cuentas más el 04/12/2026.
 -- Idempotente: se puede ejecutar más de una vez.
 -- =====================================================================
 begin;
@@ -50,6 +50,16 @@ insert into finanzas.cierre_grupos (cuenta, grupo) values
   ('631000002','Tributos'),
   ('631000100','Tributos')
 on conflict (cuenta) do nothing;
+-- Cuentas que estaban en los ficheros y no en la tabla inicial (indicado por Juan el 04/12/2026)
+insert into finanzas.cierre_grupos (cuenta, grupo) values
+  ('629000009','Viajes Compras'),
+  ('629100102','Viajes Compras'),
+  ('629100006','Viajes Ventas'),
+  ('629100007','Viajes Ventas'),
+  ('629100008','Viajes Ventas'),
+  ('629200007','Viajes Ventas'),
+  ('629200008','Viajes Ventas')
+on conflict (cuenta) do update set grupo = excluded.grupo, actualizado_en = now();
 
 alter table finanzas.cierre_grupos enable row level security;
 drop policy if exists cg_ver on finanzas.cierre_grupos;
@@ -59,4 +69,4 @@ create policy cg_editar on finanzas.cierre_grupos for all to authenticated using
 grant select, insert, update, delete on finanzas.cierre_grupos to authenticated;
 commit;
 
-select count(*) as cuentas_agrupadas from finanzas.cierre_grupos;
+select grupo, count(*) as cuentas from finanzas.cierre_grupos group by grupo order by grupo;
