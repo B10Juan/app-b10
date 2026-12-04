@@ -853,9 +853,11 @@ function tabCapex(box, Y, H){
   tablaArbol(box, null, cols, filas, defNiv, { lab0:"Activo no corriente" });
   altasBajas(box, Y, H);
 }
-// Altas y bajas del inmovilizado (cuentas 20 a 23) a partir de los apuntes: debe = alta, haber = baja.
-// Los traspasos entre cuentas de inmovilizado (p. ej. de «en curso» a definitivo) se quitan de las dos.
-// En las bajas se muestra también la amortización acumulada dada de baja en los mismos asientos y el valor neto contable.
+// Altas y bajas del inmovilizado (cuentas 20 a 23) a partir de los apuntes:
+// · Traspasos entre cuentas de inmovilizado (neto cero en el asiento): ni alta ni baja.
+// · Baja real: abono en 20-23 cuyo asiento mueve también la amortización (28), un resultado por enajenación (67x/77x) o es de la venta del inmueble.
+// · Anulación: abono sin lo anterior que casa con un cargo del año en la misma cuenta y por el mismo importe (retrocesiones, asientos anulados): se restan de las altas.
+// · Corrección sin alta en el año: abono sin lo anterior y sin pareja (anula un asiento de otro año o reclasifica): se resta de las altas, a revisar.
 function altasBajas(box, Y, H){
   const w = el("div"); box.append(w);
   const clave = `${Y}|${(carga(Y) || {}).carga}`;
@@ -864,41 +866,49 @@ function altasBajas(box, Y, H){
   if (!ap){
     w.append(el("div","card empty","Cargando las altas y bajas de inmovilizado…"));
     if (!C.apInmCargando){ C.apInmCargando = true;
-      paginar(() => fz().from("v_cierre_apuntes").select("mes,asiento,cuenta,texto,importe,inmueble").eq("anio", Y).eq("tipo","E").gte("cuenta","200000000").lt("cuenta","300000000").order("cuenta").order("mes"))
-        .then(r => { C.apInm.set(clave, r); }).catch(e => { console.error(e); C.apInm.set(clave, { error:true }); }).finally(() => { C.apInmCargando = false; render(); });
+      const q = (d, h) => paginar(() => fz().from("v_cierre_apuntes").select("mes,asiento,cuenta,texto,importe,inmueble").eq("anio", Y).eq("tipo","E").gte("cuenta", d).lt("cuenta", h).order("cuenta").order("mes"));
+      Promise.all([q("200000000","300000000"), q("670000000","680000000"), q("770000000","780000000")])
+        .then(([a, b, c]) => { C.apInm.set(clave, [...a, ...b, ...c]); }).catch(e => { console.error(e); C.apInm.set(clave, { error:true }); }).finally(() => { C.apInmCargando = false; render(); });
     }
     return;
   }
   if (ap.error){ w.append(el("p","cie-aviso","No se han podido leer los apuntes de inmovilizado.")); return; }
-  const esInm = c => /^2[0-3]/.test(c), esAm = c => /^28/.test(c);
-  const A = ap.filter(x => x.mes <= H);
-  // Traspasos: asientos cuyo movimiento neto en 20-23 es cero y que tienen debe y haber en 20-23
-  const porAs = new Map(); for (const x of A) if (esInm(x.cuenta)){ const k = x.mes + "|" + x.asiento, o = porAs.get(k) || { n:0, d:0, h:0 }; o.n += x.importe; if (x.importe > 0) o.d++; else if (x.importe < 0) o.h++; porAs.set(k, o); }
-  const traspaso = new Set([...porAs].filter(([, o]) => o.d && o.h && Math.abs(o.n) < 0.5).map(([k]) => k));
-  const asBaja = new Set([...porAs].filter(([k, o]) => !traspaso.has(k) && o.h).map(([k]) => k));
-  const hojasDe = (filtro, signo) => {
+  const esInm = c => /^2[0-3]/.test(c), esAm = c => /^28/.test(c), esRes = c => /^(67|77)/.test(c);
+  const A = ap.filter(x => x.mes <= H), k = x => x.mes + "|" + x.asiento;
+  const porAs = new Map(); for (const x of A){ const o = porAs.get(k(x)) || { n:0, d:0, h:0, am:false, res:false }; if (esInm(x.cuenta)){ o.n += x.importe; if (x.importe > 0) o.d++; else if (x.importe < 0) o.h++; } if (esAm(x.cuenta)) o.am = true; if (esRes(x.cuenta)) o.res = true; porAs.set(k(x), o); }
+  const traspaso = new Set([...porAs].filter(([, o]) => o.d && o.h && Math.abs(o.n) < 0.5).map(([kk]) => kk));
+  const inm = A.filter(x => esInm(x.cuenta) && !traspaso.has(k(x)));
+  const cargos = inm.filter(x => x.importe > 0), abonos = inm.filter(x => x.importe < 0);
+  const real = x => { const o = porAs.get(k(x)) || {}; return o.am || o.res || !!x.inmueble; };
+  const bajas = abonos.filter(real), corr = abonos.filter(x => !real(x));
+  // Emparejar cada corrección con un cargo de la misma cuenta y el mismo importe (el más cercano en fecha, sin repetir)
+  const usados = new Set(), anul = [], sinPar = [];
+  for (const x of corr){
+    const cand = cargos.filter(y => !usados.has(y) && y.cuenta === x.cuenta && Math.abs(y.importe + x.importe) < 0.01).sort((a, b) => Math.abs(a.mes - x.mes) - Math.abs(b.mes - x.mes));
+    if (cand.length){ usados.add(cand[0]); anul.push(x); } else sinPar.push(x);
+  }
+  const asBaja = new Set(bajas.map(k));
+  const hojasDe = (lista, signo, pre) => {
     const m = new Map();
-    for (const x of A){ if (!filtro(x)) continue; const a = m.get(x.cuenta) || Array(H + 1).fill(0); a[x.mes - 1] += signo * x.importe; a[H] += signo * x.importe; m.set(x.cuenta, a); }
-    return [...m].filter(([, a]) => Math.abs(a[H]) >= 0.5).map(([c, a]) => { const kk = cta(Y, c); return { key:c, cuenta:c, lab:nomCta(c) + (A.some(x => x.cuenta === c && x.inmueble && filtro(x)) ? " · incluye la venta del inmueble" : ""), vals:a, ruta:[kk.n3 || "Sin clasificar"], click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:1, apertura:false }) }; });
+    for (const x of lista){ const a = m.get(x.cuenta) || Array(H + 1).fill(0); a[x.mes - 1] += signo * x.importe; a[H] += signo * x.importe; m.set(x.cuenta, a); }
+    return [...m].filter(([, a]) => a.some(v => Math.abs(v) >= 0.5)).map(([c, a]) => { const kk = cta(Y, c); return { key:pre + c, cuenta:c, lab:nomCta(c) + (lista.some(x => x.cuenta === c && x.inmueble) ? " · venta del inmueble" : ""), vals:a, ruta:[kk.n3 || "Sin clasificar"], click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:1, apertura:false }) }; });
   };
-  const k = x => x.mes + "|" + x.asiento;
+  const cero = () => Array(H + 1).fill(0), tot = r => r.total.length ? r.total : cero();
+  const bloque = (lista, signo, pre, lab, cls) => { const r = arbolDe(hojasDe(lista, signo, pre), pre); const t = tot(r); return { t, filas: lista.length ? [{ key:pre + "|tot", niv:0, lab, vals:t, cls }, ...r.filas.map(f => ({ ...f, niv:f.niv + 1 }))] : [] }; };
   const cols = [...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y) })), { lab:`Total ene-${MESES[H - 1]}`, cls:"cie-acu" }];
   const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "capexab", 1);
   const ctl = el("div","ctrl cie-sub"); ctl.append(el("h3",null,"Altas y bajas de inmovilizado"), acc); w.append(ctl);
-  // Altas
-  const hA = hojasDe(x => esInm(x.cuenta) && x.importe > 0 && !traspaso.has(k(x)), 1);
-  const rA = arbolDe(hA, "alta"); rA.filas.push({ key:"alta|tot", niv:0, lab:"Total altas", vals:rA.total.length ? rA.total : Array(H + 1).fill(0), cls:"cie-calc", calc:true });
-  tablaArbol(w, "Altas (cargos en las cuentas 20 a 23)", cols, rA.filas, defNiv, { lab0:"Altas de inmovilizado", tab:"capexab" });
-  // Bajas: coste dado de baja, amortización acumulada de esas bajas y valor neto contable
-  const hB = hojasDe(x => esInm(x.cuenta) && x.importe < 0 && !traspaso.has(k(x)), -1);
-  const hAm = hojasDe(x => esAm(x.cuenta) && x.importe > 0 && asBaja.has(k(x)), 1);
-  const rB = arbolDe(hB, "bajac"), rAm = arbolDe(hAm, "bajaa");
-  const cero = Array(H + 1).fill(0), tB = rB.total.length ? rB.total : cero, tAm = rAm.total.length ? rAm.total : cero;
-  const filasB = [{ key:"baja|coste", niv:0, lab:"Coste dado de baja (abonos en las cuentas 20 a 23)", vals:tB, cls:"wk" }, ...rB.filas.map(f => ({ ...f, niv:f.niv + 1 })),
-    { key:"baja|amort", niv:0, lab:"Amortización acumulada dada de baja (cargos en la 28 en esos asientos)", vals:tAm.map(x => -x), cls:"wk" }, ...rAm.filas.map(f => ({ ...f, niv:f.niv + 1, vals:f.vals.map(x => -x) })),
-    { key:"baja|vnc", niv:0, lab:"Valor neto contable de las bajas", vals:tB.map((x, i) => x - (tAm[i] || 0)), cls:"cie-calc", calc:true }];
-  tablaArbol(w, "Bajas", cols, filasB, defNiv, { lab0:"Bajas de inmovilizado", tab:"capexab" });
-  w.append(el("p","hint", `Altas: cargos (debe) en las cuentas 20 a 23; bajas: abonos (haber). Se quitan los traspasos entre cuentas de inmovilizado (${traspaso.size} asiento${traspaso.size === 1 ? "" : "s"}), que no son ni altas ni bajas. La amortización dada de baja son los cargos en la 28 de los mismos asientos de la baja. Incluye la venta del inmueble. Pulsa una cuenta para ver sus apuntes.`));
+  // Altas: brutas − anulaciones − correcciones = netas
+  const bA = bloque(cargos, 1, "ab", "Altas brutas (cargos en las cuentas 20 a 23)", "wk");
+  const bN = bloque(anul, 1, "an", `Anulaciones de altas del año (retrocesiones y asientos anulados: ${anul.length} apunte${anul.length === 1 ? "" : "s"})`, "wk");
+  const bC = bloque(sinPar, 1, "ac", `Correcciones sin alta en el año: anulan asientos de otros años o reclasifican (revisar: ${sinPar.length} apunte${sinPar.length === 1 ? "" : "s"})`, "wk cie-singrupo");
+  const netas = bA.t.map((v, i) => v + bN.t[i] + bC.t[i]);
+  tablaArbol(w, "Altas", cols, [...bA.filas, ...bN.filas, ...bC.filas, { key:"alta|net", niv:0, lab:"Altas netas", vals:netas, cls:"cie-calc", calc:true }], defNiv, { lab0:"Altas de inmovilizado", tab:"capexab" });
+  // Bajas reales: coste, amortización acumulada dada de baja y valor neto contable
+  const bB = bloque(bajas, -1, "bc", "Coste dado de baja (abonos en las cuentas 20 a 23)", "wk");
+  const bAm = bloque(A.filter(x => esAm(x.cuenta) && x.importe > 0 && asBaja.has(k(x))), -1, "ba", "Amortización acumulada dada de baja (cargos en la 28 de esos asientos)", "wk");
+  tablaArbol(w, "Bajas", cols, [...bB.filas, ...bAm.filas, { key:"baja|vnc", niv:0, lab:"Valor neto contable de las bajas", vals:bB.t.map((v, i) => v + bAm.t[i]), cls:"cie-calc", calc:true }], defNiv, { lab0:"Bajas de inmovilizado", tab:"capexab" });
+  w.append(el("p","hint", `Altas: cargos (debe) en las cuentas 20 a 23. Baja real: abono (haber) en 20-23 cuyo asiento mueve también la amortización acumulada (28) o un resultado por enajenación (671/771), o es de la venta del inmueble. Un abono que no es baja real es una corrección: si en el año hay un alta en la misma cuenta y por el mismo importe, se anulan entre sí (por ejemplo, una retrocesión); si no, se resta de las altas como corrección a revisar. No cuentan los traspasos entre cuentas de inmovilizado (${traspaso.size} asiento${traspaso.size === 1 ? "" : "s"}). Pulsa una cuenta para ver sus apuntes.`));
 }
 
 // ================= Deuda y gastos financieros =================
