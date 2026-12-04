@@ -1861,7 +1861,11 @@ async function cargarNominas(files){
     const dup = F.filter((x, i) => F.findIndex(y => y.periodo === x.periodo && y.extra === x.extra) !== i);
     if (dup.length){ set(`Hay dos ficheros del mismo tipo para ${mesLab(dup[0].periodo)} (${dup.map(x => x.file.name).join(", ")}). Si uno es el de «totales» (nómina + paga extra), quítalo: sube la nómina ordinaria y la paga extra por separado.`); return; }
     const nuevos = new Map(); for (const x of F) x.ids.forEach((c, i) => { if (!R.data.porCodigo.has(c) && !nuevos.has(c)) nuevos.set(c, { c, n:x.nom[i], periodo:x.periodo }); });
-    const lista = F.map(x => `• ${mesLab(x.periodo)} ${x.extra ? "PAGA EXTRA" : "nómina ordinaria"}: ${x.ids.length} personas, ${eur(x.total)} € (${x.file.name})`).join("\n");
+    // si el mes ya estaba cargado, se dice claramente y se compara con lo que había (se sustituye entero)
+    const previo = x => { const N = R.data.nomina.filter(n => n.periodo === x.periodo && (x.extra ? n.paga_extra : (n.bruto || n.coste_empresa)));
+      return N.length ? { n:N.length, total: sum(N, n => x.extra ? n.paga_extra : n.coste_empresa) } : null; };
+    const lista = F.map(x => { const pv = previo(x); return `• ${mesLab(x.periodo)} ${x.extra ? "PAGA EXTRA" : "nómina ordinaria"}: ${x.ids.length} personas, ${eur(x.total)} € (${x.file.name})`
+      + (pv ? `\n   YA ESTABA CARGADO (${pv.n} personas, ${eur(pv.total)} €): se sustituye por el nuevo fichero (diferencia ${x.total - pv.total >= 0 ? "+" : ""}${eur(x.total - pv.total)} €).` : ""); }).join("\n");
     if (!confirm(`Se van a cargar ${F.length} fichero(s). Si un mes ya estaba cargado, se sustituye.\n\n${lista}\n\nNo subas el fichero de «totales» de junio: la nómina ordinaria y la paga extra van por separado.` + (nuevos.size ? `\n\n${nuevos.size} personas nuevas se darán de alta con la ficha incompleta: ${[...nuevos.values()].map(x => x.n).join(", ")}.` : "") + "\n\n¿Continuar?")){ set(""); return; }
     if (nuevos.size){ const r = await sch().from("personas").insert([...nuevos.values()].map(x => ({ codigo:x.c, nombre: x.n.toLowerCase().replace(/(^|\s)\S/g, s => s.toUpperCase()), tipo_vinculo:"Nómina", empleador:"B10", tipo_contrato:"Indefinido", observaciones:`Alta automática al cargar la nómina de ${mesLab(x.periodo)}` }))); if (r.error) throw r.error; }
     const round = x => Math.round(x * 100) / 100;
