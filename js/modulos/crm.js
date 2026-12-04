@@ -65,7 +65,7 @@ async function cargar(){
   C.loading = false; render();
 }
 const recargar = () => { C.docs = null; cargar(); };
-const cli = cod => C.clientes.get(cod) || null;
+const cli = cod => (C.clientes && C.clientes.get(cod)) || null;
 const esGrupo = d => d.ambito === "grupo";
 const nombreCli = d => (cli(d.cliente_cod) || {}).nombre || d.cliente_nombre || d.cliente_cod;
 const grupoCli = cod => (cli(cod) || {}).grupo || SIN;
@@ -235,36 +235,37 @@ async function subirFichero(path, fi){
 }
 
 // fijo: { ambito:"grupo", grupo } o { ambito:"cliente", cod } cuando se sube desde la fila de un grupo o cliente
-function dlgSubir(fijo){
+// alTerminar: función a la que llamar al subir (desde la ficha del cliente); si no, se recarga esta pantalla
+function dlgSubir(fijo, alTerminar){
   const { dlg, f } = dialogo("dlgCrmSubir", "Subir acuerdo en PDF", fijo ? null : "Indica con quién está firmado y elige uno o varios PDF (máximo " + MAX_MB + " MB cada uno).");
   let ambito = fijo ? fijo.ambito : "grupo";
   // Con quién está firmado: grupo (central de compras) o cliente
   const seg = el("div","seg"); const bG = el("button",null,"Un grupo (central de compras)"), bC = el("button",null,"Un cliente"); bG.type = bC.type = "button"; seg.append(bG, bC);
   const segW = campo("Firmado con", seg); if (fijo) segW.hidden = true;
   // Grupo: SHOPGROUPID de AX
-  const listaG = [...C.grupos.entries()].sort((a, b) => a[0].localeCompare(b[0], "es"));
+  const listaG = [...(C.grupos || new Map()).entries()].sort((a, b) => a[0].localeCompare(b[0], "es"));
   const gIn = el("input"); gIn.id = "crmGrp"; gIn.autocomplete = "off"; gIn.placeholder = "Escribe el grupo (SHOPGROUPID de AX)"; gIn.setAttribute("list", "crmGrpLista");
   const dlG = el("datalist"); dlG.id = "crmGrpLista"; for (const [g, n] of listaG) dlG.append(new Option(g, `${n} clientes`));
   const gElegido = () => { const v = gIn.value.trim(); if (!v) return null; return listaG.find(([g]) => g.toLowerCase() === v.toLowerCase())?.[0] || null; };
   const gInfo = el("span","hint");
-  const pintaG = () => { const g = gElegido(); gInfo.textContent = g ? `${C.grupos.get(g)} clientes de AX en este grupo: el acuerdo aplica a todos.` : (gIn.value.trim() ? "Elige un grupo de la lista." : ""); };
+  const pintaG = () => { if (fijo && fijo.ambito === "grupo"){ gInfo.textContent = "El acuerdo aplica a todos los clientes del grupo."; return; } const g = gElegido(); gInfo.textContent = g ? `${C.grupos.get(g)} clientes de AX en este grupo: el acuerdo aplica a todos.` : (gIn.value.trim() ? "Elige un grupo de la lista." : ""); };
   gIn.addEventListener("input", pintaG);
   if (fijo && fijo.ambito === "grupo"){ gIn.value = fijo.grupo; gIn.disabled = true; }
   const gW = campo("Grupo", gIn); gW.append(dlG, gInfo);
-  if (!listaG.length) gInfo.textContent = "No se ha podido leer la lista de grupos de AX: recarga la página.";
+  if (!listaG.length && !fijo) gInfo.textContent = "No se ha podido leer la lista de grupos de AX: recarga la página.";
   // Cliente: buscador por nombre o código sobre la lista de clientes de AX
-  const lista = [...C.clientes.values()].sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "", "es"));
+  const lista = [...(C.clientes || new Map()).values()].sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "", "es"));
   const etiqueta = x => `${x.nombre || "(sin nombre)"} · ${x.cliente_cod}`;
   const cIn = el("input"); cIn.id = "crmCli"; cIn.autocomplete = "off"; cIn.placeholder = "Escribe el nombre o el código del cliente"; cIn.setAttribute("list", "crmCliLista");
   const dl = el("datalist"); dl.id = "crmCliLista"; for (const x of lista) dl.append(new Option(etiqueta(x)));
   const elegido = () => { const v = cIn.value.trim(); if (!v) return null; const m = / · ([^·]+)$/.exec(v); const cod = m ? m[1].trim() : v;
-    return C.clientes.get(cod) || lista.find(x => (x.nombre || "").toLowerCase() === v.toLowerCase()) || null; };
+    return cli(cod) || lista.find(x => (x.nombre || "").toLowerCase() === v.toLowerCase()) || null; };
   const cInfo = el("span","hint");
-  const pintaInfo = () => { const x = elegido(); cInfo.textContent = x ? [x.nif && "NIF " + x.nif, x.grupo && "Grupo " + x.grupo, x.provincia, x.agente && "Agente " + x.agente].filter(Boolean).join(" · ") || "Cliente de AX" : (cIn.value.trim() ? "Elige un cliente de la lista." : ""); };
+  const pintaInfo = () => { if (fijo && fijo.ambito === "cliente"){ cInfo.textContent = ""; return; } const x = elegido(); cInfo.textContent = x ? [x.nif && "NIF " + x.nif, x.grupo && "Grupo " + x.grupo, x.provincia, x.agente && "Agente " + x.agente].filter(Boolean).join(" · ") || "Cliente de AX" : (cIn.value.trim() ? "Elige un cliente de la lista." : ""); };
   cIn.addEventListener("input", pintaInfo);
-  if (fijo && fijo.ambito === "cliente"){ const x = cli(fijo.cod); cIn.value = x ? etiqueta(x) : fijo.cod; cIn.disabled = true; }
+  if (fijo && fijo.ambito === "cliente"){ const x = cli(fijo.cod); cIn.value = x ? etiqueta(x) : (fijo.nombre ? fijo.nombre + " · " + fijo.cod : fijo.cod); cIn.disabled = true; }
   const cW = campo("Cliente", cIn); cW.append(dl, cInfo);
-  if (!lista.length) cInfo.textContent = "No se ha podido leer la lista de clientes de AX: recarga la página.";
+  if (!lista.length && !fijo) cInfo.textContent = "No se ha podido leer la lista de clientes de AX: recarga la página.";
   const pintaAmb = () => { bG.setAttribute("aria-pressed", String(ambito === "grupo")); bC.setAttribute("aria-pressed", String(ambito === "cliente")); gW.hidden = ambito !== "grupo"; cW.hidden = ambito !== "cliente"; };
   bG.addEventListener("click", () => { ambito = "grupo"; pintaAmb(); gIn.focus(); }); bC.addEventListener("click", () => { ambito = "cliente"; pintaAmb(); cIn.focus(); });
   f.append(segW, gW, cW); pintaAmb();
@@ -284,7 +285,7 @@ function dlgSubir(fijo){
       if (!g){ err.textContent = "Elige el grupo de la lista."; return gIn.focus(); }
       tit = { ambito:"grupo", grupo:g, cliente_cod:null, cliente_nombre:null };
     } else {
-      const x = fijo && fijo.ambito === "cliente" ? (cli(fijo.cod) || { cliente_cod:fijo.cod, nombre:null }) : elegido();
+      const x = fijo && fijo.ambito === "cliente" ? (cli(fijo.cod) || { cliente_cod:fijo.cod, nombre:fijo.nombre || null }) : elegido();
       if (!x){ err.textContent = "Elige el cliente de la lista (por nombre o código)."; return cIn.focus(); }
       tit = { ambito:"cliente", grupo:null, cliente_cod:x.cliente_cod, cliente_nombre:x.nombre || null };
     }
@@ -304,9 +305,9 @@ function dlgSubir(fijo){
           archivo_path:path, archivo_nombre:z.name, tamano:z.size, subido_por_nombre:ctx.me.nombre || ctx.session.user.email });
         if (r.error){ await sb.storage.from(BUCKET).remove([path]); throw r.error; }
         hechos++;
-      } catch(e2){ console.error(e2); err.textContent = `No se ha podido subir «${z.name}»: ${e2.message || e2}` + (hechos ? ` (sí se subieron ${hechos}).` : ""); ok.disabled = false; ok.textContent = "Subir"; if (hechos) recargar(); return; }
+      } catch(e2){ console.error(e2); err.textContent = `No se ha podido subir «${z.name}»: ${e2.message || e2}` + (hechos ? ` (sí se subieron ${hechos}).` : ""); ok.disabled = false; ok.textContent = "Subir"; if (hechos) (alTerminar || recargar)(); return; }
     }
-    dlg.close(); toast(hechos > 1 ? `${hechos} documentos subidos` : "Documento subido"); C.tog.set(clave(tit), true); recargar();
+    dlg.close(); toast(hechos > 1 ? `${hechos} documentos subidos` : "Documento subido"); C.tog.set(clave(tit), true); (alTerminar || recargar)();
   });
   dlg.showModal(); (fijo ? fi : gIn).focus();
 }
@@ -351,3 +352,6 @@ function dlgEditar(d){
   });
   dlg.showModal(); c.tit.focus();
 }
+
+// Para la ficha del cliente (Tabla de clientes › pestaña Acuerdos)
+export { dlgSubir as subirAcuerdo, abrir as abrirAcuerdo, descargar as descargarAcuerdo, txtVigencia, claseEstado };
