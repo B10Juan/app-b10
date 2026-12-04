@@ -1319,3 +1319,27 @@ dialog.crmc-ficha table.crmc-fic{width:100%;table-layout:fixed}
 .kpis>.kpi small{align-self:start}
 .kpis>.kpi b{align-self:end}
 .cie-tbl th.cie-gini,.cie-tbl td.cie-gini{padding-left:26px;border-left:1px solid var(--line,#e5e2dc)}
+/* v0.43.0 · CRM: ficha del cliente con pestañas y facturas */
+dialog.crmc-ficha.ancha{max-width:1180px}
+.crmc-tabs{margin:2px 0 10px}
+.crmc-fctl{margin:4px 0 10px}
+.crmc-fkpi{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.crmc-fwrap{max-height:58vh;width:100%}
+.crmc-ftbl{width:100%}
+.crmc-ftbl td{font-size:13.5px}
+.crmc-ftbl tr.crmc-fcab{cursor:pointer}
+.crmc-ftbl tr.crmc-fcab td{background:var(--surface-2);font-weight:600;border-top:1px solid var(--line-strong)}
+.crmc-ftbl tr.crmc-fcab:hover td{background:var(--line)}
+.crmc-ftbl tr.crmc-fcab .chev{display:inline-block;width:16px;color:var(--ink-3)}
+.crmc-ftbl tr.crmc-fcab.abono td{color:var(--arrive)}
+.crmc-ftbl tr.crmc-flin td:first-child{padding-left:28px}
+.crmc-ftbl tr.crmc-flin td{color:var(--ink-2)}
+.crmc-ftbl tr.crmc-flin small{color:var(--ink-3)}
+.crmc-ftbl td.b{font-weight:700}
+.crmc-ftbl tfoot td{font-weight:700;border-top:2px solid var(--line-strong)}
+.crmc-ftbl td.late{color:var(--red);font-weight:600}
+.crmc-ftbl tr.crmc-flin.abono td{color:var(--arrive)}
+.crmc-ftbl td.r{text-align:right;white-space:nowrap}
+.crmc-ftbl .lnk{background:none;border:0;padding:0;color:var(--steel);font:inherit;font-weight:600;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px}
+dialog.crmc-ficha h3{margin:16px 0 6px}
+.crmc-tabs button{font-size:13.5px}
