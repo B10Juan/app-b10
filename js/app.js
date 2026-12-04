@@ -16,7 +16,7 @@ import { renderCierres } from "./modulos/cierres.js";
 import { renderMargenes } from "./modulos/margenes.js";
 import { renderRappels } from "./modulos/rappels.js";
 import { renderCrmPlantillas } from "./modulos/crm.js";
-import { renderCrmClientes } from "./modulos/crm_clientes.js";
+import { renderCrmClientes, renderCrmFicha } from "./modulos/crm_clientes.js";
 import { renderExplicacion, syncAyuda } from "./modulos/explicacion.js";
 import { logo, conImagen, icono, MARCA } from "./marca.js";
 
@@ -113,6 +113,7 @@ function drawPantalla(){
   else if (r === "rappels" && nivel("rappels")) renderRappels(app);
   else if (r === "crm-plantillas" && nivel("crm")) renderCrmPlantillas(app);
   else if (r === "crm-clientes" && nivel("crm")) renderCrmClientes(app);
+  else if (r.startsWith("crm-cliente/") && nivel("crm")) renderCrmFicha(app, r.slice("crm-cliente/".length));
   else if (r === "tesoreria-proveedores" && nivel("tesoreria_prov")) renderTesoreria(app);
   else if (r === "tesoreria-clientes" && nivel("tesoreria_cli")) renderTesoreriaClientes(app);
   else if (r.startsWith("presupuesto") && nivel("presupuestos")) renderPresupuestos(app, r);
@@ -183,7 +184,7 @@ function estructuraMenu(r){
       m("Análisis de la demanda", "#demanda", nivel("demanda"), r === "demanda"),
       m("Rappels de clientes", "#rappels", nivel("rappels"), r === "rappels"),
       // CRM: sección propia dentro de Comercial, con sus submódulos
-      m("Tabla de clientes", "#crm-clientes", nivel("crm"), r === "crm-clientes", { sec:"CRM de clientes" }),
+      m("Tabla de clientes", "#crm-clientes", nivel("crm"), r === "crm-clientes" || r.startsWith("crm-cliente/"), { sec:"CRM de clientes" }),
       m("Plantillas clientes", "#crm-plantillas", nivel("crm"), r === "crm-plantillas", { sec:"CRM de clientes" }),
       m("Vista Cliente", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
       m("Vista Oportunidad", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
