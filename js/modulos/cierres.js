@@ -791,7 +791,6 @@ function tabFM(box, Y, H){
     kpi("Fondos propios", eur(S.FP[H]) + " €", dl(S.FP[H], S.FP[0])),
     kpi("Endeudamiento financiero", eur(S.END[H]) + " €", dl(S.END[H], S.END[0], true)));
   box.append(k);
-  grafico(box, "Evolución mensual del fondo de maniobra y de las NOF", [{ lab:"Fondo de maniobra", vals:ix.map(i => S.FM[i]) }, { lab:"NOF", vals:ix.map(i => S.NOF[i]) }, { lab:"Endeudamiento", vals:ix.map(i => S.END[i]) }], et);
 
   const acc = el("div","ctrl cie-sub"); const a2 = el("div","acc"); const defNiv = botonesPlegar(a2, "fm", 1); acc.append(el("span","hint","Grupos desplegables: pulsa ▸ para ver el detalle por cuenta."), a2); box.append(acc);
   // 1) Financiación de la compañía: aplicaciones (NOF + capex) y orígenes (fondos propios + endeudamiento)
@@ -911,8 +910,10 @@ function tabDeuda(box, Y, H){
   const ctl = el("div","ctrl cie-sub");
   const sg = el("div","seg cie-bancos");
   for (const b of bancos){ const x = el("button", null, b); x.type = "button"; x.setAttribute("aria-pressed", String(C.bancos.includes(b))); x.addEventListener("click", () => { C.bancos = C.bancos.includes(b) ? C.bancos.filter(y => y !== b) : [...C.bancos, b]; render(); }); sg.append(x); }
+  ctl.append(fld("Datos", seg([["acum","Acumulados"],["mensual","Mensuales"]], C.deuVista || "acum", v => { C.deuVista = v; render(); })));
   ctl.append(fld("Entidad financiera (sin selección = todas)", sg));
   const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "deuda", 1); ctl.append(acc); box.append(ctl);
+  const mens = C.deuVista === "mensual";
   const sel = deuda.filter(x => !C.bancos.length || C.bancos.includes(x.k.banco || "Sin entidad"));
   const ix = Array.from({ length:H + 1 }, (_, i) => i);
   const tot = ix.map(i => -sel.reduce((s, x) => s + x.acu[i], 0));
@@ -922,27 +923,42 @@ function tabDeuda(box, Y, H){
   k.append(kpi(`Deuda financiera · ${MESES_L[H - 1]}`, eur(tot[H]) + " €", { t:`${dd > 0 ? "+" : ""}${eur(dd)} € desde la apertura`, c: dd > 0 ? "down" : dd < 0 ? "up" : "" }),
     kpi("Circulante (pólizas, anticipos, confirming…)", eurK(porTipo("Circulante"))), kpi("Préstamos", eurK(porTipo("Prestamos"))), kpi("Deudas con socios", eurK(porTipo("Deudas con Socios"))));
   box.append(k);
-  const hojas = sel.map(x => ({ key:x.c, cuenta:x.c, lab:nomCta(x.c), vals:ix.map(i => -x.acu[i]), ruta:[(x.k.deuda1 || "").trim(), (x.k.deuda2 || "").trim(), x.k.banco || "Sin entidad"].filter(Boolean),
-    click:() => dlgCuenta({ anio:Y, cuenta:x.c, hasta:H, signo:-1, apertura:true }) })).filter(h => h.vals.some(v => Math.abs(v) >= 0.5));
+  // Deuda: acumulados = saldo a fin de cada mes (con la apertura y la variación del año); mensuales = variación de cada mes
+  const colsD = mens ? [...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y), fmt:"difInv" })), { lab:`Variación ene-${MESES[H - 1]}`, fmt:"difInv", cls:"cie-acu", title:"Menos deuda en verde" }]
+    : [...ix.map(i => ({ lab: i ? mesTxt(i, Y) : "Apertura", cls: i === 0 || i === H ? "cie-acu" : null })), { lab:"Variación", fmt:"difInv", title:"Menos deuda en verde" }];
+  const valsD = acu => { const v = ix.map(i => -acu[i]); return mens ? [...Array.from({ length:H }, (_, i) => v[i + 1] - v[i]), v[H] - v[0]] : [...v, v[H] - v[0]]; };
+  const hojaD = (x, ruta) => ({ key:x.c, cuenta:x.c, lab:nomCta(x.c), vals:valsD(x.acu), ruta, click:() => dlgCuenta({ anio:Y, cuenta:x.c, hasta:H, signo:-1, apertura:true }) });
+  const conSaldo = x => ix.some(i => Math.abs(x.acu[i]) >= 0.5);
+  const hojas = sel.filter(conSaldo).map(x => hojaD(x, [(x.k.deuda1 || "").trim(), (x.k.deuda2 || "").trim(), x.k.banco || "Sin entidad"].filter(Boolean)));
   const r1 = arbolDe(hojas, "deu"); r1.filas.push({ key:"t", niv:0, lab:"Total deuda financiera", vals:r1.total || [], cls:"cie-calc", calc:true });
-  tablaArbol(box, "Deuda por línea de financiación (saldo a fin de mes)", ix.map(i => ({ lab: i ? mesTxt(i, Y) : "Apertura", cls: i === 0 || i === H ? "cie-acu" : null })), r1.filas, defNiv, { lab0:"Tipo · detalle · entidad" });
-  const h2 = sel.map(x => ({ key:x.c, cuenta:x.c, lab:nomCta(x.c), vals:[-x.acu[0], -x.acu[H], -(x.acu[H] - x.acu[0])], ruta:[x.k.banco || "Sin entidad", (x.k.deuda1 || "").trim()].filter(Boolean),
-    click:() => dlgCuenta({ anio:Y, cuenta:x.c, hasta:H, signo:-1, apertura:true }) })).filter(h => h.vals.some(v => Math.abs(v) >= 0.5));
+  tablaArbol(box, `Deuda por línea de financiación (${mens ? "variación de cada mes" : "saldo a fin de mes"})`, colsD, r1.filas, defNiv, { lab0:"Tipo · detalle · entidad" });
+  const h2 = sel.filter(conSaldo).map(x => hojaD(x, [x.k.banco || "Sin entidad", (x.k.deuda1 || "").trim()].filter(Boolean)));
   const r2 = arbolDe(h2, "ent"); r2.filas.push({ key:"t", niv:0, lab:"Total", vals:r2.total || [], cls:"cie-calc", calc:true });
-  tablaArbol(box, "Deuda por entidad financiera", [{ lab:"Apertura" }, { lab:`Fin de ${MESES_L[H - 1]}`, cls:"cie-acu" }, { lab:"Variación", fmt:"difInv", title:"Menos deuda en verde" }], r2.filas, 1, { lab0:"Entidad · tipo" });
+  tablaArbol(box, `Deuda por entidad financiera (${mens ? "variación de cada mes" : "saldo a fin de mes"})`, colsD, r2.filas, 1, { lab0:"Entidad · tipo" });
 
-  // Gastos financieros: grupo J de la cuenta de resultados
+  // Gastos financieros: grupo J de la cuenta de resultados (mensuales o acumulados desde enero)
   const Yp = D(Y - 1) && carga(Y - 1) ? Y - 1 : null, P = pyg(Y), Pp = Yp ? pyg(Yp) : null, g = "J. Resultados financieros";
   const ctas = new Set(); for (const X of [P, Pp]) if (X) for (const [c, v] of X.cta) if (v.g1 === g) ctas.add(c);
   const cols = [...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y) })), { lab:`Acum. ${Y}`, cls:"cie-acu" }];
   if (Yp) cols.push({ lab:`Acum. ${Yp}` }, { lab:"Var. %", fmt:"var" });
-  const fila = key => { const a = P.m.get(key), b = Pp ? Pp.m.get(key) : null; const v = [...Array.from({ length:H }, (_, i) => suma(a, i + 1, i + 1)), suma(a, 1, H)]; if (Yp){ const y2 = suma(b, 1, H); v.push(y2, varf(v[H], y2)); } return v; };
+  const serie = a => [...Array.from({ length:H }, (_, i) => suma(a, mens ? i + 1 : 1, i + 1)), suma(a, 1, H)];
+  const fila = key => { const a = P.m.get(key), b = Pp ? Pp.m.get(key) : null; const v = serie(a); if (Yp){ const y2 = suma(b, 1, H); v.push(y2, varf(v[H], y2)); } return v; };
   const hj = [...ctas].sort().map(c => ({ key:c, cuenta:c, lab:nomCta(c), vals:fila("C|" + c), ruta:[(P.cta.get(c) || (Pp && Pp.cta.get(c)) || {}).g2 || ""], click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:-1, pyg:true }) }));
   const r3 = arbolDe(hj, "fin");
   for (const f of r3.filas) if (f.niv === 0 && Yp){ f.vals = f.vals.slice(); f.vals[H + 2] = varf(f.vals[H], f.vals[H + 1]); }
   const tJ = fila("G|" + g); r3.filas.push({ key:"tJ", niv:0, lab:"Resultado financiero", vals:tJ, cls:"cie-calc", calc:true });
-  tablaArbol(box, "Gastos e ingresos financieros (grupo J de la cuenta de resultados)", cols, r3.filas, 1, { lab0:"Subgrupo · cuenta" });
-  box.append(el("p","hint","Deuda en positivo (saldo acreedor). Clasificación por tipo, detalle y entidad de las columnas «Tipo Deuda», «Detalle Deuda» y «Bancos» de la hoja. Gastos financieros en negativo, como en la cuenta de resultados."));
+  // Coste de la deuda: gastos financieros (sin diferencias de cambio, cuentas 668) sobre la deuda financiera media del periodo (toda la deuda, sin filtro de entidad)
+  const deudaT = ix.map(i => -deuda.reduce((s2, x) => s2 + x.acu[i], 0));
+  const gfM = Array.from({ length:H }, (_, i) => -[...ctas].filter(c => /^66/.test(c) && !/^668/.test(c)).reduce((t, c) => t + suma(P.m.get("C|" + c), i + 1, i + 1), 0));
+  const media = (d0, h0) => { let t = 0; for (let i = d0 - 1; i <= h0; i++) t += deudaT[i] * (i === d0 - 1 || i === h0 ? 0.5 : 1); return t / (h0 - d0 + 1); };
+  const pc = (d0, h0) => { const m = media(d0, h0), gf = gfM.slice(d0 - 1, h0).reduce((a, b) => a + b, 0); return m ? gf / m : null; };
+  const pMes = [...Array.from({ length:H }, (_, i) => pc(mens ? i + 1 : 1, i + 1)), pc(1, H)];
+  const pAnu = [...Array.from({ length:H }, (_, i) => { const d0 = mens ? i + 1 : 1, x = pc(d0, i + 1); return x == null ? null : x * 12 / (i + 2 - d0); }), (() => { const x = pc(1, H); return x == null ? null : x * 12 / H; })()];
+  const vacios = Yp ? [{ t:"" }, { t:"" }] : [];
+  r3.filas.push({ key:"pgd", niv:0, lab:`% gastos financieros s/ deuda media (${mens ? "del mes" : "acumulado"})`, vals:[...pMes, ...vacios], fmt:"pct", cls:"cie-pct" },
+    { key:"pgda", niv:0, lab:"% anualizado (coste medio de la deuda)", vals:[...pAnu, ...vacios], fmt:"pct", cls:"cie-pct" });
+  tablaArbol(box, `Gastos e ingresos financieros (grupo J de la cuenta de resultados, ${mens ? "cada mes" : "acumulado desde enero"})`, cols, r3.filas, 1, { lab0:"Subgrupo · cuenta" });
+  box.append(el("p","hint","Deuda en positivo (saldo acreedor). Acumulados: saldo a fin de cada mes y gastos acumulados desde enero; mensuales: variación de la deuda en cada mes (en verde si baja) y gastos de cada mes. Clasificación por tipo, detalle y entidad de las columnas «Tipo Deuda», «Detalle Deuda» y «Bancos» de la hoja. Gastos financieros en negativo, como en la cuenta de resultados. % gastos financieros s/ deuda = gastos financieros de las cuentas 66 sin las diferencias de cambio (668) / deuda financiera media del periodo (media de los saldos de inicio y fin de cada mes, toda la deuda aunque se filtre una entidad); el % anualizado lo lleva a 12 meses para compararlo con los tipos de interés."));
 }
 
 // ================= Desglose de una cuenta =================
