@@ -314,7 +314,7 @@ function tabPyg(box, Y, H, modo = "mes"){
       if (c.tipo === "pcn"){ const A = colCalc[c.i] && colCalc[c.i].A; return A && raw[c.i] ? raw[c.i] / A : null; }
       return null;
     });
-    if (f.cuenta) f.click = () => dlgCuenta({ anio:Y, cuenta:f.cuenta, hasta:H, signo:-1, pyg:true });
+    if (f.cuenta) f.click = () => dlgCuenta({ anio:Y, cuenta:f.cuenta, hasta:H, signo:-1, pyg:true, cmp: cmp ? Yp : null });
   }
   tablaArbol(box, null, cols, filas, defNiv, { lab0: cmp ? "PyG analítica comparativa N-1" : "PyG analítica evolución mensual", grupos, cls:"cie-pyg" + (cmp ? " cie-estrecha" : ""), tab: cmp ? "pygcmp" : "pyg" });
   // Cuentas de gastos e ingresos sin agrupación analítica en TABLA ESTRUCTURAS: no entran en la cuenta de resultados
@@ -1037,9 +1037,35 @@ async function dlgCuenta(o){
         if (rs.length > MAX){ const tl = el("tr"), c = el("td","hint", `… y ${rs.length - MAX} apuntes más (usa el buscador o elige un mes).`); c.colSpan = meses.length + 2; tl.append(c); tb.append(tl); }
       }
     }
-    const tf = el("tr","wk"); tf.append(el("td",null,"Total")); if (meses.length > 1) for (const m of meses) tf.append(el("td","n", eur(tot[m]))); tf.append(el("td","n cie-acu", eur(meses.reduce((s, m) => s + tot[m], 0)))); tb.append(tf);
+    // Comparativa con el año anterior (desde la PyG comparativa N-1): sin buscador activo, se cambia la fila de total por año actual, año anterior y variaciones
+    const Pc = o.cmp && !qq ? pyg(o.cmp) : null;
+    const filaN = (lab, vals, total, cls, fmt) => {
+      const tr = el("tr", cls); tr.append(el("td",null,lab));
+      const celda = (v, extra) => { let txt = "", c = "n" + (extra || ""); if (v == null || !isFinite(v)) txt = ""; else if (fmt === "var"){ txt = (v > 0 ? "+" : "") + pctf(v); if (Math.abs(v) >= 0.0005) c += v > 0 ? " up" : " down"; } else if (fmt === "dif"){ txt = Math.abs(v) >= 0.5 ? (v > 0 ? "+" : "") + eur(v) : ""; if (Math.abs(v) >= 0.5) c += v > 0 ? " up" : " down"; } else txt = eur(v); return el("td", c, txt); };
+      if (meses.length > 1) for (const m of meses) tr.append(celda(vals[m])); tr.append(celda(total, " cie-acu")); return tr;
+    };
+    const bloqueCmp = (tbody, acum) => {
+      const a = Array(13).fill(null), b = Array(13).fill(null);
+      for (const m of meses){ const d0 = acum ? 1 : m; a[m] = 0; for (let x = d0; x <= m; x++) a[m] += tot[x]; b[m] = suma(Pc.m.get("C|" + o.cuenta), d0, m); }
+      const d0T = acum || meses.length > 1 ? 1 : meses[0], hT = meses[meses.length - 1];
+      let aT = 0; for (let x = d0T; x <= hT; x++) aT += tot[x]; const bT = suma(Pc.m.get("C|" + o.cuenta), d0T, hT);
+      const dif = a.map((v, i) => v == null ? null : v - b[i]), vr = a.map((v, i) => v == null ? null : varf(v, b[i]));
+      if (acum || orden.length > 1) tbody.append(filaN(acum ? `Acumulado ${o.anio}` : String(o.anio), a, aT, "wk"));
+      tbody.append(filaN(acum ? `Acumulado ${o.cmp}` : String(o.cmp), b, bT, "wk"), filaN("Variación (€)", dif, aT - bT, null, "dif"), filaN("Variación (%)", vr, varf(aT, bT), null, "var"));
+    };
+    if (Pc) bloqueCmp(tb, false);
+    else { const tf = el("tr","wk"); tf.append(el("td",null,"Total")); if (meses.length > 1) for (const m of meses) tf.append(el("td","n", eur(tot[m]))); tf.append(el("td","n cie-acu", eur(meses.reduce((s, m) => s + tot[m], 0)))); tb.append(tf); }
     if (!orden.length) cuerpo.append(el("p","hint","No hay apuntes" + (qq ? " con ese texto." : ".")));
-    else cuerpo.append(w);
+    else {
+      cuerpo.append(w);
+      // Mismo bloque con los datos acumulados desde enero, en una tabla aparte
+      if (Pc && meses.length > 1){
+        cuerpo.append(el("h3","cie-h3", `Acumulado desde enero: ${o.anio} frente a ${o.cmp}`));
+        const w2 = el("div","tblwrap cie-wrap"), t2 = el("table","tbl fija cie-tbl"); w2.append(t2);
+        const h2 = el("tr"); h2.append(el("th",null,"Acumulado a fin de")); for (const m of meses) h2.append(el("th","n", mesTxt(m, o.anio))); h2.append(el("th","n cie-acu","Total")); t2.createTHead().append(h2);
+        const tb2 = el("tbody"); t2.append(tb2); bloqueCmp(tb2, true); cuerpo.append(w2);
+      }
+    }
     if (fuera.length) cuerpo.append(el("p","hint", `No se muestran ${fuera.length} apuntes de la venta del inmueble (${eur(fuera.reduce((s, r) => s + r.v, 0))} €): está excluida.`));
   };
   pinta();
