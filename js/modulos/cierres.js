@@ -174,14 +174,15 @@ export function renderCierres(app, modo = "internos"){
     box.append(el("div","card empty", C.error ? "No se han podido leer los cierres (revisa la migración 48)." : "Todavía no hay ningún cierre cargado. Sube el fichero «Cierre AAAA.xlsx» en «Actualizar datos»."));
     cargaBox(box); return;
   }
-  const Y = C.anio, cY = carga(Y), H = C.hasta || (cY && cY.hasta_mes) || 12;
+  // Solo se muestran meses cerrados: el mes elegido nunca pasa del último mes cerrado del año
+  const Y = C.anio, cY = carga(Y), HC = (cY && cY.hasta_mes) || 12, H = Math.min(C.hasta || HC, HC);
   for (const a of [Y, Y - 1]) if (carga(a) && !C.datos.has(a)) cargarAnio(a);
 
   // Controles generales
   const ctl = el("div","ctrl");
   const sa = el("select"); for (const c of C.cargas) sa.append(new Option(String(c.anio), c.anio)); sa.value = Y; sa.dataset.k = "cie-anio";
   sa.addEventListener("change", () => { C.anio = +sa.value; C.hasta = (carga(C.anio) || {}).hasta_mes || 12; render(); });
-  const sm = el("select"); for (let m = 1; m <= 12; m++) sm.append(new Option(MESES_L[m - 1] + (cY && m === cY.hasta_mes ? " (último cerrado)" : ""), m)); sm.value = H; sm.dataset.k = "cie-mes";
+  const sm = el("select"); for (let m = 1; m <= HC; m++) sm.append(new Option(MESES_L[m - 1] + (m === HC ? " (último cerrado)" : ""), m)); sm.value = H; sm.dataset.k = "cie-mes";
   sm.addEventListener("change", () => { C.hasta = +sm.value; render(); });
   ctl.append(fld("Año", sa), fld("Hasta el mes de", sm));
   const acc = el("div","acc");
@@ -189,7 +190,7 @@ export function renderCierres(app, modo = "internos"){
   const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, `Cierre ${Y} ${(TABS.find(t => t[0] === C.tab) || [])[1]} ${MESES[H - 1]}`)); acc.append(ex);
   if (modo === "oficiales"){ const pd = el("button","btn","Exportar a PDF"); pd.type = "button"; pd.addEventListener("click", () => dlgPdf(Y, H)); acc.append(pd); }
   ctl.append(acc); box.append(ctl);
-  if (cY) box.append(el("p","hint", `Datos del fichero «${cY.fichero || "Cierre " + Y}» (hoja Combinar1), cargado el ${fec((cY.cargado_en || "").slice(0,10))}: ${(+cY.filas || 0).toLocaleString("es-ES")} apuntes, cerrado hasta ${MESES_L[(cY.hasta_mes || 12) - 1]}. ${carga(Y - 1) ? `Se compara con ${Y - 1}.` : `No hay datos de ${Y - 1} para comparar: carga «Cierre ${Y - 1}.xlsx».`}`));
+  if (cY) box.append(el("p","hint", `Datos del fichero «${cY.fichero || "Cierre " + Y}» (hoja Combinar1), cargado el ${fec((cY.cargado_en || "").slice(0,10))}: ${(+cY.filas || 0).toLocaleString("es-ES")} apuntes, último mes cerrado: ${MESES_L[HC - 1]}${HC < 12 ? " (los meses posteriores no se muestran hasta que se marquen como cerrados en «Años…»)" : ""}. ${carga(Y - 1) ? `Se compara con ${Y - 1}.` : `No hay datos de ${Y - 1} para comparar: carga «Cierre ${Y - 1}.xlsx».`}`));
 
   const tabs = el("nav","tabs");
   for (const [k, t] of TABS){ const a = el("a",null,t); a.href = "#" + M.ruta; if (C.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); C.tabM[modo] = k; render(); }); tabs.append(a); }
@@ -251,7 +252,7 @@ function tabPyg(box, Y, H, modo = "mes"){
   const ctl = el("div","ctrl cie-sub");
   if (cmp){
     ctl.append(fld("Periodo", seg([["acum", `Acumulado enero-${MESES_L[H - 1]}`],["mes", `Solo ${MESES_L[H - 1]}`]], C.cmpPer, v => { C.cmpPer = v; render(); })));
-    const sm = el("select"); for (let m = 1; m <= 12; m++) sm.append(new Option(MESES_L[m - 1], m)); sm.value = H; sm.dataset.k = "cie-mescmp";
+    const sm = el("select"); for (let m = 1; m <= hastaDe(Y); m++) sm.append(new Option(MESES_L[m - 1], m)); sm.value = H; sm.dataset.k = "cie-mescmp";
     sm.addEventListener("change", () => { C.hasta = +sm.value; render(); }); ctl.append(fld(C.cmpPer === "mes" ? "Mes" : "Hasta el mes de", sm));
   } else ctl.append(fld("% s/ cifra de negocio por mes", seg([[false,"Ocultar"],[true,"Mostrar"]], C.pctMes, v => { C.pctMes = v; render(); })));
   const nInm = new Set([...(carga(Y) || {}).inmueble_asientos || [], ...((Yp && carga(Yp) || {}).inmueble_asientos || [])]).size;
@@ -1004,7 +1005,16 @@ function cargaBox(box){
     for (const c of C.cargas){
       const cerrado = c.anio < new Date().getFullYear(), tr = el("tr");
       tr.append(el("td",null,`${cerrado ? "🔒 " : ""}${c.anio}${cerrado ? " (cerrado)" : ""}`),
-        el("td",null,`${c.fichero || ""}, ${(+c.filas || 0).toLocaleString("es-ES")} apuntes, cerrado hasta ${MESES_L[(c.hasta_mes || 12) - 1]}, cargado el ${fec((c.cargado_en || "").slice(0,10))}${(c.avisos || []).length ? " · " + c.avisos.join(" ") : ""}`));
+        el("td",null,`${c.fichero || ""}, ${(+c.filas || 0).toLocaleString("es-ES")} apuntes, cargado el ${fec((c.cargado_en || "").slice(0,10))}${(c.avisos || []).length ? " · " + c.avisos.join(" ") : ""}`));
+      // Último mes cerrado: lo marca el usuario; los meses posteriores no se muestran en ninguna pestaña
+      const tdM = el("td"), sc = el("select"); sc.title = "Último mes cerrado: los meses posteriores no se muestran";
+      for (let m = 1; m <= 12; m++) sc.append(new Option(`Cerrado hasta ${MESES_L[m - 1].toLowerCase()}`, m)); sc.value = c.hasta_mes || 12;
+      sc.addEventListener("change", async () => {
+        const v = +sc.value, { error } = await fz().from("cierre_cargas").update({ hasta_mes:v }).eq("anio", c.anio);
+        if (error){ console.error(error); toast("No se ha podido guardar el último mes cerrado."); sc.value = c.hasta_mes || 12; return; }
+        c.hasta_mes = v; if (C.anio === c.anio) C.hasta = v; toast(`${c.anio}: cerrado hasta ${MESES_L[v - 1].toLowerCase()}.`); render();
+      });
+      tdM.append(sc); tr.append(tdM);
       const td = el("td"), b = el("button","btn small danger",`Eliminar ${c.anio}`); b.type = "button"; b.addEventListener("click", () => dlgEliminarAnio(c)); td.append(b); tr.append(td); tb.append(tr);
     }
     d.append(t);
@@ -1155,6 +1165,22 @@ function dlgEjercicioCerrado(anio, previa){
     dlg.showModal();
   });
 }
+// Pregunta el último mes cerrado del año que se carga. Propuesta: el que ya tenía el año (si se recarga) o el detectado.
+function dlgMesCerrado(anio, detectado, previa){
+  return new Promise(resolve => {
+    const hoy = new Date(), tope = anio === hoy.getFullYear() ? Math.max(1, hoy.getMonth()) : 12;
+    const prop = Math.min(previa && previa.hasta_mes ? Math.min(previa.hasta_mes, detectado) : detectado, tope);
+    const { dlg, f } = dialogo("dlgCieMes", `Último mes cerrado de ${anio}`, `El fichero trae apuntes hasta ${MESES_L[detectado - 1].toLowerCase()}${previa && previa.hasta_mes ? `; hasta ahora ${anio} estaba cerrado hasta ${MESES_L[previa.hasta_mes - 1].toLowerCase()}` : ""}. Indica el último mes contablemente cerrado: los meses posteriores no se mostrarán (sus datos se guardan igualmente y aparecerán cuando lo cambies en «Años…»).`, "620px");
+    const sc = el("select"); for (let m = 1; m <= 12; m++) sc.append(new Option(MESES_L[m - 1], m)); sc.value = prop;
+    f.append(fld("Último mes cerrado", sc));
+    const bar = el("div","cie-dlgbar"); const no = el("button","btn","Cancelar la carga"), si = el("button","btn small","Continuar"); no.type = si.type = "button"; bar.append(no, si); f.append(bar);
+    let hecho = false;
+    no.addEventListener("click", () => { hecho = true; dlg.close(); resolve(null); });
+    si.addEventListener("click", () => { hecho = true; dlg.close(); resolve(+sc.value); });
+    dlg.addEventListener("close", () => { if (!hecho) resolve(null); });
+    dlg.showModal();
+  });
+}
 async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; };
   let anio = null, carga = null;
@@ -1181,6 +1207,10 @@ async function cargarFichero(file, msg, inp){
       set(`El ejercicio ${anio} está cerrado y ya cargado.`);
       if (!await dlgEjercicioCerrado(anio, previa)){ set(`Carga cancelada: el ejercicio ${anio} no se ha tocado.`); inp.disabled = false; inp.value = ""; anio = null; return; }
     }
+    // Último mes cerrado: se propone y el usuario lo confirma (la detección por volumen de apuntes no sabe si el mes está cerrado)
+    const hasta = await dlgMesCerrado(anio, R.hasta, previa);
+    if (!hasta){ set(`Carga cancelada: el ejercicio ${anio} no se ha tocado.`); inp.disabled = false; inp.value = ""; anio = null; return; }
+    R.hasta = hasta;
     carga = Date.now();
     const A = R.apuntes;
     for (let i = 0; i < A.length; i += 2000){
