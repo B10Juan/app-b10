@@ -10,7 +10,7 @@ import { BAL, PG, balancePGC, pygPGC } from "./cierres_pgc.js";
 import { eoaf, EOAF_ANC, EOAF_PN, EOAF_PNC, EOAF_AC, EOAF_PC } from "./cierres_eoaf.js";
 import { pdfInforme } from "./cierres_pdf.js";
 
-const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", tabM:{ internos:"pyg", oficiales:"pygpgc" }, anio:null, hasta:null, vista:"mensual", inm:true,
+const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", tabM:{ internos:"pyg", oficiales:"pygpgc" }, anio:null, hasta:null, pctMes:false, cmpPer:"acum", inm:true,
   bancos:[], ab:new Map(), def:{}, msg:null, pgcVista:"acum", pgcVacias:false, reglas:null,
   compEst:"bal", compPer:"cierre", compBal:null, compPyg:null, eoafAnios:null, pdfSel:null };
 const fz = () => sb.schema("finanzas");
@@ -18,7 +18,7 @@ const puedeEd = () => nivel("cierres") === "editar";
 // Dos pantallas con los mismos datos: cierres internos (analítica) y cierres oficiales (estados según el PGC)
 const MODOS = {
   internos: { ruta:"cierres", titulo:"Cierres internos", sub:"Cuenta de resultados analítica, balance (el oficial, según el PGC), fondo de maniobra y NOF, capex y deuda a partir de los asientos contables (hoja Combinar1 del fichero de cierre).",
-    tabs:[["pyg","Cuenta de resultados analítica"],["balpgc","Balance (PGC)"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
+    tabs:[["pyg","PyG analítica evolución mensual"],["pygcmp","PyG analítica comparativa N-1"],["balpgc","Balance (PGC)"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
   oficiales: { ruta:"cierres-oficiales", titulo:"Cierres oficiales", sub:"Pérdidas y ganancias y balance según el modelo normal del Plan General de Contabilidad, comparativa entre años y estado de origen y aplicación de fondos, a partir de los mismos asientos contables.",
     tabs:[["pygpgc","Pérdidas y ganancias (PGC)"],["balpgc","Balance (PGC)"],["comp","Comparativa"],["eoaf","EOAF (origen y aplicación de fondos)"]] },
 };
@@ -203,6 +203,7 @@ export function renderCierres(app, modo = "internos"){
   else if (C.tab === "fm") tabFM(cont, Y, H);
   else if (C.tab === "capex") tabCapex(cont, Y, H);
   else if (C.tab === "deuda") tabDeuda(cont, Y, H);
+  else if (C.tab === "pygcmp") tabPyg(cont, Y, H, "cmp");
   else tabPyg(cont, Y, H);
   cargaBox(box);
 }
@@ -243,10 +244,16 @@ function filasPyg(Y, Yp){
   }
   return filas;
 }
-function tabPyg(box, Y, H){
+// modo "mes": evolución mensual del año (sin comparar con N-1); modo "cmp": comparativa con N-1 de un mes o del acumulado
+function tabPyg(box, Y, H, modo = "mes"){
   const Yp = D(Y - 1) && carga(Y - 1) ? Y - 1 : null;
+  const cmp = modo === "cmp", soloMes = cmp && C.cmpPer === "mes";
   const ctl = el("div","ctrl cie-sub");
-  ctl.append(fld("Vista", seg([["mensual","Mensual"],["comparativa", Yp ? `Comparativa con ${Yp}` : "Comparativa", Yp ? null : `No hay datos de ${Y - 1}`]], C.vista, v => { C.vista = v; render(); })));
+  if (cmp){
+    ctl.append(fld("Periodo", seg([["acum", `Acumulado enero-${MESES_L[H - 1]}`],["mes", `Solo ${MESES_L[H - 1]}`]], C.cmpPer, v => { C.cmpPer = v; render(); })));
+    const sm = el("select"); for (let m = 1; m <= 12; m++) sm.append(new Option(MESES_L[m - 1], m)); sm.value = H; sm.dataset.k = "cie-mescmp";
+    sm.addEventListener("change", () => { C.hasta = +sm.value; render(); }); ctl.append(fld(C.cmpPer === "mes" ? "Mes" : "Hasta el mes de", sm));
+  } else ctl.append(fld("% s/ cifra de negocio por mes", seg([[false,"Ocultar"],[true,"Mostrar"]], C.pctMes, v => { C.pctMes = v; render(); })));
   const nInm = new Set([...(carga(Y) || {}).inmueble_asientos || [], ...((Yp && carga(Yp) || {}).inmueble_asientos || [])]).size;
   const fi = fld("Venta del inmueble", seg([[true,"Incluida"],[false,"Excluida"]], C.inm, v => { C.inm = v; render(); }));
   fi.classList.add("cie-inm"); fi.classList.toggle("off", !C.inm); fi.title = "Asientos de la venta del inmueble (beneficio por venta de inmovilizado y sus facturas). Excluirlos deja la cuenta de resultados de la actividad.";
@@ -256,8 +263,9 @@ function tabPyg(box, Y, H){
 
   // Indicadores del acumulado
   const col = (a, d, h, inm = C.inm) => { const P = pyg(a, inm); return P ? calcColumna(g => suma(P.m.get("G|" + g), d, h)) : null; };
-  const v = col(Y, 1, H), vp = Yp ? col(Yp, 1, H) : null, vCon = col(Y, 1, H, true), vSin = col(Y, 1, H, false);
-  const per = H === 1 ? `en ${MESES_L[0]}` : `ene-${MESES[H - 1]}`;
+  const d0 = soloMes ? H : 1;
+  const v = col(Y, d0, H), vp = Yp ? col(Yp, d0, H) : null, vCon = col(Y, d0, H, true), vSin = col(Y, d0, H, false);
+  const per = soloMes || H === 1 ? `en ${MESES_L[H - 1]}` : `ene-${MESES[H - 1]}`;
   const k = el("div","kpis");
   k.append(
     kpi(`Cifra de negocio ${per}`, eur(v.A) + " €", vp ? deltaTxt(v.A, vp.A, `vs ${Yp}`) : null),
@@ -269,15 +277,18 @@ function tabPyg(box, Y, H){
 
   // Columnas
   let cols, grupos = null;
-  if (C.vista === "comparativa" && Yp){
-    cols = [{ a:Y, d:H, h:H, lab:mesTxt(H, Y) }, { a:Yp, d:H, h:H, lab:mesTxt(H, Yp) }, { tipo:"var", i:0, j:1, lab:"Var. %", fmt:"var" },
-      { a:Y, d:1, h:H, lab:`Acum. ${Y}`, cls:"cie-acu" }, { a:Yp, d:1, h:H, lab:`Acum. ${Yp}` }, { tipo:"dif", i:3, j:4, lab:"Diferencia", fmt:"dif" }, { tipo:"var", i:3, j:4, lab:"Var. %", fmt:"var" },
-      { tipo:"pcn", i:3, lab:"% s/ cifra", fmt:"pct", title:`% sobre la cifra de negocio acumulada de ${Y}` }];
-    grupos = [{ lab:`${MESES_L[H - 1]}`, n:3 }, { lab:`Acumulado enero-${MESES_L[H - 1]}`, n:5 }];
+  if (cmp){
+    if (!Yp){ box.append(el("div","card empty", `No hay datos de ${Y - 1} para comparar: carga «Cierre ${Y - 1}.xlsx» en «Años…».`)); return; }
+    const pl = soloMes ? (a => mesTxt(H, a)) : (a => H === 1 ? mesTxt(1, a) : `Ene-${MESES[H - 1]} ${String(a).slice(2)}`);
+    cols = [{ a:Y, d:d0, h:H, lab:pl(Y), cls:"cie-acu" }, { tipo:"pcn", i:0, lab:"% s/ cifra", fmt:"pct" },
+      { a:Yp, d:d0, h:H, lab:pl(Yp) }, { tipo:"pcn", i:2, lab:"% s/ cifra", fmt:"pct" },
+      { tipo:"dif", i:0, j:2, lab:"Diferencia", fmt:"dif" }, { tipo:"var", i:0, j:2, lab:"Var. %", fmt:"var" }];
+    const tp = soloMes ? MESES_L[H - 1] : `enero-${MESES_L[H - 1]}`;
+    grupos = [{ lab:`${Y} (${tp})`, n:2 }, { lab:`${Yp} (${tp})`, n:2 }, { lab:`${Y} frente a ${Yp}`, n:2 }];
   } else {
-    cols = []; for (let m = 1; m <= H; m++) cols.push({ a:Y, d:m, h:m, lab:mesTxt(m, Y) });
-    cols.push({ a:Y, d:1, h:H, lab:`Acum. ${Y}`, cls:"cie-acu" }); cols.push({ tipo:"pcn", i:H, lab:"% s/ cifra", fmt:"pct" });
-    if (Yp){ cols.push({ a:Yp, d:1, h:H, lab:`Acum. ${Yp}`, title:`Mismo periodo de ${Yp}` }); cols.push({ tipo:"var", i:H, j:H + 2, lab:"Var. %", fmt:"var" }); }
+    // Evolución mensual: meses, acumulado y % s/ cifra; opcionalmente el % s/ cifra de cada mes
+    cols = []; for (let m = 1; m <= H; m++){ cols.push({ a:Y, d:m, h:m, lab:mesTxt(m, Y) }); if (C.pctMes) cols.push({ tipo:"pcn", i:cols.length - 1, lab:"%", fmt:"pct", cls:"cie-pctm", title:`% s/ cifra de negocio de ${MESES_L[m - 1]}` }); }
+    cols.push({ a:Y, d:1, h:H, lab:`Acum. ${Y}`, cls:"cie-acu" }); cols.push({ tipo:"pcn", i:cols.length - 1, lab:"% s/ cifra", fmt:"pct" });
   }
   const colCalc = cols.map(c => c.tipo ? null : col(c.a, c.d, c.h));
   const filas = filasPyg(Y, Yp);
@@ -300,21 +311,21 @@ function tabPyg(box, Y, H){
     });
     if (f.cuenta) f.click = () => dlgCuenta({ anio:Y, cuenta:f.cuenta, hasta:H, signo:-1, pyg:true });
   }
-  tablaArbol(box, null, cols, filas, defNiv, { lab0:"Cuenta de resultados analítica", grupos, cls:"cie-pyg" });
+  tablaArbol(box, null, cols, filas, defNiv, { lab0: cmp ? "PyG analítica comparativa N-1" : "PyG analítica evolución mensual", grupos, cls:"cie-pyg" + (cmp ? " cie-estrecha" : ""), tab: cmp ? "pygcmp" : "pyg" });
   // Cuentas de gastos e ingresos sin agrupación analítica en TABLA ESTRUCTURAS: no entran en la cuenta de resultados
   const sinG = new Map(); for (const x of D(Y).saldos) if (x.tipo === "E" && x.mes <= H && /^[67]/.test(x.cuenta) && !cta(Y, x.cuenta).g1 && (C.inm || !x.inmueble)) sinG.set(x.cuenta, (sinG.get(x.cuenta) || 0) - x.importe);
   const sg = [...sinG].filter(([, v]) => Math.abs(v) >= 0.5);
   if (sg.length) box.append(el("p","cie-aviso", `Cuentas de resultados sin agrupación analítica en «TABLA ESTRUCTURAS» (no salen arriba): ${sg.map(([c, v]) => `${nomCta(c)} (${eur(v)} €)`).join("; ")}. Asígnales G1/G2 en el Excel y vuelve a cargar el fichero.`));
   // Cuentas de la 629/631 sin agrupación: salen en «Sin agrupar»
   if (C.gruposError) box.append(el("p","cie-aviso", "No se ha podido leer la agrupación de la 629 (tabla cierre_grupos). ¿Está ejecutada la migración 53?"));
-  const sgr = sinGrupo([Y, Yp]);
+  const sgr = sinGrupo(cmp ? [Y, Yp] : [Y]);
   if (sgr.length){
     const p = el("p","cie-aviso", `${sgr.length === 1 ? "Hay 1 cuenta" : `Hay ${sgr.length} cuentas`} de los grupos ${[...prefGrupos()].sort().join(" y ")} sin agrupación (salen en «Sin agrupar»): ${sgr.map(([c]) => nomCta(c)).join("; ")}. `);
     if (puedeEd()){ const b = el("button","btn small","Asignar grupo"); b.type = "button"; b.addEventListener("click", () => dlgGrupos(sgr.map(([c]) => c))); p.append(b); }
     else p.append(document.createTextNode("Pide a quien mantiene los cierres que les asigne grupo."));
     box.append(p);
   }
-  box.append(el("p","hint", "Importes en euros: ingresos en positivo y gastos en negativo (como «Importe PyG»). Los % de margen y costes son sobre la cifra de negocio; el EBITDA y el resultado, sobre los ingresos de explotación. Var. %: positivo = mejora el resultado. Pulsa una cuenta para ver los apuntes por proveedor y mes." + (C.inm ? "" : " Venta del inmueble EXCLUIDA: no cuentan los asientos de la venta (ni en este año ni en el de comparación).")));
+  box.append(el("p","hint", `Importes en euros: ingresos en positivo y gastos en negativo (como «Importe PyG»). Los % de margen y costes son sobre la cifra de negocio; el EBITDA y el resultado, sobre los ingresos de explotación.${cmp ? " Diferencia y Var. %: positivo = mejora el resultado; en las filas de porcentaje, la diferencia va en puntos porcentuales (pp)." : ""} Pulsa una cuenta para ver los apuntes por proveedor y mes.` + (C.inm ? "" : ` Venta del inmueble EXCLUIDA: no cuentan los asientos de la venta${cmp ? " (ni en este año ni en el de comparación)" : ""}.`)));
 }
 
 // ================= Estados según el PGC (modelo normal) =================
