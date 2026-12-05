@@ -482,7 +482,7 @@ function tabEquipo(box, { L, A, B, P }){
   const w = el("div","tblwrap"); w.append(t); box.append(w);
   // Lista de los abiertos, del más antiguo al más reciente
   box.append(el("h3","cie-h3","Abiertos del más antiguo al más reciente"));
-  listaExpedientes(box, abiertos.sort((a, b) => b.dias - a.dias), { dias:true, max:50 });
+  listaExpedientes(box, abiertos.sort((a, b) => b.dias - a.dias), { dias:true, max:50, id:"abiertos" });
   box.append(el("p","hint","Los abiertos no dependen del año ni del periodo elegidos (son la situación de hoy según el último fichero), pero sí de los demás filtros. La antigüedad se cuenta desde la creación del expediente: AX casi nunca trae la fecha de cierre, así que no se puede medir el tiempo de resolución de los cerrados."));
 }
 
@@ -516,7 +516,7 @@ function tabClientes(box, { L, A, B, P }){
   if (S.f.cli.length === 1){
     const cod = S.f.cli[0];
     box.append(el("h3","cie-h3", `Expedientes de ${nombre.get(cod) || cod} · ${P.txt}`));
-    listaExpedientes(box, expedientes(A), { max:100 });
+    listaExpedientes(box, expedientes(A), { max:100, id:"cliente" });
   } else box.append(el("p","hint","Elige un cliente (pulsando su nombre o en el filtro Cliente) para ver aquí sus expedientes. «ficha ↗» abre su ficha del CRM, con la pestaña de incidencias."));
 }
 
@@ -528,47 +528,112 @@ function tabDetalle(box, { A }){
   ctl.append(fld("Buscar", q)); box.append(ctl);
   const t = S.q.trim().toLowerCase();
   const E = expedientes(A).filter(e => !t || e.lineas.some(x => [x.expediente, x.cliente, x.cliente_cod, x.articulo, x.descripcion, x.pedido_venta, x.orden_trabajo, x.observaciones, x.particular].some(v => v && String(v).toLowerCase().includes(t))));
-  box.append(el("p","hint", `${nf(E.length)} expedientes (${nf(E.reduce((s, e) => s + e.lineas.length, 0))} líneas). Pulsa un expediente para ver sus órdenes de trabajo y artículos.`));
-  listaExpedientes(box, E, { max:S.lim, mas:true });
+  box.append(el("p","hint", `${nf(E.length)} expedientes (${nf(E.reduce((s, e) => s + e.lineas.length, 0))} líneas). Pulsa un expediente para ver sus órdenes de trabajo y artículos; en la cabecera, pulsa una columna para ordenar y usa la fila de filtros.`));
+  listaExpedientes(box, E, { id:"detalle" });
 }
 
-// Lista de expedientes plegables (también la usa la ficha del CRM)
+// Lista de expedientes plegables (también la usa la ficha del CRM), con orden y filtro por columna.
+// El orden y los filtros se guardan por lista (opts.id) y solo se repinta el cuerpo de la tabla, para no perder el foco al escribir.
+const LST = new Map();
+const COLS_EXP = [
+  { k:"exp", h:"Expediente", f:"txt", v:e => e.exp, s:e => e.exp },
+  { k:"aviso", h:"F. aviso (correo/llamada)", f:"txt", v:e => fec(e.x.fecha_aviso), s:e => e.x.fecha_aviso || "" },
+  { k:"alta", h:"F. alta en AX", f:"txt", v:e => fec(e.x.fecha_creacion), s:e => e.x.fecha_creacion || "" },
+  { k:"est", h:"Estado", f:"sel", v:e => [e.x.est], s:e => e.x.est },
+  { k:"cre", h:"Creado por", f:"sel", v:e => [e.x.cre], s:e => e.x.cre },
+  { k:"cli", h:"Cliente", f:"txt", v:e => (e.x.cliente || "") + " " + (e.x.cliente_cod || "") + (e.x.particular ? " " + e.x.particular : ""), s:e => e.x.cliente || "", sinCli:true },
+  { k:"dep", h:"Departamento", f:"sel", v:e => [...e.deps], s:e => [...e.deps].join(", ") },
+  { k:"mot", h:"Motivo", f:"sel", v:e => [...e.mots], s:e => [...e.mots].join(", ") },
+  { k:"sol", h:"Solución", f:"sel", v:e => [...e.sols], s:e => [...e.sols].join(", ") },
+  { k:"u", h:"Unid.", f:"num", n:true, v:e => e.u, s:e => e.u },
+  { k:"dias", h:"Antigüedad", f:"num", n:true, v:e => e.dias, s:e => e.dias, soloDias:true },
+];
 export function listaExpedientes(box, E, opts = {}){
-  const tog = opts.tog || S.ab, pinta = opts.pinta || render, pre = opts.pre || "exp|";
-  const max = opts.max || VER_MAX, vis = E.slice(0, max);
-  const w = el("div","tblwrap inc-lista"), t = el("table","tbl inc-exp"), th = el("thead"), hr = el("tr");
-  const cab = [["Expediente","l"],["F. aviso (correo/llamada)","l"],["F. alta en AX","l"],["Estado","l"],["Creado por","l"],...(opts.sinCliente ? [] : [["Cliente","l"]]),["Departamento","l"],["Motivo","l"],["Solución","l"],["Unid.","n"],...(opts.dias ? [["Antigüedad","n"]] : [])];
-  for (const [h, c] of cab) hr.append(el("th", c === "n" ? "n" : null, h)); th.append(hr); t.append(th);
-  const tb = el("tbody");
-  for (const e of vis){
-    const x = e.x, key = pre + e.exp, ab = tog.get(key) === true;
-    const tr = el("tr","inc-ecab" + (x.abierto ? " inc-abierto" : "")); tr.title = ab ? "Plegar" : "Ver órdenes de trabajo y artículos";
-    tr.addEventListener("click", () => { tog.set(key, !ab); pinta(); });
-    const c0 = el("td"); c0.append(el("span","chev", ab ? "▾" : "▸"), el("b",null,e.exp));
-    const ret = el("td", x.retraso ? "late" : null, fec(x.fecha_aviso)); if (x.retraso){ ret.append(el("small",null,` · ${x.diasAlta} d`)); ret.title = `Alta ${x.diasAlta} día${x.diasAlta === 1 ? "" : "s"} después del aviso`; }
-    const cells = [c0, ret, el("td",null,fec(x.fecha_creacion)), el("td",null,x.est), el("td",null,x.cre)];
-    if (!opts.sinCliente){ const cc = el("td",null, x.cliente || ""); if (x.esPart) cc.append(el("small",null," · particular")); cells.push(cc); }
-    cells.push(el("td",null,[...e.deps].join(", ")), el("td",null,[...e.mots].join(", ")), el("td",null,[...e.sols].join(", ")), el("td","n", ent(e.u)));
-    if (opts.dias) cells.push(el("td","n" + (e.dias > 90 ? " down" : ""), `${nf(e.dias)} d`));
-    tr.append(...cells); tb.append(tr);
-    if (ab){
-      const tr2 = el("tr","inc-elin"), td = el("td"); td.colSpan = cab.length;
-      const dl = el("div","inc-edet");
-      const info = [["Particular", x.particular ? `${x.particular}${x.provincia_particular ? " (" + x.provincia_particular + ")" : ""}` : "No"], ["Grupo de cliente", x.gcl], ["Delegado / agente", [x.responsable_ventas, x.grupo_ventas].filter(Boolean).join(" · ")], ["Pedido de venta", x.pedido_venta], ["Modo de resolución", x.modo_resolucion], ["Garantía", x.garantia ? "Sí" : "No"], ["Cierre expediente", fec(x.fecha_cierre_exp) || "sin fecha en AX"]];
-      const ul = el("div","inc-einfo"); for (const [k, v] of info) if (v){ const s = el("span"); s.append(el("small",null,k + ": "), document.createTextNode(v)); ul.append(s); }
-      dl.append(ul);
-      if (x.observaciones) dl.append(el("p","inc-obs", x.observaciones));
-      const lt = el("table","tbl inc-lin"), lh = el("tr"); for (const h of ["Orden de trabajo","Estado OT","Artículo","Descripción","Familia","Unid.","Departamento","Motivo","Solución","Agencia","Importe SAT"]) lh.append(el("th", h === "Unid." || h === "Importe SAT" ? "n" : null, h));
-      const lth = el("thead"); lth.append(lh); lt.append(lth); const ltb = el("tbody");
-      for (const l of e.lineas){ const r = el("tr"); r.append(el("td",null,l.orden_trabajo || ""), el("td", l.estado_ot === "Abierto" ? "inc-otab" : null, l.estado_ot || ""), el("td",null,l.articulo || ""), el("td",null,l.descripcion || ""), el("td",null,l.famL), el("td","n", ent(l.cantidad)), el("td",null,l.dep), el("td",null,l.mot), el("td",null,l.sol), el("td",null,l.agencia || ""), el("td","n", l.importe_sat ? (+l.importe_sat).toLocaleString("es-ES",{ minimumFractionDigits:2, maximumFractionDigits:2 }) : "")); ltb.append(r); }
-      lt.append(ltb); dl.append(lt); td.append(dl); tr2.append(td); tb.append(tr2);
+  const tog = opts.tog || S.ab, pre = opts.pre || "exp|", paso = opts.max || VER_MAX;
+  const id = opts.id || pre;
+  if (!LST.has(id)) LST.set(id, { sort:null, f:{}, lim:paso });
+  const st = LST.get(id);
+  const cols = COLS_EXP.filter(c => !(c.sinCli && opts.sinCliente) && !(c.soloDias && !opts.dias));
+  const w = el("div","tblwrap inc-lista"), t = el("table","tbl inc-exp"), th = el("thead");
+  // Cabecera: pulsar ordena (ascendente, descendente, sin orden)
+  const hr = el("tr");
+  for (const c of cols){
+    const x = el("th", "inc-sort" + (c.n ? " n" : "")); const b = el("button", null, c.h); b.type = "button";
+    const mk = el("span","inc-sarr", st.sort && st.sort[0] === c.k ? (st.sort[1] > 0 ? " ▲" : " ▼") : "");
+    b.append(mk); b.title = "Ordenar por " + c.h.toLowerCase();
+    b.addEventListener("click", () => { st.sort = !st.sort || st.sort[0] !== c.k ? [c.k, c.n || c.k === "aviso" || c.k === "alta" ? -1 : 1] : st.sort[1] === (c.n || c.k === "aviso" || c.k === "alta" ? -1 : 1) ? [c.k, -st.sort[1]] : null;
+      for (const y of hr.querySelectorAll(".inc-sarr")) y.textContent = ""; if (st.sort) mk.textContent = st.sort[1] > 0 ? " ▲" : " ▼"; cuerpo(); });
+    x.append(b); hr.append(x);
+  }
+  // Fila de filtros: desplegable con los valores de la columna o texto que contenga; en números, mínimo
+  const fr = el("tr","inc-ftr");
+  for (const c of cols){
+    const x = el("th", c.n ? "n" : null);
+    if (c.f === "sel"){
+      const cnt = new Map(); for (const e of E) for (const v of c.v(e)) cnt.set(v, (cnt.get(v) || 0) + 1);
+      const se = el("select"); se.append(new Option("Todos", ""));
+      for (const [v, n] of [...cnt].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), "es"))) se.append(new Option(`${v} (${nf(n)})`, v));
+      se.value = st.f[c.k] || ""; se.addEventListener("change", () => { st.f[c.k] = se.value; st.lim = paso; cuerpo(); }); x.append(se);
+    } else {
+      const inp = el("input"); inp.type = c.n ? "number" : "search"; inp.placeholder = c.n ? "mín." : "contiene…"; inp.value = st.f[c.k] || "";
+      inp.addEventListener("input", () => { st.f[c.k] = inp.value; st.lim = paso; cuerpo(); }); x.append(inp);
     }
+    fr.append(x);
   }
-  t.append(tb); w.append(t); box.append(w);
-  if (E.length > vis.length){
-    if (opts.mas){ const b = el("button","btn small", `Ver más (${nf(E.length - vis.length)} más)`); b.type = "button"; b.addEventListener("click", () => { S.lim += VER_MAX; render(); }); box.append(b); }
-    else box.append(el("p","hint", `Se muestran ${nf(vis.length)} de ${nf(E.length)}. El resto, en «Detalle de expedientes».`));
+  th.append(hr, fr); t.append(th);
+  const tb = el("tbody"); t.append(tb); w.append(t);
+  const pie = el("div","inc-lpie");
+  box.append(w, pie);
+  function filtrados(){
+    let R = E.filter(e => cols.every(c => {
+      const f = st.f[c.k]; if (f == null || f === "") return true;
+      if (c.f === "sel") return c.v(e).includes(f);
+      if (c.f === "num") return (c.v(e) ?? -Infinity) >= +f;
+      return String(c.v(e)).toLowerCase().includes(String(f).trim().toLowerCase());
+    }));
+    if (st.sort){ const c = cols.find(z => z.k === st.sort[0]); if (c){ const d = st.sort[1];
+      R = [...R].sort((a, b) => { const x = c.s(a), y = c.s(b); return (typeof x === "number" || typeof y === "number" ? (x ?? -Infinity) - (y ?? -Infinity) : String(x).localeCompare(String(y), "es", { numeric:true })) * d; }); } }
+    return R;
   }
+  function cuerpo(){
+    const R = filtrados(), vis = R.slice(0, st.lim);
+    tb.textContent = ""; pie.textContent = "";
+    for (const e of vis){
+      const x = e.x, key = pre + e.exp, ab = tog.get(key) === true;
+      const tr = el("tr","inc-ecab" + (x.abierto ? " inc-abierto" : "")); tr.title = ab ? "Plegar" : "Ver órdenes de trabajo y artículos";
+      tr.addEventListener("click", () => { tog.set(key, !ab); cuerpo(); });
+      const cells = [];
+      for (const c of cols){
+        if (c.k === "exp"){ const c0 = el("td"); c0.append(el("span","chev", ab ? "▾" : "▸"), el("b",null,e.exp)); cells.push(c0); }
+        else if (c.k === "aviso"){ const ret = el("td", x.retraso ? "late" : null, fec(x.fecha_aviso)); if (x.retraso){ ret.append(el("small",null,` · ${x.diasAlta} d`)); ret.title = `Alta ${x.diasAlta} día${x.diasAlta === 1 ? "" : "s"} después del aviso`; } cells.push(ret); }
+        else if (c.k === "cli"){ const cc = el("td",null, x.cliente || ""); if (x.esPart) cc.append(el("small",null," · particular")); cells.push(cc); }
+        else if (c.k === "u") cells.push(el("td","n", ent(e.u)));
+        else if (c.k === "dias") cells.push(el("td","n" + (e.dias > 90 ? " down" : ""), `${nf(e.dias)} d`));
+        else cells.push(el("td", null, c.f === "sel" ? c.v(e).join(", ") : String(c.v(e))));
+      }
+      tr.append(...cells); tb.append(tr);
+      if (ab) tb.append(detalleExp(e, cols.length));
+    }
+    if (!vis.length){ const tr = el("tr"), td = el("td","inc-vacio","Ningún expediente cumple los filtros de la tabla."); td.colSpan = cols.length; tr.append(td); tb.append(tr); }
+    const act = cols.some(c => st.f[c.k]);
+    pie.append(el("span","hint", R.length === E.length ? `${nf(E.length)} expedientes` : `${nf(R.length)} de ${nf(E.length)} expedientes con los filtros de la tabla`));
+    if (act){ const q = el("button","btn small","Quitar filtros de la tabla"); q.type = "button"; q.addEventListener("click", () => { st.f = {}; st.lim = paso; for (const z of fr.querySelectorAll("select,input")) z.value = ""; cuerpo(); }); pie.append(q); }
+    if (R.length > vis.length){ const b = el("button","btn small", `Ver más (${nf(R.length - vis.length)} más)`); b.type = "button"; b.addEventListener("click", () => { st.lim += paso; cuerpo(); }); pie.append(b); }
+  }
+  cuerpo();
+}
+function detalleExp(e, ncol){
+  const x = e.x, tr2 = el("tr","inc-elin"), td = el("td"); td.colSpan = ncol;
+  const dl = el("div","inc-edet");
+  const info = [["Particular", x.particular ? `${x.particular}${x.provincia_particular ? " (" + x.provincia_particular + ")" : ""}` : "No"], ["Grupo de cliente", x.gcl], ["Delegado / agente", [x.responsable_ventas, x.grupo_ventas].filter(Boolean).join(" · ")], ["Pedido de venta", x.pedido_venta], ["Modo de resolución", x.modo_resolucion], ["Garantía", x.garantia ? "Sí" : "No"], ["Cierre expediente", fec(x.fecha_cierre_exp) || "sin fecha en AX"]];
+  const ul = el("div","inc-einfo"); for (const [k, v] of info) if (v){ const s = el("span"); s.append(el("small",null,k + ": "), document.createTextNode(v)); ul.append(s); }
+  dl.append(ul);
+  if (x.observaciones) dl.append(el("p","inc-obs", x.observaciones));
+  const lt = el("table","tbl inc-lin"), lh = el("tr"); for (const h of ["Orden de trabajo","Estado OT","Artículo","Descripción","Familia","Unid.","Departamento","Motivo","Solución","Agencia","Importe SAT"]) lh.append(el("th", h === "Unid." || h === "Importe SAT" ? "n" : null, h));
+  const lth = el("thead"); lth.append(lh); lt.append(lth); const ltb = el("tbody");
+  for (const l of e.lineas){ const r = el("tr"); r.append(el("td",null,l.orden_trabajo || ""), el("td", l.estado_ot === "Abierto" ? "inc-otab" : null, l.estado_ot || ""), el("td",null,l.articulo || ""), el("td",null,l.descripcion || ""), el("td",null,l.famL), el("td","n", ent(l.cantidad)), el("td",null,l.dep), el("td",null,l.mot), el("td",null,l.sol), el("td",null,l.agencia || ""), el("td","n", l.importe_sat ? (+l.importe_sat).toLocaleString("es-ES",{ minimumFractionDigits:2, maximumFractionDigits:2 }) : "")); ltb.append(r); }
+  lt.append(ltb); dl.append(lt); td.append(dl); tr2.append(td);
+  return tr2;
 }
 
 // Exportación del detalle: todas las líneas que pasan los filtros y el periodo, con todos los campos
