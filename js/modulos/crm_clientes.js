@@ -481,7 +481,7 @@ function exportarFacturas(r, F){
 // ---- Datos de las otras pestañas: se leen una vez por cliente y se guardan mientras la ficha es del mismo cliente ----
 const FC = { cliente:null, datos:new Map(), tog:new Map() };
 async function datosDe(cod, clave, leer){
-  if (FC.cliente !== cod){ FC.cliente = cod; FC.datos = new Map(); FC.tog = new Map(); FC.cobroSolo = null; }
+  if (FC.cliente !== cod){ FC.cliente = cod; FC.datos = new Map(); FC.tog = new Map(); FC.cobroSolo = null; FC.riesgoVer = false; }
   if (!FC.datos.has(clave)) FC.datos.set(clave, await leer());
   return FC.datos.get(clave);
 }
@@ -630,12 +630,6 @@ async function consumosCliente(r, box){
   const pie = el("div");   // un solo bloque bajo la cifra (la tarjeta reparte título, cifra y pie en 3 filas)
   if (vv != null) pie.append(el("span","delta " + (vv > 0 ? "up" : vv < 0 ? "down" : ""), `${vv > 0 ? "+" : ""}${pctF(vv)} vs ${B} mismo periodo`));
   pie.append(el("span","delta", `${B} hasta el ${ult ? fec(B + ult.slice(4)) : "—"}: ${imp2(nBp)} €`)); kv.append(pie);
-  k.append(kv,
-    kpiF(`Facturación ${B} (año completo${filtrado ? ", filtrada" : ""})`, imp2(nB) + " €", nB ? `en ${A} va el ${Math.round(nA / nB * 100)} % de lo facturado en ${B}` : ""),
-    kpiF("Cartera pendiente de servir", imp2(cart) + " €", `${new Set(C.map(x => x.pedido)).size} pedidos`),
-    kpiF("Total riesgo sin pedidos", imp2(riesgoSin) + " €", `cobro ${imp2(pend)} + remesado sin vencer ${imp2(rem)}` + (lim > 1 ? ` · ${Math.round(riesgoSin / lim * 100)} % del límite (${fmtE(lim)})` : ""), lim > 1 && riesgoSin > lim ? "bad" : ""),
-    kpiF("Total riesgo con pedidos", imp2(riesgo) + " €", `sin pedidos ${imp2(riesgoSin)} + cartera ${imp2(cart)}` + (lim > 1 ? ` · ${Math.round(riesgo / lim * 100)} % del límite` : ""), lim > 1 && riesgo > lim ? "bad" : ""),
-    kpiF("Facturas vencidas pendientes de cobro", imp2(venc) + " €", V.length ? `${V.length} facturas · la más antigua, ${maxD} días` : "nada vencido", venc > 0.5 ? "bad" : ""));
   // Objetivo del año (comercial.crm_objetivos, en € netos; se compara con la facturación total del cliente)
   const H0 = ult ? +ult.slice(5,7) : 12;
   const objAnio = [...OBJ.values()].reduce((s, v) => s + v, 0), hayObj = OBJ.size > 0;
@@ -647,8 +641,24 @@ async function consumosCliente(r, box){
     pieO.append(el("span","delta", `real ${imp2(realHasta)} € · objetivo ${imp2(objHasta)} €`)); }
   else pieO.append(el("span","delta", ed() ? "Defínelo para compararlo mes a mes" : "No se ha definido"));
   if (ed()){ const b = el("button","btn small crmc-kbtn", hayObj ? "Cambiar objetivo" : "Definir objetivo"); b.type = "button"; b.addEventListener("click", () => dlgObjetivo(r, A, OBJ, LB0, pinta)); pieO.append(b); }
-  ko.append(pieO); k.append(ko);
+  ko.append(pieO);
+  // Total riesgo: la cifra es sin pedidos; debajo, con pedidos. Al pulsar, el detalle de lo que lo compone.
+  const verR = !!FC.riesgoVer;
+  const kr = kpiF("Total riesgo (sin pedidos)", imp2(riesgoSin) + " €", null, lim > 1 && riesgoSin > lim ? "bad" : lim > 1 && riesgo > lim ? "warn" : "");
+  const pieR = el("div");
+  pieR.append(el("span","delta crmc-rcon" + (lim > 1 && riesgo > lim ? " down" : ""), `Con pedidos: ${imp2(riesgo)} €` + (lim > 1 ? ` · ${Math.round(riesgo / lim * 100)} % del límite` : "")));
+  pieR.append(el("span","delta", `cobro ${imp2(pend)} + remesado sin vencer ${imp2(rem)}` + (cart ? ` · cartera ${imp2(cart)}` : "") + (lim > 1 ? ` · sin pedidos, ${Math.round(riesgoSin / lim * 100)} % del límite (${fmtE(lim)})` : "")));
+  kr.append(pieR); kr.classList.add("kclick"); if (verR) kr.classList.add("kact");
+  kr.title = verR ? "Ocultar el detalle del riesgo" : "Ver las facturas, vencimientos y pedidos que forman el riesgo";
+  kr.addEventListener("click", e => { if (e.target.closest("button")) return; FC.riesgoVer = !verR; pinta(); });
+  k.append(kv,
+    kpiF(`Facturación ${B} (año completo${filtrado ? ", filtrada" : ""})`, imp2(nB) + " €", nB ? `en ${A} va el ${Math.round(nA / nB * 100)} % de lo facturado en ${B}` : ""),
+    ko,
+    kpiF("Cartera pendiente de servir", imp2(cart) + " €", `${new Set(C.map(x => x.pedido)).size} pedidos`),
+    kr,
+    kpiF("Facturas vencidas pendientes de cobro", imp2(venc) + " €", V.length ? `${V.length} facturas · la más antigua, ${maxD} días` : "nada vencido", venc > 0.5 ? "bad" : ""));
   box.append(k);
+  if (verR) box.append(detalleRiesgo({ cobrar, RM, C, pend, rem, cart, riesgoSin, riesgo, lim }, pinta));
 
   // Evolución mensual (mismo diseño que el desglose mensual comparado de Cierres contables):
   // fila del año elegido arriba y del anterior debajo, desplegables a UEN › Familia › Producto; después la variación en € y en %;
@@ -730,7 +740,59 @@ async function consumosCliente(r, box){
   }
   box.append(el("p","hint",`Facturas de venta de AX (las que se cargan por año en Rappels de clientes), ${GV.medida === "uds" ? "en unidades" : "en euros netos sin DPP ni IVA"}; los abonos restan. El objetivo, en euros netos, lo define cada cliente quien tenga permiso para editar el CRM. ` +
     `Meses de ${A} con datos (hasta el ${ult ? fec(ult) : "—"}) comparados con los mismos meses de ${B}; «Total» es la suma de esos meses. Pulsa ▸ en un año para ver sus UEN, familias y productos. ` +
-    `Total riesgo sin pedidos = pendiente de cobro (General e Impago) + remesado sin vencer; con pedidos, además la cartera pendiente de servir.`));
+    `Total riesgo sin pedidos = pendiente de cobro (General e Impago) + remesado sin vencer; con pedidos, además la cartera pendiente de servir. Pulsa la tarjeta de riesgo para ver de dónde sale.`));
+}
+// Detalle del Total riesgo (se abre al pulsar la tarjeta): facturas pendientes y vencimientos, remesado sin vencer y pedidos pendientes de servir
+function detalleRiesgo(D, pinta){
+  const { cobrar, RM, C, pend, rem, cart, riesgoSin, riesgo, lim } = D;
+  const box = el("div","card crmc-riesgo");
+  const h = el("div","crmc-h3bar"); h.append(el("h3",null,"Composición del riesgo"));
+  const cerrar = el("button","btn small","Cerrar"); cerrar.type = "button"; cerrar.addEventListener("click", () => { FC.riesgoVer = false; pinta(); }); h.append(cerrar); box.append(h);
+  const res = el("p","crmc-rres");
+  res.append(el("b",null,`Sin pedidos: ${imp2(riesgoSin)} €`), ` = pendiente de cobro ${imp2(pend)} € + remesado sin vencer ${imp2(rem)} €. `,
+    el("b",null,`Con pedidos: ${imp2(riesgo)} €`), ` = sin pedidos + cartera pendiente de servir ${imp2(cart)} €.` + (lim > 1 ? ` Límite de crédito: ${fmtE(lim)}.` : ""));
+  box.append(res);
+  const esVenc = x => vencida(x) && +x.importe > 0, dias = x => vencida(x) ? diasDesde(x.vencimiento) : null;
+  const ordV = xs => [...xs].sort((a, b) => String(a.vencimiento || "").localeCompare(String(b.vencimiento || "")) || String(a.factura || "").localeCompare(String(b.factura || ""), "es", { numeric:true }));
+  // 1 y 2: facturas (pendiente de cobro General + Impago) y efectos remesados sin vencer
+  const tablaFact = (titulo, xs, clave, nota) => {
+    const t = el("table","tbl crmc-ftbl crmc-cobro"); const hr = el("tr");
+    for (const x of ["Factura","Estado","Fecha factura","Vencimiento","Días vencida","Forma de pago","Remesa / banco","Importe"]) hr.append(el("th","l",x));
+    const hd = el("thead"); hd.append(hr); t.append(hd); const tb = el("tbody"); t.append(tb);
+    const nv = xs.filter(esVenc).length; const c0 = el("td","l"); c0.append(el("b",null,titulo), el("small",null,` · ${xs.length} doc.${nv ? ` · ${nv} vencidas` : ""}${nota ? " · " + nota : ""}`));
+    const open = filaGrupo(tb, clave, true, [c0, [""], [""], [""], [""], [""], [""], [imp2(sumaImp(xs)), "l b"]], pinta);
+    if (open){ if (!xs.length){ const tr = el("tr","crmc-flin"); const td = el("td","l hint","Ninguno"); td.colSpan = 8; tr.append(td); tb.append(tr); }
+      for (const x of ordV(xs)){ const d = dias(x), tr = el("tr","crmc-flin" + (+x.importe < 0 ? " abono" : "") + (esVenc(x) ? " venc" : ""));
+        tr.title = [x.asiento && "Asiento " + x.asiento, x.texto, x.estado_efecto, esVenc(x) && `Vencida hace ${d} días`].filter(Boolean).join(" · ");
+        tr.append(el("td","l", x.factura || x.asiento || "—"), el("td","l", estCobro(x)), el("td","l", fec(x.fecha_factura)), el("td","l", fec(x.vencimiento)), el("td","l", d == null ? "" : String(d)),
+          el("td","l", x.modo_pago || ""), el("td","l", [x.remesa, x.banco].filter(Boolean).join(" · ")), el("td","l", imp2(+x.importe)));
+        tb.append(tr); } }
+    const w = el("div","tblwrap crmc-fwrap crmc-cobrow"); w.append(t); return w; };
+  box.append(el("h4",null,"1. Facturas y vencimientos pendientes de cobro"), tablaFact("Pendiente de cobro (General e Impago)", cobrar, "riesgo|cobro"),
+    el("h4",null,"2. Efectos remesados que aún no han vencido"), tablaFact("Remesado sin vencer", RM, "riesgo|rem", "siguen siendo riesgo hasta su vencimiento"));
+  // 3: pedidos pendientes de servir (cartera), plegables por pedido
+  box.append(el("h4",null,"3. Pedidos pendientes de servir"));
+  const porP = new Map();
+  for (const x of C){ const kk = x.pedido || "(sin pedido)"; if (!porP.has(kk)) porP.set(kk, { pedido:kk, fecha:x.fecha_pedido, cli:x.pedido_cliente, entrega:null, lineas:[], imp:0 });
+    const p = porP.get(kk); p.lineas.push(x); p.imp += +x.importe_pendiente || 0;
+    if (x.fecha_entrega_solicitada && (!p.entrega || x.fecha_entrega_solicitada < p.entrega)) p.entrega = x.fecha_entrega_solicitada; }
+  const PE = [...porP.values()].sort((a, b) => String(a.fecha || "").localeCompare(String(b.fecha || "")));
+  if (!PE.length) box.append(el("p","hint","Sin pedidos pendientes de servir."));
+  else {
+    const t = el("table","tbl crmc-ftbl"); const hr = el("tr");
+    for (const [x, c] of [["Pedido / artículo","l"],["Fecha pedido / descripción","l"],["Su pedido / almacén","l"],["Entrega solicitada","l"],["Líneas / pendiente","n"],["Importe pendiente","n"]]) hr.append(el("th", c, x));
+    const hd = el("thead"); hd.append(hr); t.append(hd); const tb = el("tbody"); t.append(tb);
+    for (const p of PE){ const late = p.entrega && p.entrega < hoyK; const c0 = el("td","l"); c0.append(el("b",null,p.pedido));
+      const open = filaGrupo(tb, "riesgo|ped|" + p.pedido, false, [c0, [fec(String(p.fecha || "").slice(0,10))], [p.cli || ""], [fec(p.entrega), "l" + (late ? " late" : "")], [String(p.lineas.length), "n"], [imp2(p.imp), "n b"]], pinta);
+      if (!open) continue;
+      for (const x of p.lineas){ const tr = el("tr","crmc-flin"); const ent2 = x.fecha_entrega_solicitada;
+        tr.append(el("td","l", x.articulo_id || ""), el("td","l", x.descripcion || x.articulo_nombre || ""), el("td","l", x.almacen || ""), el("td","l" + (ent2 && ent2 < hoyK ? " late" : ""), fec(ent2)),
+          el("td","n", cant(x.pendiente)), el("td","n", imp2(+x.importe_pendiente))); tb.append(tr); } }
+    const tf = el("tfoot"), fr = el("tr"); const c0 = el("td","l"); c0.colSpan = 5; c0.append(el("b",null,`Total ${PE.length} pedidos`)); fr.append(c0, el("td","n", imp2(cart))); tf.append(fr); t.append(tf);
+    const w = el("div","tblwrap crmc-fwrap"); w.append(t); box.append(w);
+  }
+  box.append(el("p","hint","En rojo, las facturas vencidas y las entregas solicitadas que ya han pasado. Pulsa un grupo o un pedido para desplegarlo o plegarlo."));
+  return box;
 }
 function exportarEvolucion(r, A, B, TA, TB, H){
   const meses = Array.from({ length:H }, (_, i) => i + 1);
