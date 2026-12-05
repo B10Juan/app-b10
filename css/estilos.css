@@ -1515,3 +1515,13 @@ dialog.crmc-dlgobj{max-width:700px;width:94vw}
 .crmc-riesgo .tbl td.up{color:var(--arrive)}
 .crmc-riesgo .tbl td.down{color:var(--red)}
 .crmc-riesgo .crmc-objtbl + .btn,.crmc-riesgo .tblwrap + .btn{margin-top:10px}
+/* Incidencias: orden y filtro por columna en la lista de expedientes */
+.inc-exp th.inc-sort button{all:unset;cursor:pointer;font:inherit;color:inherit;white-space:nowrap}
+.inc-exp th.inc-sort button:hover{color:var(--steel)}
+.inc-exp th.inc-sort button:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+.inc-exp .inc-sarr{color:var(--steel);font-size:11px}
+.inc-exp tr.inc-ftr th{position:static;padding:3px 6px;background:var(--surface-2)}
+.inc-exp tr.inc-ftr select,.inc-exp tr.inc-ftr input{width:100%;min-width:70px;max-width:180px;font-size:12px;padding:3px 5px;box-sizing:border-box}
+.inc-exp tr.inc-ftr th.n input{max-width:70px}
+.inc-exp td.inc-vacio{color:var(--ink-3);font-style:italic;text-align:center;padding:14px}
+.inc-lpie{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0 12px}
