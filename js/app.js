@@ -184,7 +184,7 @@ function estructuraMenu(r){
       m("Análisis de la demanda", "#demanda", nivel("demanda"), r === "demanda"),
       m("Rappels de clientes", "#rappels", nivel("rappels"), r === "rappels"),
       // CRM: sección propia dentro de Comercial, con sus submódulos
-      m("Tabla de clientes", "#crm-clientes", nivel("crm"), r === "crm-clientes" || r.startsWith("crm-cliente/"), { sec:"CRM de clientes" }),
+      m("Maestro de clientes", "#crm-clientes", nivel("crm"), r === "crm-clientes" || r.startsWith("crm-cliente/"), { sec:"CRM de clientes" }),
       m("Plantillas clientes", "#crm-plantillas", nivel("crm"), r === "crm-plantillas", { sec:"CRM de clientes" }),
       m("Vista Cliente", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
       m("Vista Oportunidad", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
