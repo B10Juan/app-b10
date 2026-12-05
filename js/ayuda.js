@@ -175,14 +175,15 @@ export const AREAS = [
           { t:"Ficha de condiciones", d:"Escalado del grupo, condiciones generales de los asociados, descuentos particulares y productos que computan pero no devengan. Los clientes nuevos del grupo entran solos." },
           { t:"Cálculo y exportación", d:"Rappel del mes o acumulado, con exportación a Excel de un resumen y del detalle por factura para comunicarlo al cliente." },
         ]},
-      { id:"crm_clientes", seccion:"CRM de clientes", titulo:"Tabla de clientes", rutas:["crm-clientes"],
+      { id:"crm_clientes", seccion:"CRM de clientes", titulo:"Maestro de clientes", rutas:["crm-clientes"],
         origen:"Fichero RevisionFichaDeClientes de AX (hoja «clientes»). Municipios: tabla de códigos postales del INE. Condiciones de pago: tabla «Detalle de plazos».",
         resumen:"Maestro de clientes de AX.",
         apartados:[
-          { t:"Tabla de clientes", d:"Clientes con municipio y provincia calculados a partir del código postal, condiciones de pago con su descripción y avisos de los datos que hay que corregir." },
+          { t:"Maestro de clientes", d:"Clientes con municipio y provincia calculados a partir del código postal, condiciones de pago con su descripción y avisos de los datos que hay que corregir. Al pulsar un cliente se abre su ficha en otra pestaña." },
+          { t:"Ficha del cliente", d:"Datos cliente (con contactos adicionales), análisis de consumos por UEN, familia y producto frente al año anterior y al objetivo, facturas, pendiente de cobro, cartera, acuerdos e incidencias." },
         ]},
       { id:"crm_plantillas", seccion:"CRM de clientes", titulo:"Plantillas clientes", rutas:["crm-plantillas"],
-        origen:"PDF de los acuerdos, subidos en la propia app. Grupos y clientes: Tabla de clientes.",
+        origen:"PDF de los acuerdos, subidos en la propia app. Grupos y clientes: Maestro de clientes.",
         resumen:"Acuerdos firmados con grupos y clientes, en PDF.",
         apartados:[
           { t:"Acuerdos", d:"Para guardar en PDF los acuerdos firmados con un grupo o con un cliente (condiciones, rappels, tarifas, contratos), con sus fechas de vigencia. Avisa cuando un acuerdo caduca o cuando se acerca el plazo de preaviso de la renovación tácita." },
