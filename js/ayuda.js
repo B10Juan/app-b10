@@ -9,7 +9,7 @@
 //   pronto:true si todavía no está construido.
 // Explicación de la app avisa de los módulos del menú que no tienen ficha.
 
-export const AYUDA_FECHA = "03/12/2026";
+export const AYUDA_FECHA = "05/12/2026";
 
 export const AREAS = [
   { id:"plan", titulo:"Plan Estratégico",
@@ -208,6 +208,15 @@ export const AREAS = [
         apartados:[
           { t:"Usuarios", d:"Altas, contraseñas temporales y bajas." },
           { t:"Permisos", d:"Sin acceso, lectura o edición en cada área, módulo y submódulo. Cada usuario solo ve lo que tiene permitido." },
+        ]},
+      { id:"actualizacion", titulo:"Actualización de datos", rutas:["actualizacion"],
+        origen:"Registros de carga que guarda cada módulo al subir su fichero (core.cargas y, por año, los de Cierres, Márgenes y el real de Presupuestos). El catálogo de ficheros está en js/cargas.js.",
+        resumen:"Lista de todos los ficheros que hay que subir a la app: nombre exacto, hoja, carpeta, módulo donde se sube y qué otros módulos los usan, con la fecha de la última carga y un semáforo de lo que toca actualizar.",
+        apartados:[
+          { t:"Resumen", d:"Cuántas cargas están al día, cuántas toca actualizar y cuántas están atrasadas o sin datos. Pulsando las tarjetas se ven solo las pendientes." },
+          { t:"Tabla de cargas", d:"Agrupada por área (Operaciones, Finanzas, Personas, Comercial), plegable. Para cada fichero: nombre (con botón para copiarlo), hoja, módulo y botón donde se sube (con enlace), quién más lo usa, frecuencia, fecha de los datos y estado." },
+          { t:"Detalle", d:"Al pulsar una carga: carpeta, avisos (por ejemplo, si el último fichero subido tiene un nombre distinto del habitual o falta el fichero del año en curso) y las últimas subidas con fecha, usuario, fichero, periodo y filas." },
+          { t:"Otros ficheros", d:"Ficheros de la carpeta Datos análisis que no se suben a la app, para no confundirlos." },
         ]},
       { id:"explicacion", titulo:"Explicación de la app", rutas:["explicacion"],
         origen:"Textos de la propia app (fichero js/ayuda.js).",
