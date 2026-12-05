@@ -1451,3 +1451,7 @@ dialog.crmc-dlgobj{max-width:700px;width:94vw}
 .act-otros ul{margin:10px 0 0;padding-left:18px;font-size:13.5px;line-height:1.8}
 .act-tbl a{color:var(--steel);text-decoration:none;font-weight:600}
 .act-tbl a:hover{text-decoration:underline}
+
+/* v0.49.0 · Maestro de clientes: dónde se ha encontrado lo buscado */
+.crmc-tbl td small.crmc-donde{display:block;font-size:11.5px;font-weight:500;color:var(--ink-3)}
+.crmc-cuenta .crmc-lnkbtn{background:none;border:0;padding:0;color:var(--steel);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
