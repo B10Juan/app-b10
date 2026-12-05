@@ -1378,6 +1378,38 @@ dialog.crmc-ficha.ancha.gen{max-width:min(1560px,97vw);width:97vw}
 .crmc-pag .crmc-fwrap{max-height:72vh}
 .crmc-tbl a.crmc-lnk{color:var(--steel);font-weight:600;text-decoration:underline;text-underline-offset:2px}
 
+/* v0.47.0 · CRM ficha: contactos, objetivo, pendiente de cobro ordenable */
+.crmc-pag .kpi.kclick{cursor:pointer}
+.crmc-pag .kpi.kclick:hover{border-color:var(--steel)}
+.crmc-pag .kpi.kact{border-color:var(--steel);box-shadow:inset 0 0 0 1px var(--steel)}
+.crmc-pag .kpi .crmc-kbtn{margin-top:8px}
+.crmc-h3bar{display:flex;align-items:center;gap:14px;margin:16px 0 6px}
+.crmc-h3bar h3{margin:0!important}
+.crmc-cont{width:auto;max-width:100%}
+.crmc-cont td,.crmc-cont th{padding:5px 12px}
+.crmc-cont td.crmc-nota{white-space:pre-wrap;max-width:380px;color:var(--ink-2)}
+.crmc-cont td.r{white-space:nowrap}
+.crmc-filtro{margin:-4px 0 10px;color:var(--steel)}
+.crmc-cobrow{width:fit-content;max-width:100%}
+.crmc-cobro{width:auto}
+.crmc-cobro th,.crmc-cobro td{text-align:left!important;padding:4px 10px;white-space:nowrap}
+.crmc-cobro tr.crmc-flin td:first-child{padding-left:24px}
+.crmc-cobro th.crmc-ord{cursor:pointer;user-select:none}
+.crmc-cobro th.crmc-ord:hover,.crmc-cobro th.crmc-ord.act{color:var(--steel)}
+.crmc-cobro tr.venc td{color:var(--red)}
+.crmc-aviso{background:var(--red-soft);border-radius:6px;padding:8px 12px;margin:0 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+dialog.crmc-dlgc{max-width:520px;width:92vw}
+dialog.crmc-dlgobj{max-width:700px;width:94vw}
+.crmc-form{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.crmc-form .fld{display:flex;flex-direction:column;gap:3px}
+.crmc-form .fld>span{font-size:13px;font-weight:600;color:var(--ink-2)}
+.crmc-form input,.crmc-form textarea{width:100%;box-sizing:border-box;font:inherit;border:1px solid var(--line-strong);border-radius:6px;padding:7px 10px;background:var(--surface-2)}
+.crmc-form .fc-bts{justify-content:flex-end;margin-top:4px}
+.crmc-objrep{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.crmc-objrep input{width:170px}
+.crmc-objgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 12px}
+.crmc-objgrid input{text-align:right}
+.crmc-objtot{font-weight:700;margin:2px 0}
 /* ---------- Administración › Actualización de datos ---------- */
 .act .kpi.kclick{cursor:pointer}
 .act .kpi.kclick:hover{border-color:var(--steel)}
