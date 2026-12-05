@@ -342,30 +342,68 @@ async function incidenciasCliente(r, box){
   }
   if (!L.length){ box.append(el("div","card empty","Este cliente no tiene incidencias en el fichero cargado.")); }
   else {
-    // Por año y departamento (los años se despliegan a sus motivos)
+    // Selección al pulsar una cifra: filtra la lista de expedientes de abajo
+    if (!FC.incSel || FC.incSel.cod !== r.cliente_cod) FC.incSel = { cod:r.cliente_cod, f:null };
+    const sel = FC.incSel;
+    const mismo = f => sel.f && JSON.stringify(sel.f) === JSON.stringify(f);
+    const pasa = (x, f) => x.anio === f.anio && (!f.mes || x.mes === f.mes) && (!f.dep || x.dep === f.dep) && (!f.mot || x.mot === f.mot) && (!f.ab || x.abierto);
+    const cel = (txt, f, cls) => {
+      const td = el("td", "n" + (cls ? " " + cls : ""), txt); if (!txt) return td;
+      td.classList.add("inc-clk"); if (mismo(f)) td.classList.add("inc-on"); td.title = "Ver estos expedientes en el detalle";
+      td.addEventListener("click", ev => { ev.stopPropagation(); sel.f = mismo(f) ? null : f; pinta(); if (sel.f) setTimeout(() => box.querySelector(".inc-crmdet")?.scrollIntoView({ behavior:"smooth", block:"start" }), 50); });
+      return td;
+    };
+    const cuenta = f => { const s = new Set(); for (const x of L) if (pasa(x, f)) s.add(x.expediente); return s.size; };
     const deps = [...new Set(L.map(x => x.dep))].sort(ordDep), anios = [...new Set(L.map(x => x.anio))].sort((p, q) => q - p);
+    const MES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+    // 1. Evolución temporal: expedientes por mes (los años se despliegan a sus departamentos)
+    box.append(el("h3",null,"Evolución mensual de expedientes"));
+    { const w = el("div","tblwrap crmc-fwrap"); const t = el("table","tbl crmc-ftbl inc-evol"); const th = el("thead"), hr = el("tr");
+      hr.append(el("th","l","Año / departamento"), ...MES.map(m => el("th","n", m)), el("th","n","Total"));
+      th.append(hr); t.append(th); const tb = el("tbody");
+      const mesMax = an => an === Y ? +hoyK.slice(5,7) : 12;
+      for (const an of anios){
+        const c0 = el("td","l"); c0.append(el("b",null, an === Y ? `${an} (hasta hoy)` : String(an)));
+        const fila = (dep) => [...MES.map((_, i) => { if (i + 1 > mesMax(an)) return el("td","n",""); const f = { anio:an, mes:i + 1, ...(dep ? { dep } : {}) }; const n = cuenta(f); return cel(n ? cant(n) : "", f); }),
+          (() => { const f = { anio:an, ...(dep ? { dep } : {}) }; return cel(cant(cuenta(f)), f, "b"); })()];
+        const open = filaGrupo(tb, "incm|" + an, an === Y, [c0, ...fila(null)], pinta);
+        if (!open) continue;
+        for (const d of deps){ if (!cuenta({ anio:an, dep:d })) continue; const tr = el("tr","crmc-flin"); tr.append(el("td","l", d), ...fila(d)); tb.append(tr); }
+      }
+      t.append(tb); w.append(t); box.append(w); }
+    // 2. Por año y motivo × departamento, con su % sobre el total de expedientes del año
+    box.append(el("h3",null,"Por año, motivo y departamento"));
     const w = el("div","tblwrap crmc-fwrap"); const t = el("table","tbl crmc-ftbl"); const th = el("thead"), hr = el("tr");
-    hr.append(el("th","l","Año / motivo"), ...deps.map(d => el("th","n", d)), el("th","n","Total exped."), el("th","n","Unidades"), el("th","n","Abiertos"), el("th","n","Particulares"));
+    hr.append(el("th","l","Año / motivo"), ...deps.map(d => el("th","n", d)), el("th","n","Total exped."), el("th","n","% s/ total"), el("th","n","Unidades"), el("th","n","Abiertos"));
     th.append(hr); t.append(th); const tb = el("tbody");
     for (const an of anios){
       const La = L.filter(x => x.anio === an), g = agrupar(La, x => x.dep), tot = g.t;
       const c0 = el("td","l"); c0.append(el("b",null, an === Y ? `${an} (hasta hoy)` : String(an)));
-      const open = filaGrupo(tb, "inc|" + an, false, [c0, ...deps.map(d => [g.m.has(d) ? cant(g.m.get(d).e.size) : "", "n"]), [cant(tot.e.size), "n b"], [cant(tot.u), "n"], [cant(tot.ab.size), "n"], [cant(tot.pa.size), "n"]], pinta);
+      const open = filaGrupo(tb, "inc|" + an, false, [c0, ...deps.map(d => cel(g.m.has(d) ? cant(g.m.get(d).e.size) : "", { anio:an, dep:d })),
+        cel(cant(tot.e.size), { anio:an }, "b"), [tot.e.size ? "100 %" : "", "n"], [cant(tot.u), "n"], cel(tot.ab.size ? cant(tot.ab.size) : "", { anio:an, ab:true })], pinta);
       if (!open) continue;
       const gm = agrupar(La, x => x.mot), porMot = [...gm.m].sort((p, q) => q[1].e.size - p[1].e.size);
       for (const [m, ac] of porMot){
         const tr = el("tr","crmc-flin"); tr.append(el("td","l", m));
-        for (const d of deps){ const s = new Set(); for (const x of La) if (x.mot === m && x.dep === d) s.add(x.expediente); tr.append(el("td","n", s.size ? cant(s.size) : "")); }
-        tr.append(el("td","n", cant(ac.e.size)), el("td","n", cant(ac.u)), el("td","n", ac.ab.size ? cant(ac.ab.size) : ""), el("td","n", ac.pa.size ? cant(ac.pa.size) : "")); tb.append(tr);
+        for (const d of deps){ const f = { anio:an, mot:m, dep:d }, n = cuenta(f); tr.append(cel(n ? cant(n) : "", f)); }
+        tr.append(cel(cant(ac.e.size), { anio:an, mot:m }), el("td","n", tot.e.size ? (ac.e.size / tot.e.size * 100).toLocaleString("es-ES", { minimumFractionDigits:1, maximumFractionDigits:1 }) + " %" : ""),
+          el("td","n", cant(ac.u)), cel(ac.ab.size ? cant(ac.ab.size) : "", { anio:an, mot:m, ab:true }));
+        tb.append(tr);
       }
     }
     t.append(tb); w.append(t); box.append(w);
-    // Expedientes: primero los abiertos, después del más reciente al más antiguo
-    box.append(el("h3",null,`Expedientes (${cant(E.length)})`));
-    const orden = [...abiertos, ...E.filter(e => !e.x.abierto)];
-    listaExpedientes(box, orden, { tog:FC.tog, pinta, pre:"incx|", sinCliente:true, max:1e9 });
+    // 3. Expedientes: los de la cifra pulsada o todos (primero los abiertos)
+    const det = el("div","inc-crmdet"); box.append(det);
+    let lista = [...abiertos, ...E.filter(e => !e.x.abierto)];
+    if (sel.f){
+      const cods = new Set(L.filter(x => pasa(x, sel.f)).map(x => x.expediente)); lista = lista.filter(e => cods.has(e.exp));
+      const f = sel.f, txt = [f.mes ? `${MES[f.mes - 1].toLowerCase()} ${f.anio}` : String(f.anio), f.dep, f.mot, f.ab ? "abiertos" : null].filter(Boolean).join(" · ");
+      const h = el("h3",null,`Expedientes de ${txt} (${cant(lista.length)})`);
+      const q = el("button","btn small","Ver todos"); q.type = "button"; q.style.marginLeft = "10px"; q.addEventListener("click", () => { sel.f = null; pinta(); }); h.append(q); det.append(h);
+    } else det.append(el("h3",null,`Expedientes (${cant(E.length)})`));
+    listaExpedientes(det, lista, { tog:FC.tog, pinta, pre:"incx|", sinCliente:true, max:100, id:"crm-" + r.cliente_cod });
   }
-  box.append(el("p","hint",`Expedientes de incidencia del SAT de este cliente (Comercial › Incidencias SAT; fichero «${carga ? carga.fichero : "—"}» del ${fechaCarga(carga)}). Se cuentan expedientes distintos: uno puede tener varias órdenes de trabajo y artículos. En ámbar, los abiertos. Pulsa un año para ver sus motivos y un expediente para ver sus órdenes de trabajo, artículos y observaciones.`));
+  box.append(el("p","hint",`Expedientes de incidencia del SAT de este cliente (Comercial › Incidencias SAT; fichero «${carga ? carga.fichero : "—"}» del ${fechaCarga(carga)}). Se cuentan expedientes distintos: uno puede tener varias órdenes de trabajo y artículos. En ámbar, los abiertos. Pulsa un año para desplegarlo, una cifra para ver en el detalle los expedientes que la forman (otra vez para quitarlo) y un expediente para ver sus órdenes de trabajo, artículos y observaciones.`));
 }
 
 // ---- Facturas del cliente (ax.facturas_venta_lineas: líneas de factura de venta de AX, cargadas por año desde Rappels) ----
