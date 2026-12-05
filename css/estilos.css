@@ -1505,3 +1505,9 @@ dialog.crmc-dlgobj{max-width:700px;width:94vw}
 .inc-lin td,.inc-lin th{padding:4px 8px}
 .inc-lin td.inc-otab{color:var(--amber);font-weight:600}
 .inc-exp tr.inc-ecab td:first-child{white-space:nowrap}
+/* CRM › ficha: detalle del Total riesgo (v0.50.2) */
+.crmc-pag .kpi .crmc-rcon{font-weight:600;color:var(--ink)}
+.crmc-pag .kpi .crmc-rcon.down{color:var(--red)}
+.crmc-riesgo{margin:4px 0 18px;padding:14px 16px}
+.crmc-riesgo h4{margin:14px 0 6px;font-size:14px}
+.crmc-riesgo .crmc-rres{margin:2px 0 6px;font-size:14px}
