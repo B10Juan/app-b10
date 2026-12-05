@@ -18,6 +18,7 @@ import { renderRappels } from "./modulos/rappels.js";
 import { renderCrmPlantillas } from "./modulos/crm.js";
 import { renderCrmClientes, renderCrmFicha } from "./modulos/crm_clientes.js";
 import { renderExplicacion, syncAyuda } from "./modulos/explicacion.js";
+import { renderActualizacion } from "./modulos/actualizacion.js";
 import { logo, conImagen, icono, MARCA } from "./marca.js";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -108,6 +109,7 @@ function drawPantalla(){
   else if (r === "pagos" && nivel("pagos")) renderPlanificador(app, r);
   else if (r === "usuarios" && isAdmin()) renderUsuarios(app);
   else if (r === "explicacion" && isAdmin()) renderExplicacion(app);
+  else if (r === "actualizacion" && isAdmin()) renderActualizacion(app);
   else if (r === "plan" && nivel("plan_accion")) drawPlan(app);
   else if (r === "demanda" && nivel("demanda")) renderDemanda(app);
   else if (r === "rappels" && nivel("rappels")) renderRappels(app);
@@ -191,6 +193,7 @@ function estructuraMenu(r){
     ]},
     { grupo:"admin", ic:"ajustes", txt:"Administración", items:[
       m("Usuarios y permisos", "#usuarios", isAdmin(), r === "usuarios"),
+      m("Actualización de datos", "#actualizacion", isAdmin(), r === "actualizacion"),
       m("Explicación de la app", "#explicacion", isAdmin(), r === "explicacion"),
     ]},
   ];
