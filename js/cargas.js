@@ -96,7 +96,7 @@ export const CARGAS = [
     nota:"El de 2025 está guardado como .xlsm; el de 2026 como .xlsx." },
   { id:"clientes_ax", area:"Comercial", datos:"Maestro de clientes de AX",
     fichero:"RevisionFichaDeClientes_v1.xlsx", patron:/revisionfichadeclientes/i, hoja:"clientes",
-    carpeta:CARPETA_DATOS, sube:{ txt:"Comercial › CRM › Tabla de clientes", ruta:"crm-clientes", boton:"Actualizar con Excel" },
+    carpeta:CARPETA_DATOS, sube:{ txt:"Comercial › CRM › Maestro de clientes", ruta:"crm-clientes", boton:"Actualizar con Excel" },
     usan:["CRM › Plantillas clientes (grupos y clientes)"], frecuencia:"mensual",
     fuente:{ t:"cargas", tipo:"clientes_ax" }, control:"dias",
     nota:"Se sustituyen todos los clientes en cada carga." },
