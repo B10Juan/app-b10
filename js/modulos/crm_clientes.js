@@ -661,7 +661,7 @@ async function consumosCliente(r, box){
   ctl2.append(seg([["eur","Valor (€)"],["uds","Unidades"]], GV.medida, v => { GV.medida = v; pinta(); }));
   const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Plegar todo"), ex = el("button","btn small","Exportar a Excel"); ab.type = pl.type = ex.type = "button";
   ctl2.append(ab, pl, ex);
-  box.append(el("h3","cie-h3",`Comparativo en meses: ${A} frente a ${B}`), ctl2);
+  box.append(ctl2, el("h3","cie-h3",`Comparativo en meses: ${A} frente a ${B}`));
 
   const val = x => GV.medida === "uds" ? (+x.cantidad || 0) : (+x.importe || 0);
   const nodo = (n, nivel) => ({ n, nivel, v:Array(13).fill(0), hijos:new Map() });
