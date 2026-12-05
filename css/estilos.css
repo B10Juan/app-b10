@@ -1511,3 +1511,7 @@ dialog.crmc-dlgobj{max-width:700px;width:94vw}
 .crmc-riesgo{margin:4px 0 18px;padding:14px 16px}
 .crmc-riesgo h4{margin:14px 0 6px;font-size:14px}
 .crmc-riesgo .crmc-rres{margin:2px 0 6px;font-size:14px}
+/* CRM › ficha: detalle al pulsar cada tarjeta de Análisis de consumos (v0.50.3) */
+.crmc-riesgo .tbl td.up{color:var(--arrive)}
+.crmc-riesgo .tbl td.down{color:var(--red)}
+.crmc-riesgo .crmc-objtbl + .btn,.crmc-riesgo .tblwrap + .btn{margin-top:10px}
