@@ -17,6 +17,7 @@ import { renderMargenes } from "./modulos/margenes.js";
 import { renderRappels } from "./modulos/rappels.js";
 import { renderCrmPlantillas } from "./modulos/crm.js";
 import { renderCrmClientes, renderCrmFicha } from "./modulos/crm_clientes.js";
+import { renderIncidencias } from "./modulos/incidencias.js";
 import { renderExplicacion, syncAyuda } from "./modulos/explicacion.js";
 import { renderActualizacion } from "./modulos/actualizacion.js";
 import { logo, conImagen, icono, MARCA } from "./marca.js";
@@ -49,6 +50,7 @@ const MODULOS = [
   { codigo:"organigrama",  ruta:"organigrama", titulo:"Organigrama", texto:"Estructura de dirección, apoyo a la dirección, pilares y departamentos, vista como organigrama y exportable a PowerPoint.", listo:true },
   { codigo:"datos",        ruta:"datos",    titulo:"Formulario introducción de datos", texto:"Tablas maestras de la empresa: fichas de personas (altas, bajas, ausencias) y estructura de clasificación, departamentos y puestos.", listo:true, tambien:"rrhh" },
   { codigo:"rappels",      ruta:"rappels",  titulo:"Rappels de clientes", texto:"Ficha de condiciones de rappel por grupo o cliente (qué computa y qué devenga) y cálculo mensual con exportación a Excel para comunicarlo.", clase:"buy", listo:true },
+  { codigo:"incidencias",  ruta:"incidencias", titulo:"Incidencias SAT", texto:"Expedientes de incidencia de clientes: evolución semanal y mensual frente al año anterior, departamento responsable, motivos, producto, equipo del SAT, abiertos por antigüedad y clientes.", clase:"buy", listo:true },
   { codigo:"crm",          ruta:"crm-plantillas", titulo:"CRM de clientes", texto:"CRM de clientes: tabla de clientes de AX, plantillas y acuerdos en PDF de cada grupo o cliente; más adelante, Vista Cliente y Vista Oportunidad.", clase:"buy", listo:true },
 ];
 
@@ -59,7 +61,7 @@ const INICIO = [
   { tipo:"usuarios" },
   { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes), presupuestos, cierres mensuales y márgenes por producto.", hijos:["tesoreria_prov","tesoreria_cli","presupuestos","cierres","margenes"] },
   { tipo:"carpeta", id:"personas",    titulo:"Personas",    texto:"Plantilla, ETT y costes de personal.", hijos:["rrhh","organigrama","datos","vacaciones"] },
-  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["demanda","rappels","crm"] },
+  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["demanda","rappels","incidencias","crm"] },
 ];
 const carpetaDe = codigo => INICIO.find(x => x.tipo === "carpeta" && x.hijos.includes(codigo));
 export { INICIO, MODULOS };   // para Gestión de usuarios: árbol de áreas, módulos y submódulos
@@ -113,6 +115,7 @@ function drawPantalla(){
   else if (r === "plan" && nivel("plan_accion")) drawPlan(app);
   else if (r === "demanda" && nivel("demanda")) renderDemanda(app);
   else if (r === "rappels" && nivel("rappels")) renderRappels(app);
+  else if (r === "incidencias" && nivel("incidencias")) renderIncidencias(app);
   else if (r === "crm-plantillas" && nivel("crm")) renderCrmPlantillas(app);
   else if (r === "crm-clientes" && nivel("crm")) renderCrmClientes(app);
   else if (r.startsWith("crm-cliente/") && nivel("crm")) renderCrmFicha(app, r.slice("crm-cliente/".length));
@@ -185,6 +188,7 @@ function estructuraMenu(r){
     { grupo:"comercial", ic:"comercial", txt:tituloArea("comercial"), items:[
       m("Análisis de la demanda", "#demanda", nivel("demanda"), r === "demanda"),
       m("Rappels de clientes", "#rappels", nivel("rappels"), r === "rappels"),
+      m("Incidencias SAT", "#incidencias", nivel("incidencias"), r === "incidencias"),
       // CRM: sección propia dentro de Comercial, con sus submódulos
       m("Maestro de clientes", "#crm-clientes", nivel("crm"), r === "crm-clientes" || r.startsWith("crm-cliente/"), { sec:"CRM de clientes" }),
       m("Plantillas clientes", "#crm-plantillas", nivel("crm"), r === "crm-plantillas", { sec:"CRM de clientes" }),
