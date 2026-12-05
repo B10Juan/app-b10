@@ -91,7 +91,7 @@ function repinta(){
 const recargar = () => { T.res = null; T.av = null; T.L = null; T.sucio = false; cargar(); };
 const qOk = () => T.q.trim().length >= 2;
 const hayFiltro = () => T.todos || qOk() || Object.values(T.f).some(v => v.length);
-const params = (lim, off) => ({ p_q:qOk() ? T.q.trim() : null, p_grupos:T.f.grupo, p_provs:T.f.prov, p_estados:T.f.estado, p_avisos:T.f.aviso, p_lim:lim, p_off:off });
+const params = (lim, off) => ({ p_q:qOk() ? T.q.trim() : null, p_grupos:T.f.grupo, p_provs:T.f.prov, p_estados:T.f.estado, p_avisos:T.f.aviso, p_lim:lim, p_off:off, p_ocultos:!!T.verOcultos });
 async function buscar(mas){
   const n = ++T.seq;
   if (!hayFiltro()){ T.L = null; T.buscando = false; pintaRes(); return; }
@@ -147,7 +147,7 @@ export function renderCrmClientes(app){
   const ctl = el("div","ctrl");
   const cl = el("button","btn small","Quitar filtros"); cl.type = "button"; cl.hidden = !(hayFiltro() || T.q);
   cl.addEventListener("click", () => { Object.assign(F, { grupo:[], prov:[], estado:[], aviso:[] }); T.q = ""; T.todos = false; T.L = null; T.seq++; clearTimeout(T.timer); rr(); });
-  const qd = el("div","fld"); const q = el("input"); q.type = "search"; q.placeholder = "Nombre, código, NIF, localidad, teléfono, contacto, email…"; q.value = T.q; q.dataset.k = "crmc-q";
+  const qd = el("div","fld"); const q = el("input"); q.type = "search"; q.placeholder = "Nombre, código, NIF, localidad, teléfono, contacto, correo…"; q.value = T.q; q.dataset.k = "crmc-q";
   q.addEventListener("input", () => { T.q = q.value; cl.hidden = !(hayFiltro() || T.q); clearTimeout(T.timer); T.timer = setTimeout(() => buscar(), 350); });
   qd.append(el("span",null,"Buscar"), q); ctl.append(qd);
   const ops = L => (L || []).map(o => ({ v:o.v, l:o.v, sub:fmtN(o.n) }));
@@ -161,6 +161,17 @@ export function renderCrmClientes(app){
   box.append(el("p","hint","Pulsa un cliente para abrir su ficha en otra pestaña del navegador. El municipio se calcula con el código postal (tabla del INE); si el CP tiene varios municipios se elige el que coincide con la localidad de AX y, si ninguno coincide, se marca para revisar. La provincia sale del código de provincia de AX (o del CP si falta). El móvil y el contacto se separan del campo «Teléfono móvil» de AX. «NOGRUPO» se trata como sin grupo."));
 }
 
+// Dónde aparece lo buscado cuando no está en el nombre (misma normalización que comercial.nrm_txt, migración 57)
+const nrmTxt = t => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+function dondeCoincide(r){
+  const q = nrmTxt(T.q); if (q.length < 2 || nrmTxt(r.nombre).includes(q)) return "";
+  const dig = T.q.replace(/\D/g, "");
+  const campos = [["código", r.cliente_cod], ["NIF", r.nif], ["localidad", r.localidad], ["correo", r.email], ["grupo", r.grupo_tiendas], ["contacto", r.movil_ax]];
+  const en = campos.filter(([, v]) => nrmTxt(v).includes(q)).map(([k]) => k);
+  if (r.cp && String(r.cp).startsWith(q)) en.push("código postal");
+  if (dig.length >= 3 && [r.telefono, r.telefono_aux, r.movil_ax].some(v => String(v || "").replace(/\D/g, "").includes(dig)) && !en.includes("contacto")) en.push("teléfono");
+  return en.join(", ");
+}
 // Resultado de la búsqueda: solo se repinta esta parte (así no se pierde lo que se está escribiendo)
 function pintaRes(){
   const caja = T.caja; if (!caja || !caja.isConnected) return;
@@ -172,7 +183,12 @@ function pintaRes(){
   }
   if (!T.L){ caja.append(el("div","card empty", T.buscando ? "Buscando…" : "No se ha podido buscar.")); return; }
   const L = T.L;
-  caja.append(el("p","hint crmc-cuenta", `${fmtN(T.total)} cliente${T.total === 1 ? "" : "s"} · ${fmtN(T.activos)} activo${T.activos === 1 ? "" : "s"} · ${fmtN(T.total - T.activos)} bloqueado${T.total - T.activos === 1 ? "" : "s"}` + (T.total > L.length ? ` · se muestran ${fmtN(L.length)}` : "")));
+  const cuenta = el("p","hint crmc-cuenta", `${fmtN(T.total)} cliente${T.total === 1 ? "" : "s"} · ${fmtN(T.activos)} activo${T.activos === 1 ? "" : "s"} · ${fmtN(T.total - T.activos)} bloqueado${T.total - T.activos === 1 ? "" : "s"}` + (T.total > L.length ? ` · se muestran ${fmtN(L.length)}` : ""));
+  // Clientes ocultos: en AX su nombre empieza por un símbolo (#, &, *…) o no tienen nombre (migración 57)
+  const nOc = (T.res && T.res.ocultos) || 0;
+  if (nOc){ const b = el("button","crmc-lnkbtn", T.verOcultos ? "ocultarlos" : "mostrarlos"); b.type = "button"; b.addEventListener("click", () => { T.verOcultos = !T.verOcultos; buscar(); });
+    cuenta.append(T.verOcultos ? ` · incluidos los ${fmtN(nOc)} clientes cuyo nombre empieza por un símbolo (` : ` · ${fmtN(nOc)} clientes ocultos porque su nombre empieza por un símbolo (#, &, *…) (`, b, ")"); }
+  caja.append(cuenta);
   const w = el("div","tblwrap crmc-wrap"); const t = el("table","tbl crmc-tbl");
   const th = el("thead"), hr = el("tr");
   const COLS = [["Código","l"],["Nombre","l"],["NIF","l"],["Grupo","l"],["Municipio","l"],["Provincia","l"],["Teléfono","l"],["Móvil","l"],["Contacto","l"],["Correo","l"],["Cond. pago","l"],["Forma pago","l"],["Entrega","l"],["Límite crédito","n"]];
@@ -182,6 +198,7 @@ function pintaRes(){
     const tr = el("tr", r.bloqueado ? "crmc-bloq" : ""); tr.title = "Abrir la ficha del cliente en otra pestaña del navegador"; tr.addEventListener("click", () => abrirFicha(r.cliente_cod));
     const nom = el("td","l"); nom.append(el("b",null,r.nombre || "—")); if (r.bloqueado) nom.append(" ", el("span","tag neutral","bloqueado"));
     if (r._av.length){ const s = el("span","tag warn","!"); s.title = r._av.join(" · "); nom.append(" ", s); }
+    const donde = dondeCoincide(r); if (donde) nom.append(el("small","crmc-donde", "encontrado en " + donde));
     const mun = el("td","l", r.municipio || ""); if (r.municipio && r.municipio_origen && r.municipio_origen !== "INE") mun.title = r.municipio_origen;
     const pl = el("td","l", r.cond_pago_desc || (r.cond_pago ? r.cond_pago : "")); if (r.cond_pago && !r.cond_pago_desc){ pl.classList.add("crmc-falta"); pl.title = "Código sin descripción en la tabla de condiciones de pago"; }
     const cc = el("td","l"); const a = el("a","crmc-lnk", r.cliente_cod); a.href = urlFicha(r.cliente_cod); a.target = "_blank"; a.rel = "noopener"; a.addEventListener("click", e => e.stopPropagation()); cc.append(a);
@@ -839,7 +856,7 @@ async function exportar(btn){
   const txt = btn.textContent; btn.disabled = true; btn.textContent = "Preparando…";
   let L;
   try{
-    const p = hayFiltro() ? params(null, 0) : { p_lim:null, p_off:0 };
+    const p = hayFiltro() ? params(null, 0) : { p_lim:null, p_off:0, p_ocultos:!!T.verOcultos };
     const { data, error } = await cm().rpc("crm_clientes_buscar", p); if (error) throw error;
     L = (data.filas || []).map(r => (r._av = avisos(r), r));
   } catch(e){ console.error(e); toast("No se ha podido exportar: " + (e.message || "error")); btn.disabled = false; btn.textContent = txt; return; }
