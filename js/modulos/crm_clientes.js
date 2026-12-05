@@ -5,10 +5,12 @@
 // comercial.clientes_v (migración 50). Al abrir no se lee ningún cliente: solo el resumen; la lista se pide al servidor
 // al buscar o filtrar (migración 55). Permiso: «crm». Ficha del cliente (página #crm-cliente/<código>, en otra pestaña) con pestañas: Datos generales (resumen y evolución mensual
 // por UEN › familia › producto), Contacto y condiciones, Facturas, Pendiente de cobro, Cartera
-// y Acuerdos (lectura de las tablas de Rappels, Cobros de clientes y Análisis de la demanda: migración 54).
+// Acuerdos (lectura de las tablas de Rappels, Cobros de clientes y Análisis de la demanda: migración 54)
+// e Incidencias (expedientes del SAT de comercial.incidencias, que se cargan en Comercial › Incidencias SAT: migración 58).
 import { sb, ctx, render, cabecera, nivel, isAdmin } from "../app.js";
 import { el, toast, ddMulti, sheet, saveXlsx, stamp } from "../util.js";
 import { subirAcuerdo, abrirAcuerdo, descargarAcuerdo, estadoDoc, txtVigencia, claseEstado } from "./crm.js";
+import { leerIncidencias, ultimaCargaInc, expedientes, agrupar, nuevo as nuevoInc, suma as sumaInc, ordDep, deltaInc, listaExpedientes, abrirConCliente } from "./incidencias.js";
 
 const MOD = "crm";
 const ed = () => nivel(MOD) === "editar";
@@ -307,9 +309,63 @@ function dlgContacto(r, c, alTerminar){
   dlg.addEventListener("close", () => dlg.remove()); dlg.showModal(); campos.nombre.focus();
 }
 
-// ---- Incidencias: pestaña preparada; los datos se conectarán cuando se suba su fichero ----
-function incidenciasCliente(r, box){
-  box.append(el("div","card empty","Todavía no hay datos de incidencias. Cuando subas el fichero de incidencias, se mostrarán aquí las de este cliente."));
+// ---- Incidencias: expedientes del SAT de este cliente (comercial.incidencias, se carga en Comercial › Incidencias SAT; migración 58) ----
+async function incidenciasCliente(r, box){
+  const pinta = () => { box.textContent = ""; incidenciasCliente(r, box); };
+  let L, carga;
+  try{
+    box.append(el("p","hint","Cargando…"));
+    [L, carga] = await Promise.all([
+      datosDe(r.cliente_cod, "incidencias", () => leerIncidencias(q => q.eq("cliente_cod", r.cliente_cod))),
+      datosDe(r.cliente_cod, "carga_incidencias", () => ultimaCargaInc()),
+    ]);
+    box.textContent = "";
+  } catch(e){ console.error(e); box.textContent = ""; box.append(el("p","err-msg","No se han podido leer las incidencias: " + (e.message || "error") + ((e.message || "").match(/permission|does not exist|schema/i) ? ". Falta ejecutar la migración 58 en Supabase." : ""))); return; }
+  if (!carga && !L.length){ box.append(el("div","card empty","Todavía no se ha cargado el fichero de incidencias (Comercial › Incidencias SAT › Actualizar con Excel).")); return; }
+  // Año en curso hasta hoy frente al mismo periodo del año anterior
+  const Y = +hoyK.slice(0,4), md = hoyK.slice(5);
+  const hasta = (x, a) => x.anio === a && x.fecha_creacion.slice(5) <= md;
+  const a = nuevoInc(), b = nuevoInc(); for (const x of L){ if (hasta(x, Y)) sumaInc(a, x); else if (hasta(x, Y - 1)) sumaInc(b, x); }
+  const E = expedientes(L), abiertos = E.filter(e => e.x.abierto);
+  const ult = E[0], vs = `vs ${fec(`${Y - 1}-${md}`).slice(0,5)}/${Y - 1}`;
+  const dl = deltaInc(a.e.size, b.e.size, vs);
+  const k = el("div","kpis crmc-fkpi");
+  const kd = (t, v, s, cl) => { const d = kpiF(t, v, null, cl); if (s){ d.append(el("span","delta" + (s.c ? " " + s.c : ""), s.t)); } return d; };
+  k.append(kd(`Expedientes ${Y} (hasta hoy)`, cant(a.e.size), dl || { t:`${cant(b.e.size)} en el mismo periodo de ${Y - 1}` }),
+    kd(`Unidades afectadas ${Y}`, cant(a.u), deltaInc(a.u, b.u, vs)),
+    kd("Abiertos ahora", cant(abiertos.length), abiertos.length ? { t:`el más antiguo, de hace ${diasDesde(abiertos.reduce((m, e) => e.x.fecha_creacion < m ? e.x.fecha_creacion : m, hoyK))} días` } : null, abiertos.length ? "warn" : ""),
+    kd("Último expediente", ult ? fec(ult.x.fecha_creacion) : "—", ult ? { t:`hace ${diasDesde(ult.x.fecha_creacion)} días · ${[...ult.deps].join(", ")}` } : null));
+  box.append(k);
+  if (nivel("incidencias")){
+    const bar = el("div","crmc-fctl"); const bt = el("button","btn small","Analizar en Incidencias SAT"); bt.type = "button"; bt.title = "Abrir el módulo de incidencias filtrado por este cliente";
+    bt.addEventListener("click", () => abrirConCliente(r.cliente_cod)); bar.append(bt); box.append(bar);
+  }
+  if (!L.length){ box.append(el("div","card empty","Este cliente no tiene incidencias en el fichero cargado.")); }
+  else {
+    // Por año y departamento (los años se despliegan a sus motivos)
+    const deps = [...new Set(L.map(x => x.dep))].sort(ordDep), anios = [...new Set(L.map(x => x.anio))].sort((p, q) => q - p);
+    const w = el("div","tblwrap crmc-fwrap"); const t = el("table","tbl crmc-ftbl"); const th = el("thead"), hr = el("tr");
+    hr.append(el("th","l","Año / motivo"), ...deps.map(d => el("th","n", d)), el("th","n","Total exped."), el("th","n","Unidades"), el("th","n","Abiertos"), el("th","n","Particulares"));
+    th.append(hr); t.append(th); const tb = el("tbody");
+    for (const an of anios){
+      const La = L.filter(x => x.anio === an), g = agrupar(La, x => x.dep), tot = g.t;
+      const c0 = el("td","l"); c0.append(el("b",null, an === Y ? `${an} (hasta hoy)` : String(an)));
+      const open = filaGrupo(tb, "inc|" + an, false, [c0, ...deps.map(d => [g.m.has(d) ? cant(g.m.get(d).e.size) : "", "n"]), [cant(tot.e.size), "n b"], [cant(tot.u), "n"], [cant(tot.ab.size), "n"], [cant(tot.pa.size), "n"]], pinta);
+      if (!open) continue;
+      const gm = agrupar(La, x => x.mot), porMot = [...gm.m].sort((p, q) => q[1].e.size - p[1].e.size);
+      for (const [m, ac] of porMot){
+        const tr = el("tr","crmc-flin"); tr.append(el("td","l", m));
+        for (const d of deps){ const s = new Set(); for (const x of La) if (x.mot === m && x.dep === d) s.add(x.expediente); tr.append(el("td","n", s.size ? cant(s.size) : "")); }
+        tr.append(el("td","n", cant(ac.e.size)), el("td","n", cant(ac.u)), el("td","n", ac.ab.size ? cant(ac.ab.size) : ""), el("td","n", ac.pa.size ? cant(ac.pa.size) : "")); tb.append(tr);
+      }
+    }
+    t.append(tb); w.append(t); box.append(w);
+    // Expedientes: primero los abiertos, después del más reciente al más antiguo
+    box.append(el("h3",null,`Expedientes (${cant(E.length)})`));
+    const orden = [...abiertos, ...E.filter(e => !e.x.abierto)];
+    listaExpedientes(box, orden, { tog:FC.tog, pinta, pre:"incx|", sinCliente:true, max:1e9 });
+  }
+  box.append(el("p","hint",`Expedientes de incidencia del SAT de este cliente (Comercial › Incidencias SAT; fichero «${carga ? carga.fichero : "—"}» del ${fechaCarga(carga)}). Se cuentan expedientes distintos: uno puede tener varias órdenes de trabajo y artículos. En ámbar, los abiertos. Pulsa un año para ver sus motivos y un expediente para ver sus órdenes de trabajo, artículos y observaciones.`));
 }
 
 // ---- Facturas del cliente (ax.facturas_venta_lineas: líneas de factura de venta de AX, cargadas por año desde Rappels) ----
