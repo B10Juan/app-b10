@@ -1542,3 +1542,11 @@ button.inv-ref{border:0;background:transparent;padding:0;font:inherit;color:var(
 button.inv-ref:hover{text-decoration:underline}
 .cie-dlg td.inv-org{white-space:normal;min-width:260px;max-width:420px}
 .inv-notas{margin:4px 0 0 18px;padding:0}
+/* Inventario valorado · detalle sin barra horizontal (v0.52.0) */
+.cie-dlg table.inv-dt td:first-child{min-width:0;max-width:none;white-space:nowrap}
+.cie-dlg table.inv-dt th,.cie-dlg table.inv-dt td{padding:5px 7px}
+.cie-dlg table.inv-dt th.n,.cie-dlg table.inv-dt td.n{min-width:0}
+.cie-dlg table.inv-dt td.inv-org{min-width:200px;max-width:340px;white-space:normal}
+.cie-dlg table.inv-dt td.inv-crit,.cie-dlg table.inv-dt td.inv-doc{min-width:110px;max-width:220px;white-space:normal}
+.cie-dlg table.inv-dt td.inv-alm{max-width:220px;white-space:normal;font-size:12px}
+.cie-dlg table.inv-dt th{white-space:normal}
