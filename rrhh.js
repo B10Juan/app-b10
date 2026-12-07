@@ -192,10 +192,11 @@ const indemn = n => R.indem ? n.indemnizacion : 0;
 // Finiquitos: la paga de verano que se cobra en el finiquito (concepto 501 en la nómina ordinaria) ya se ha imputado mes a mes
 // con la prorrata, así que no es coste del mes (igual que la paga extra de junio).
 const efin = n => +n.extra_finiquito || 0;
-// En el mes del finiquito la paga de verano cobrada ya incluye la prorrata de ese mes: no se suma la prorrata
-// y del coste solo se quita la parte imputada en los meses anteriores (paga cobrada − prorrata del mes).
-const proM = n => efin(n) ? 0 : n.prorrata_extra;
-const efinPrev = n => efin(n) ? efin(n) - n.prorrata_extra : 0;
+// Finiquito (criterio de Juan, 07/12/2026): la paga de verano cobrada en el finiquito se ha ido dotando mes a mes,
+// así que se descuenta entera del coste y, como cualquier mes, se imputa la prorrata devengada en el mes.
+// En el asiento la paga cobrada cancela entera la provisión (Debe 465.000.001) y la prorrata del mes se dota como siempre.
+const proM = n => n.prorrata_extra;
+const efinPrev = n => efin(n);
 const costeDev = n => n.coste_empresa - n.indemnizacion - efinPrev(n) + indemn(n) + proM(n);
 const ORDEN_CLAS = ["M.O.E","M.O.I","M.O.D","ETT"];
 // sección de una persona en un mes: la de la ficha, salvo que al cambiarla se decidiera mantener los meses anteriores con la sección de antes
@@ -221,7 +222,7 @@ function ctrlIndem(box){
 }
 function tablaMeses(box, titulo, filas, M, kPrev){
   if (titulo) box.append(el("h3",null,titulo));
-  const tw = el("div","tblwrap"); const t = el("table","tbl"); const hr = el("tr"); hr.append(el("th",null,"Concepto")); for (const m of M) hr.append(el("th","n",mesLab(m)));
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; const t = el("table","tbl"); t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,"Concepto")); for (const m of M) hr.append(el("th","n",mesLab(m)));
   if (kPrev){ const th = el("th","n prev",`Previsión ${mesLab(kPrev)}`); th.style.background = "var(--pend-soft)"; hr.append(th); } hr.append(el("th","n","Total")); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody");
   for (const f of filas){ const tr = el("tr", f.b ? "wk" : null); tr.append(el("td",null,f.lab)); for (const v of f.v) tr.append(el("td","n", f.n ? String(Math.round(v || 0)) : eur(v || 0)));
@@ -235,7 +236,7 @@ function tabResumen(box){
   const M = S.map(s => s.m), PV = R.anio === +(ultimoPeriodo() || "0").slice(0,4) ? prevision() : null, kp = PV ? PV.k : null;
   const filas = [ { lab:"Personas con nómina", v:S.map(s => s.pers), n:true, p:PV && PV.pers }, { lab:"Nómina ordinaria", v:S.map(s => s.ord), p:PV && PV.nom } ];
   if (R.indem) filas.push({ lab:"Indemnizaciones", v:S.map(s => s.ind), p:PV && 0 });
-  if (S.some(s => s.efn)) filas.push({ lab:"Pro memoria: paga de verano de finiquitos ya imputada en meses anteriores (no se suma)", v:S.map(s => s.efn), p:PV && 0 });
+  if (S.some(s => s.efn)) filas.push({ lab:"Pro memoria: paga de verano cobrada en finiquitos (ya dotada mes a mes, no se suma)", v:S.map(s => s.efn), p:PV && 0 });
   filas.push({ lab:"Paga extra de verano (prorrata)", v:S.map(s => s.ext), p:PV && PV.ext }, { lab:"Total nómina", v:S.map(s => s.nom), b:true, p:PV && PV.nom + PV.ext },
     { lab:"ETT (base imponible)", v:S.map(s => s.ett), p:PV && PV.ett }, { lab:"Coste total personal", v:S.map(s => s.tot), b:true, p:PV && PV.tot });
   tablaMeses(box, null, filas, M, kp);
@@ -342,7 +343,7 @@ function tabEmpleado(box){
     .filter(r => (!qq || `${r.p.nombre} ${r.cod}`.toLowerCase().includes(qq)) && (!R.fe.dep || (r.p.departamento || "Sin asignar") === R.fe.dep) && (!R.fe.sec || clasDe(D.porCodigo.get(r.cod)) === R.fe.sec) && (!R.fe.pue || pueE(r.p) === R.fe.pue))
     .map(r => ({ ...r, tot: sum(M, m => r.x[m] ? valEmpM(r.cod, m, r.x[m]) : 0), ord: sum(M, m => r.x[m] ? valEmpM(r.cod, m, r.x[m]) : 0), nm: M.filter(m => r.x[m] && (r.x[m].bruto || r.x[m].coste_total)).length }))
     .sort((a,b) => b.tot - a.tot);
-  const tw = el("div","tblwrap"); const t = el("table","tbl"); const hr = el("tr");
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; const t = el("table","tbl"); t.style.width = "auto"; const hr = el("tr");
   for (const h of ["Código","Nombre","Departamento"]) hr.append(el("th",null,h)); for (const m of M) hr.append(el("th","n",mesLab(m))); for (const h of ["Total","Media mes","Meses"]) hr.append(el("th","n",h)); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody");
   for (const r of L){ const tr = el("tr"); const abre = td => { td.style.cursor = "pointer"; td.title = "Abrir la ficha"; td.addEventListener("click", () => { if (R.data.porCodigo.get(r.cod)) ficha(R.data.porCodigo.get(r.cod)); }); return td; };
@@ -613,7 +614,7 @@ function sigCodigoEtt(){ const n = R.data.personas.map(p => /^ETT(\d+)$/.exec(p.
 function tabEtt(box){
   const M = meses(), D = R.data, emp = [...new Set([...D.fact.map(f => f.empresa_ett), ...D.act.map(a => a.empresa_ett)])].sort();
   box.append(el("p","hint","Facturas leídas de Tesorería (hoja Proveedores), por mes de la factura y sin IVA. Las personas y días salen de los contratos de cada ficha de ETT."));
-  const tw = el("div","tblwrap"); const t = el("table","tbl"); const hr = el("tr"); hr.append(el("th",null,"ETT"), el("th",null,"Dato")); for (const m of M) hr.append(el("th","n",mesLab(m))); hr.append(el("th","n","Total")); t.append(el("thead")); t.tHead.append(hr);
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; const t = el("table","tbl"); t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,"ETT"), el("th",null,"Dato")); for (const m of M) hr.append(el("th","n",mesLab(m))); hr.append(el("th","n","Total")); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody");
   for (const e of emp){
     const c = m => sum(D.fact.filter(f => f.empresa_ett === e && f.periodo === m), f => f.base_imponible), n = m => new Set(D.act.filter(a => a.empresa_ett === e && a.periodo === m).map(a => a.codigo)).size, d = m => sum(D.act.filter(a => a.empresa_ett === e && a.periodo === m), a => a.dias);
@@ -626,7 +627,7 @@ function tabEtt(box){
   // personas ETT por departamento y mes
   const deps = [...new Set(D.act.map(a => a.departamento))].sort();
   if (deps.length){ box.append(el("h3",null,"Personas de ETT por departamento"));
-    const tw2 = el("div","tblwrap"); const t2 = el("table","tbl"); const h2 = el("tr"); h2.append(el("th",null,"Departamento")); for (const m of M) h2.append(el("th","n",mesLab(m))); t2.append(el("thead")); t2.tHead.append(h2); const b2 = el("tbody");
+    const tw2 = el("div","tblwrap"); tw2.style.width = "fit-content"; tw2.style.maxWidth = "100%"; const t2 = el("table","tbl"); t2.style.width = "auto"; const h2 = el("tr"); h2.append(el("th",null,"Departamento")); for (const m of M) h2.append(el("th","n",mesLab(m))); t2.append(el("thead")); t2.tHead.append(h2); const b2 = el("tbody");
     for (const g of deps){ const tr = el("tr"); tr.append(el("td",null,g)); for (const m of M) tr.append(el("td","n",String(new Set(D.act.filter(a => a.departamento === g && a.periodo === m).map(a => a.codigo)).size || ""))); b2.append(tr); }
     t2.append(b2); tw2.append(t2); box.append(tw2); }
   box.append(el("p","hint","Un coste por día-persona muy alto (en rojo) indica que faltan personas o contratos de ETT en las fichas para ese mes. Para dar de alta a una persona de ETT: Formulario introducción de datos › Personas › Nueva persona › Vínculo ETT."));
@@ -726,8 +727,8 @@ function detalleCalculo(d, pkFoco){
     fila("Coste anual estimado (× 12)", e2(d.ref.coste), { sub:true });
     fila(`Coste hora = coste anual / ${eur(d.PA.horasConvenio)} h de convenio`, e2(ch) + "/h", { b:true }); }
   tit("2 · Coste del mes");
-  if (x.nom) fila(`Coste de empresa de la nómina (sin indemnizaciones${x.efin ? " ni la paga de verano del finiquito ya imputada" : ""})`, e2(x.nom), { sub:true, nota: x.vfin ? `Incluye la liquidación de vacaciones del finiquito: ${eur2(x.vfin)} € (${eur2(x.vfinCE || x.vfin)} € con su Seguridad Social)` : null });
-  if (x.efin) fila("Pro memoria: paga de verano del finiquito ya imputada en meses anteriores (no se suma)", e2(x.efin), { sub:true, nota:"La paga de verano cobrada en el finiquito incluye la de este mes, así que este mes no se suma prorrata; la parte de los meses anteriores ya se imputó con la prorrata" });
+  if (x.nom) fila(`Coste de empresa de la nómina (sin indemnizaciones${x.efin ? " ni la paga de verano cobrada en el finiquito" : ""})`, e2(x.nom), { sub:true, nota: x.vfin ? `Incluye la liquidación de vacaciones del finiquito: ${eur2(x.vfin)} € (${eur2(x.vfinCE || x.vfin)} € con su Seguridad Social)` : null });
+  if (x.efin) fila("Pro memoria: paga de verano cobrada en el finiquito (no se suma)", e2(x.efin), { sub:true, nota:"Se ha ido dotando mes a mes con la prorrata; este mes se imputa, como siempre, la prorrata devengada en el mes" });
   if (x.ind) fila("+ Indemnizaciones", e2(x.ind), { sub:true });
   if (x.pro) fila("+ Prorrata de la paga extra de verano", e2(x.pro), { sub:true });
   if (x.ett) fila("Factura ETT repartida por días de contrato (estimado)", e2(x.ett), { sub:true });
@@ -796,7 +797,7 @@ function tabCostePuesto(box){
   if (!F.cerrados) F.cerrados = new Set(nodos.filter(n => n.nivel === 2).map(n => n.key));
   ctrlArbol(c, F, nodos); box.append(c);
   const fmt = v => v == null ? "" : F.dato === "hEf" ? (v ? fmtH(v) : "") : F.dato === "hora" ? eur2(v) : eur(v);
-  const tw = el("div","tblwrap"); const t = el("table","tbl fija"); const hr = el("tr"); hr.append(el("th",null,"Sección › departamento › puesto › persona")); for (const m of M) hr.append(el("th","n",mesLab(m))); hr.append(el("th","n","Total"), el("th","n", F.dato === "hora" ? "" : "% s/total")); t.append(el("thead")); t.tHead.append(hr);
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; const t = el("table","tbl fija"); t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,"Sección › departamento › puesto › persona")); for (const m of M) hr.append(el("th","n",mesLab(m))); hr.append(el("th","n","Total"), el("th","n", F.dato === "hora" ? "" : "% s/total")); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody"), todos = M.map((m, i) => i), TT = valDato(agC(H, todos), F.dato);
   const datoLab = (DATOS_IMP.find(d => d[0] === F.dato) || ["",""])[1];
   const verImporte = (Hn, idx, lab) => { if (Hn.length === 1 && H.det.get(`${Hn[0].p.id}|${M[idx[0]]}`) && idx.length === 1) return detalleCalculo(H.det.get(`${Hn[0].p.id}|${M[idx[0]]}`), Hn[0].pk);
@@ -883,7 +884,7 @@ function tabCuadre(box){
   linea("Días de vacaciones disfrutados (incluye cierre)", a => a.vacDis, { info:true, d:true });
   linea("Horas de bolsa (+ a cuenta / − recuperadas)", a => a.bolsaH, { info:true, d:true });
   linea("Días laborables efectivos (M.O.D, suma de personas)", a => a.diasEf, { info:true, d:true });
-  linea("Finiquitos: paga de verano ya imputada en meses anteriores (no se suma)", a => a.efin, { info:true });
+  linea("Finiquitos: paga de verano cobrada (ya dotada mes a mes, no se suma)", a => a.efin, { info:true });
   linea("Finiquitos: vacaciones liquidadas (incluidas en la nómina)", a => a.vfin, { info:true });
   linea("Finiquitos: provisiones canceladas (incluidas en los ajustes, M.O.D)", a => a.cancVac + a.cancDias, { info:true });
   titulo("Coste de las horas no trabajadas (incluido en el coste imputado)");
@@ -910,11 +911,11 @@ function lineasAsiento(m){
   const items = (L, f) => L.map(n => ({ lab:nomP(n), v:f(n), fmt:e2 }));
   const grupo = (c, f) => { const L = N.filter(n => clas(n) === c); return { v:r2(sum(L, f)), items:items(L, f) }; };
   const F1 = [];
-  // la paga de verano cobrada en un finiquito: la parte de meses anteriores cancela la provisión (465.000.001), no es gasto
+  // la paga de verano cobrada en un finiquito cancela entera la provisión (465.000.001): no es gasto del mes
   const brutoG = n => n.bruto - efinPrev(n);
   for (const [c, k, ab] of CL){ const g = grupo(c, brutoG); F1.push({ cta:`640.${k}.001`, lab:`Sueldos y salarios ${ab} (bruto)`, lado:"d", ...g }); }
   { const g = grupo("Sin clasificación", brutoG); if (g.v) F1.push({ cta:"640", lab:"Sueldos y salarios sin clasificación en la ficha", lado:"d", ...g }); }
-  { const L = N.filter(n => efinPrev(n)); F1.push({ cta:"465.000.001", lab:"Paga de verano pagada en finiquitos: aplicación de la provisión", lado:"d", v:r2(sum(L, efinPrev)), items:items(L, efinPrev), opcional:true }); }
+  { const L = N.filter(n => efinPrev(n)); F1.push({ cta:"465.000.001", lab:"Paga de verano pagada en finiquitos: cancelación de la provisión", lado:"d", v:r2(sum(L, efinPrev)), items:items(L, efinPrev), opcional:true }); }
   for (const [c, k, ab] of CL){ const g = grupo(c, n => n.ss_empresa); F1.push({ cta:`642.${k}.001`, lab:`Seguridad Social a cargo de la empresa ${ab}`, lado:"d", ...g }); }
   { const g = grupo("Sin clasificación", n => n.ss_empresa); if (g.v) F1.push({ cta:"642", lab:"Seguridad Social empresa sin clasificación en la ficha", lado:"d", ...g }); }
   F1.push({ cta:"465.000.000", lab:"Remuneraciones pendientes de pago (líquido + anticipos y embargos)", lado:"h", v:r2(sum(N, n => n.liquido + n.otras_deducciones)), items:items(N, n => n.liquido + n.otras_deducciones) });
@@ -941,8 +942,8 @@ function asientoNomina(box, m){
     const tr = el("tr","wk"); tr.append(el("td"), el("td",null,"Total"), el("td","n",e2(td0)), el("td","n",e2(th0))); tb.append(tr);
     const dif = r2(td0 - th0); const tr2 = el("tr"); tr2.append(el("td"), el("td",null,"Control (Debe − Haber)")); const xc = el("td","n", e2(dif)); xc.colSpan = 2; if (Math.abs(dif) > 0.004) xc.style.color = "var(--red)"; tr2.append(xc); tb.append(tr2);
     t.append(tb); tw.append(t); box.append(tw); if (nota) box.append(el("p","hint",nota)); };
-  pintar(`Asiento de nómina ${mesLab(m)}`, A.nomina, `Igual que la hoja «RESUMEN DATOS» del Excel de costes. Clasificación según la ficha de cada persona. El bruto incluye${A.ind ? ` las indemnizaciones (${eur2(A.ind)} € este mes),` : ""} las vacaciones de los finiquitos y la paga de verano del finiquito de este mes; la de meses anteriores va contra la provisión (465.000.001). Pulsa un importe para ver las personas.`);
-  pintar(`Asiento de prorrata de pagas extras ${mesLab(m)}`, A.prorrata, "En el mes del finiquito no se provisiona prorrata: la paga de verano se paga en el propio finiquito.");
+  pintar(`Asiento de nómina ${mesLab(m)}`, A.nomina, `Igual que la hoja «RESUMEN DATOS» del Excel de costes. Clasificación según la ficha de cada persona. El bruto incluye${A.ind ? ` las indemnizaciones (${eur2(A.ind)} € este mes),` : ""} y las vacaciones de los finiquitos; la paga de verano cobrada en un finiquito va contra la provisión (Debe 465.000.001) y la prorrata del mes se dota como cualquier mes. Pulsa un importe para ver las personas.`);
+  pintar(`Asiento de prorrata de pagas extras ${mesLab(m)}`, A.prorrata, null);
 }
 
 // ---------- Asientos contables propuestos: cuentas en filas, meses en columnas ----------
@@ -981,7 +982,7 @@ function tabAsientos(box){
   if (comp){ cargarContab(R.anio); if (R.contab.cargando){ box.append(el("p","hint","Leyendo la contabilidad de Cierres…")); } else if (R.contab.error) box.append(el("p","hint",`No se puede leer la contabilidad de Cierres (${R.contab.error}): hace falta el permiso «Cierres» y tener cargado el fichero de cierre de ${R.anio}.`)); }
   const A = M.map(lineasAsiento);
   const real = (cta, i) => { if (!comp || !R.contab || !R.contab.saldos) return null; const mes = +M[i].slice(5,7); return sum(R.contab.saldos.filter(x => x.cuenta === cta && +x.mes === mes), x => +x.importe); };
-  const tw = el("div","tblwrap"); fijarCabecera(tw); const t = el("table","tbl fija"); const hr = el("tr");
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; fijarCabecera(tw); const t = el("table","tbl fija"); t.style.width = "auto"; const hr = el("tr");
   hr.append(el("th",null,"Cuenta")); for (const m of M) hr.append(el("th","n",mesLab(m))); hr.append(el("th","n", M.length === M0.length ? "Total" : `Total ${mesLab(F.desde)}–${mesLab(F.hasta)}`)); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody"), ncol = M.length + 2, e0 = v => Math.abs(v) < 0.005 ? "" : eur2(v);
   const titulo = s => { const tr = el("tr"); const td = el("td",null,s); td.colSpan = ncol; td.style.cssText = "font-weight:700;padding-top:12px;border-bottom:1px solid var(--line-strong)"; tr.append(td); tb.append(tr); };
@@ -1015,13 +1016,13 @@ function tabAsientos(box){
         const rv = M.map((m, i) => real(cta, i)); for (const v of rv) tr.append(el("td","n", e0(v || 0))); tr.append(el("td","n", e0(sum(rv, v => v || 0)))); tb.append(tr); } }
   }
   t.append(tb); tw.append(t); box.append(tw);
-  box.append(el("p","hint","Asientos propuestos con las nóminas cargadas: 640 bruto y 642 Seguridad Social de empresa por sección (de la ficha), 465.000.000 líquido + anticipos y embargos, 476.000.000 cuota del trabajador + empresa, 475.000.000 IRPF; prorrata de pagas extras 640.x.101 contra 465.000.001. En el mes de un finiquito, la paga de verano de los meses anteriores va contra la provisión (465.000.001) y ese mes no se provisiona prorrata. «Propuesto y contabilizado» compara cada cuenta con los saldos del fichero de cierre (módulo Cierres), sin los puntos de la cuenta (640100001)."));
+  box.append(el("p","hint","Asientos propuestos con las nóminas cargadas: 640 bruto y 642 Seguridad Social de empresa por sección (de la ficha), 465.000.000 líquido + anticipos y embargos, 476.000.000 cuota del trabajador + empresa, 475.000.000 IRPF; prorrata de pagas extras 640.x.101 contra 465.000.001. En el mes de un finiquito, la paga de verano cobrada va entera contra la provisión (Debe 465.000.001) y la prorrata del mes se dota como siempre. «Propuesto y contabilizado» compara cada cuenta con los saldos del fichero de cierre (módulo Cierres), sin los puntos de la cuenta (640100001)."));
 }
 function cuadreTrabajador(box, H, M, i0, hasta){
   const por = new Map(); for (const h of H){ if (!h.p || String(h.p.id).startsWith("c") || h.p.id === "ettsin") continue; let x = por.get(h.p.id); if (!x){ x = { p:h.p, H:[] }; por.set(h.p.id, x); } x.H.push(h); }
   const PA = paramCostes(), anio = +M[0].slice(0,4);
   const L = [...por.values()].filter(x => x.p.tipo_vinculo !== "ETT" && clasEn(x.p, M[i0]) === "M.O.D").sort((a, b) => a.p.nombre.localeCompare(b.p.nombre, "es"));
-  const tw = el("div","tblwrap"); fijarCabecera(tw); const t = el("table","tbl fija"); const hr = el("tr");
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; fijarCabecera(tw); const t = el("table","tbl fija"); t.style.width = "auto"; const hr = el("tr");
   for (const h of ["Trabajador","Coste hora","Coste del mes","Ajuste vacaciones","Ajuste bolsa","Ajuste días efectivos","Coste imputado","Horas efectivas","Prov. vacaciones acumulada","Días vac. pendientes","Prov. bolsa acumulada","Horas bolsa pendientes","Prov. días efectivos acumulada"]) hr.append(el("th", h === "Trabajador" ? null : "n", h)); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody"), T = vacioC(), TA = vacioC();
   for (const x of L){ const a = agC(x.H, [i0]), b = agC(x.H, hasta); if (Math.abs(a.nom + a.pro + a.ind) < 0.5 && Math.abs(b.ajVac) < 0.5 && Math.abs(b.ajBolsa) < 0.5 && Math.abs(b.ajDias) < 0.5) continue; for (const k of COMP){ T[k] += a[k]; TA[k] += b[k]; }
@@ -1138,9 +1139,8 @@ async function desglose(codigo, periodo){
         fila("Total bruto", tot("TOTAL BRUTO"), { sub:true }); fila("+ Seguridad Social a cargo de la empresa", tot("SEGURIDAD SOCIAL EMPRESA"), { sub:true });
         fila("Coste empresa del mes", tot("COSTE EMPRESA"), { b:true });
         const pr = tot("PRORRATA PAGAS EXTRAS");
-        if (n && efin(n)){ fila("− Paga de verano del finiquito ya imputada en meses anteriores (prorrata acumulada)", -efinPrev(n), { sub:true });
-          if (pr) fila("Prorrata de este mes: no se suma, va dentro de la paga de verano del finiquito", pr, { small:true }); }
-        else if (pr) fila("+ Paga extra de verano devengada este mes (prorrata)", pr, { sub:true });
+        if (n && efin(n)) fila("− Paga de verano cobrada en el finiquito (ya dotada mes a mes)", -efin(n), { sub:true });
+        if (pr) fila("+ Paga extra de verano devengada este mes (prorrata)", pr, { sub:true });
         if (n) fila("Coste del mes con la paga de verano prorrateada", n.coste_empresa - efinPrev(n) + proM(n), { b:true });
         for (const x of emp.filter(x => /^BASE|^HORAS/.test(x.concepto))) fila(x.concepto.charAt(0) + x.concepto.slice(1).toLowerCase(), x.importe, { small:true, h: /^HORAS/.test(x.concepto) });
       }
@@ -1370,7 +1370,7 @@ function tabPlantilla(box){
   // tabla del día
   const lab = { planta: D.K.laborable(F.dia, "planta"), oficinas: D.K.laborable(F.dia, "oficinas") };
   if (!lab.planta){ const w = el("p","hint", `${fec(F.dia)} no es laborable (${D.K.festM.has(F.dia) ? "festivo: " + D.K.festM.get(F.dia).descripcion : "fin de semana"}): no hay horas efectivas.`); w.style.color = "var(--red)"; box.append(w); }
-  const tw = el("div","tblwrap"); const t = el("table","tbl"); const hr = el("tr"); hr.append(el("th",null,"Sección › departamento › puesto › trabajador"));
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; const t = el("table","tbl"); t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,"Sección › departamento › puesto › trabajador"));
   for (const [k, h] of MED){ const th = el("th","n",h); if (k === "total" || k === "trabaja") th.style.fontWeight = "800"; hr.append(th); }
   const thh = el("th","n","Horas efectivas"); thh.style.color = COL_H; hr.append(thh); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody");
@@ -1599,7 +1599,7 @@ function tabEvolucion(box){
   ctrlArbol(c, F, nodos); box.append(c);
   if (conH){ const ley = el("p","hint"); ley.style.margin = "0 0 6px"; const sw = el("span",null,"horas efectivas"); sw.style.cssText = `color:${COL_H};font-weight:700`; ley.append("Leyenda: ", el("b",null,"personas"), " / ", sw, MS.length > 1 ? " (columna «Horas» de cada periodo)" : ""); box.append(ley); }
   const dual = conH && MS.length === 1, extraH = conH && MS.length > 1, cols = MS.length + (extraH ? 1 : 0);
-  const tw = el("div","tblwrap"); const t = el("table","tbl fija"); const hr = el("tr"); hr.append(el("th",null,"Sección › departamento › puesto")); t.append(el("thead")); t.tHead.append(hr);
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; const t = el("table","tbl fija"); t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,"Sección › departamento › puesto")); t.append(el("thead")); t.tHead.append(hr);
   if (cols === 1) for (const x of P) hr.append(el("th","n",x.lab));
   else { const h2 = el("tr"); h2.append(el("th")); for (const x of P){ const th = el("th",null,x.lab); th.colSpan = cols; th.style.cssText = "text-align:center;border-left:1px solid var(--line)"; hr.append(th);
       MS.forEach(([k], i) => { const s = el("th","n",MED_CORTO[k]); if (!i) s.style.borderLeft = "1px solid var(--line)"; h2.append(s); });
@@ -1687,7 +1687,7 @@ function tabTrabajador(box){
   { const s = el("span"); s.append(chip(" ", "var(--surface-2)", "var(--ink-3)"), " No laborable"); ley.append(s); const s2 = el("span"); s2.append(chip("Ab", "transparent", "var(--ink)"), " Puesto (abreviatura: pulsa para editarla)"); ley.append(s2);
     if (conH){ const s3 = el("span"); const hh = el("b",null,"/ 8"); hh.style.color = COL_H; s3.append(hh, " horas efectivas"); ley.append(s3); } }
   box.append(ley);
-  const tw = el("div","tblwrap"); const t = el("table","tbl fija"); t.style.fontSize = "11.5px"; t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,`Trabajadores (${filas.length})`));
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; const t = el("table","tbl fija"); t.style.fontSize = "11.5px"; t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,`Trabajadores (${filas.length})`));
   for (const x of P){ const th = el("th",null,x.lab); th.style.cssText = "text-align:center;white-space:nowrap;padding:4px 6px"; if (F.escala === "dia" && !D.K.laborable(x.ini, "planta")) th.style.color = "var(--ink-3)"; hr.append(th); }
   if (conH){ const th = el("th","n","Horas"); th.style.color = COL_H; hr.append(th); }
   t.append(el("thead")); t.tHead.append(hr); const tb = el("tbody");
@@ -1748,7 +1748,7 @@ function tabTrabajador(box){
   if (filas.length){
     box.append(el("h3",null,"Horas efectivamente trabajadas por departamento y puesto"));
     const H = hojas(filas.map(f => f.p), P).filter(h => enS(h.pk) && enD(h.pk) && enP(h.pk)), nodos = arbolHojas(H).filter(n => n.nivel <= 2);
-    const tw2 = el("div","tblwrap"); const t2 = el("table","tbl fija"); t2.style.width = "auto"; const h2 = el("tr"); h2.append(el("th",null,"Sección › departamento › puesto")); for (const x of P){ const th = el("th","n",x.lab); th.style.whiteSpace = "nowrap"; h2.append(th); } h2.append(el("th","n","Total")); t2.append(el("thead")); t2.tHead.append(h2);
+    const tw2 = el("div","tblwrap"); tw2.style.width = "fit-content"; tw2.style.maxWidth = "100%"; const t2 = el("table","tbl fija"); t2.style.width = "auto"; const h2 = el("tr"); h2.append(el("th",null,"Sección › departamento › puesto")); for (const x of P){ const th = el("th","n",x.lab); th.style.whiteSpace = "nowrap"; h2.append(th); } h2.append(el("th","n","Total")); t2.append(el("thead")); t2.tHead.append(h2);
     const tb2 = el("tbody");
     const fila = (txt, Hn, nivel, extra) => { const tr = el("tr", nivel === 0 || nivel == null ? "wk" : null); const td = el("td",null,txt); td.style.paddingLeft = (10 + (nivel || 0) * 20) + "px"; if (nivel === 1) td.style.fontWeight = "700"; tr.append(td);
       let tot = 0; P.forEach((x, i) => { const v = sumaH(Hn, i, "hEf"); tot += v; tr.append(el("td","n", v ? fmtH(v) : "")); }); tr.append(el("td","n", fmtH(tot))); tb2.append(tr); };
