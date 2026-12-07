@@ -9,7 +9,7 @@
 //   pronto:true si todavía no está construido.
 // Explicación de la app avisa de los módulos del menú que no tienen ficha.
 
-export const AYUDA_FECHA = "05/12/2026";
+export const AYUDA_FECHA = "07/12/2026";
 
 export const AREAS = [
   { id:"plan", titulo:"Plan Estratégico",
@@ -112,12 +112,16 @@ export const AREAS = [
           { t:"Análisis detalle", d:"Para un mes o el acumulado, venta, coste y margen. Se baja en árbol por UEN › grupo › familia › producto › artículo." },
           { t:"Análisis evolución", d:"La evolución mes a mes de la venta, el coste y el margen, en euros y en %." },
         ]},
-      { id:"inventario", titulo:"Inventario valorado", rutas:[], pronto:true,
-        origen:"Previsto: movimientos de stock de AX (Resumen_MOV_STOCK_x_tipo y «Movimientos_<Mes>_por_Articulo»), maestro de artículos con tipología de coste y ficheros de costes del mes (precios medios, InventItemPriceSIM, acuerdos comerciales y escandallos de platos).",
-        resumen:"Valoración mensual del inventario.",
+      { id:"inventario", titulo:"Inventario valorado", rutas:["inventario"],
+        origen:"Excel de carga «Inventario_valorado_carga_….xlsx» (hojas Cierres, Lineas y Capas), preparado cada mes a partir de los movimientos de stock de AX (Resumen_MOV_STOCK_x_tipo_con_medidas_v200.xlsm, hojas DATOS y Costes), las facturas de compra, los acuerdos comerciales (tarifa B10IMP) y los escandallos de platos. De junio a octubre de 2026 se cargó la valoración de Javier tal cual.",
+        resumen:"Valor de las existencias al cierre de cada mes y de dónde sale el coste de cada referencia.",
         apartados:[
-          { t:"Valoración", d:"Las unidades salen de los movimientos de AX y el coste de la tipología de cada artículo (escandallo, acuerdo comercial, último coste…). Comprueba que las existencias iniciales del mes cuadran con las finales del anterior." },
+          { t:"Resumen", d:"Grupo contable › familia de producto › referencia (ITEMID + configuración) con los meses en columnas y su peso en % sobre el total, en unidades o en valor. Se filtra por almacenes (varios a la vez), grupo, familia y criterio, se busca por referencia y se ordena pulsando la cabecera de cada columna." },
+          { t:"Análisis de diferencias", d:"Dos cierres a elegir con la diferencia en valor absoluto y en %, por grupo, familia y referencia." },
+          { t:"Detalle de una referencia", d:"Al pulsar una referencia: unidades, coste unitario, valor, criterio, origen del coste y su fecha en cada cierre, y las capas aplicadas (facturas, tarifa B10IMP, acuerdo comercial, Price de la ficha de AX, escandallo)." },
+          { t:"Criterios de valoración", d:"Importación: tarifa B10IMP. Nacional: B10IMP salvo factura posterior; si no, facturas de la más reciente a la más antigua y el resto a coste de reposición. Sin facturas: acuerdo comercial y, si no, Price de la ficha de AX. Stock negativo a 0. Lo que aún no tiene criterio queda a 0." },
         ]},
+
     ]},
 
   { id:"personas", titulo:"Personas",

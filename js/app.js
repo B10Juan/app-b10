@@ -14,6 +14,7 @@ import { renderVacaciones } from "./modulos/vacaciones.js";
 import { renderPresupuestos } from "./modulos/presupuestos.js";
 import { renderCierres } from "./modulos/cierres.js";
 import { renderMargenes } from "./modulos/margenes.js";
+import { renderInventario } from "./modulos/inventario.js";
 import { renderRappels } from "./modulos/rappels.js";
 import { renderCrmPlantillas } from "./modulos/crm.js";
 import { renderCrmClientes, renderCrmFicha } from "./modulos/crm_clientes.js";
@@ -45,6 +46,7 @@ const MODULOS = [
   { codigo:"presupuestos", ruta:"presupuestos", titulo:"Presupuestos", texto:"Presupuestos por año en formato analítico: una base y varios presupuestos con nombre que cambian partidas (coste de estructura y gastos de explotación).", clase:"pay", listo:true },
   { codigo:"cierres",      ruta:"cierres", titulo:"Cierres mensuales", texto:"Cierres internos (cuenta de resultados analítica con o sin la venta del inmueble, fondo de maniobra y NOF, capex y deuda) y cierres oficiales (pérdidas y ganancias y balance según el PGC, comparativa entre años, EOAF e informe en PDF) a partir de los asientos contables del fichero de cierre.", clase:"pay", listo:true },
   { codigo:"margenes",     ruta:"margenes", titulo:"Márgenes por producto", texto:"Venta neta, coste estándar de fabricación (consumo de materiales y mano de obra directa) y margen por UEN, grupo, familia, producto y artículo, por mes y acumulado, con su evolución mensual.", clase:"pay", listo:true },
+  { codigo:"inventario",   ruta:"inventario", titulo:"Inventario valorado", texto:"Existencias al cierre de cada mes por grupo contable, familia y referencia, en unidades o en valor, con el análisis de diferencias entre cierres y el origen del coste de cada referencia.", clase:"pay", listo:true },
   { codigo:"rrhh",         ruta:"personas-costes", titulo:"Costes de personal", texto:"Coste de empresa por mes, sección y persona (nómina y ETT), previsión del mes siguiente y control de las ETT.", clase:"pay", listo:true },
   { codigo:"vacaciones",   ruta:"vacaciones", titulo:"Vacaciones", texto:"Días de vacaciones por trabajador: del año, pendientes de años anteriores, disfrutados y pendientes, con calendario de festivos e informe en PDF.", listo:true },
   { codigo:"organigrama",  ruta:"organigrama", titulo:"Organigrama", texto:"Estructura de dirección, apoyo a la dirección, pilares y departamentos, vista como organigrama y exportable a PowerPoint.", listo:true },
@@ -59,7 +61,7 @@ const INICIO = [
   { tipo:"modulo",  codigo:"plan_accion" },
   { tipo:"carpeta", id:"operaciones", titulo:"Operaciones", texto:"Compras y planificación de las compras de importación.", hijos:["compras","planificador"] },
   { tipo:"usuarios" },
-  { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes), presupuestos, cierres mensuales y márgenes por producto.", hijos:["tesoreria_prov","tesoreria_cli","presupuestos","cierres","margenes"] },
+  { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes), presupuestos, cierres mensuales, márgenes por producto e inventario valorado.", hijos:["tesoreria_prov","tesoreria_cli","presupuestos","cierres","margenes","inventario"] },
   { tipo:"carpeta", id:"personas",    titulo:"Personas",    texto:"Plantilla, ETT y costes de personal.", hijos:["rrhh","organigrama","datos","vacaciones"] },
   { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["demanda","rappels","incidencias","crm"] },
 ];
@@ -125,6 +127,7 @@ function drawPantalla(){
   else if (r === "cierres" && nivel("cierres")) renderCierres(app, "internos");
   else if (r === "cierres-oficiales" && nivel("cierres")) renderCierres(app, "oficiales");
   else if (r === "margenes" && nivel("margenes")) renderMargenes(app);
+  else if (r === "inventario" && nivel("inventario")) renderInventario(app);
   else if (r === "personas-costes" && nivel("rrhh")) renderRrhh(app);
   else if (r === "organigrama" && nivel("organigrama")) renderOrganigrama(app);
   else if (r === "vacaciones" && nivel("vacaciones")) renderVacaciones(app);
@@ -178,6 +181,7 @@ function estructuraMenu(r){
       m("Cierres internos", "#cierres", nivel("cierres"), r === "cierres", { sec:"Cierres" }),
       m("Cierres oficiales", "#cierres-oficiales", nivel("cierres"), r === "cierres-oficiales", { sec:"Cierres" }),
       m("Márgenes por producto", "#margenes", nivel("margenes"), r === "margenes"),
+      m("Inventario valorado", "#inventario", nivel("inventario"), r === "inventario"),
     ]},
     { grupo:"personas", ic:"personas", txt:tituloArea("personas"), items:[
       m("Costes de personal", "#personas-costes", nivel("rrhh"), r === "personas-costes"),

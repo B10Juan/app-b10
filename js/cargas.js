@@ -62,6 +62,13 @@ export const CARGAS = [
     usan:[], frecuencia:"mensual", porAnio:true,
     fuente:{ t:"margen" }, control:"mes",
     nota:"El Excel tiene que estar calculado y guardado antes de subirlo (la app lee valores, no fórmulas)." },
+  { id:"inventario", area:"Finanzas", datos:"Inventario valorado al cierre de mes",
+    fichero:"Inventario_valorado_carga_<meses>.xlsx", patron:/inventario_valorado_carga/i, hoja:"Cierres · Lineas · Capas",
+    carpeta:"OneDrive - ALMESA ALME S.A\\2-B10\\Contabilidad\\Cierres\\2026\\Claude\\Ficheros inventarios actualizados",
+    sube:{ txt:"Finanzas › Inventario valorado", ruta:"inventario", boton:"Actualizar datos" },
+    usan:[], frecuencia:"mensual",
+    fuente:{ t:"inventario" }, control:"mes",
+    nota:"Paso previo: preparar el Excel de carga con la valoración del mes a partir de Resumen_MOV_STOCK_x_tipo_con_medidas_v200.xlsm (hojas DATOS y Costes), las facturas de compra, los acuerdos comerciales (b10_AcuerdosComerciales, sin filtro de fecha) y los escandallos de platos." },
   { id:"real_presupuestos", area:"Finanzas", datos:"Gasto real de años anteriores para Presupuestos",
     fichero:"Cierre AAAA.xlsx", patron:/^cierre \d{4}/i, hoja:"Combinar1",
     carpeta:CARPETA_DATOS, sube:{ txt:"Finanzas › Presupuestos", ruta:"presupuestos", boton:"No se sube desde la app" },
@@ -111,7 +118,7 @@ export const CARGAS = [
 // Ficheros de la carpeta que no se suben a la app (para no confundirlos)
 export const NO_SE_SUBEN = [
   { fichero:"LedgerTrans_todo_AAAA.xlsx", nota:"Apuntes contables de AX. No se sube: lo que se sube es el Cierre AAAA.xlsx (hoja Combinar1)." },
-  { fichero:"b10_AcuerdosComerciales.xlsx", nota:"No se carga en la app." },
+  { fichero:"b10_AcuerdosComerciales.xlsx", nota:"No se sube directamente: se usa para preparar el Excel de carga del inventario valorado (tarifas B10IMP y acuerdos comerciales)." },
   { fichero:"b10_PSs_pesos_volumen_y_densidades_v100.xlsx", nota:"No se carga en la app." },
   { fichero:"Vacaciones trabajadores (carpeta)", nota:"Calendarios en Excel; las vacaciones se introducen en la propia app." },
 ];
