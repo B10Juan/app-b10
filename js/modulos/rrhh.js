@@ -963,9 +963,17 @@ async function cargarContab(anio){
   R.contab.cargando = false; render();
 }
 function tabAsientos(box){
-  const M = meses(); if (!M.length){ box.append(el("div","card empty","No hay nóminas de este año.")); return; }
-  const F = R.fas || (R.fas = { ver:"prop", plg:new Set() });
+  const M0 = meses(); if (!M0.length){ box.append(el("div","card empty","No hay nóminas de este año.")); return; }
+  const F = R.fas || (R.fas = { ver:"prop", plg:new Set(), desde:null, hasta:null });
+  if (!M0.includes(F.desde)) F.desde = M0[0]; if (!M0.includes(F.hasta)) F.hasta = M0[M0.length - 1]; if (F.desde > F.hasta) [F.desde, F.hasta] = [F.hasta, F.desde];
+  const M = M0.filter(m => m >= F.desde && m <= F.hasta);
   const c = el("div","ctrl");
+  const selMes = key => { const s = el("select"); s.style.width = "auto"; for (const m of M0) s.append(new Option(mesLab(m), m)); s.value = F[key]; s.addEventListener("change", () => { F[key] = s.value; render(); }); return s; };
+  // año: siempre visible aquí (el selector general solo sale cuando hay más de un año cargado)
+  if (R.data.anios.length <= 1){ const sa = el("select"); sa.style.width = "auto"; for (const y of (R.data.anios.length ? R.data.anios : [R.anio])) sa.append(new Option(String(y), String(y))); sa.value = String(R.anio);
+    sa.addEventListener("change", () => { R.anio = +sa.value; render(); }); c.append(flCtrl("Año", sa)); }
+  c.append(flCtrl("Desde", selMes("desde")), flCtrl("Hasta", selMes("hasta")));
+  if (F.desde !== M0[0] || F.hasta !== M0[M0.length - 1]){ const b = el("button","btn small","Todo el año"); b.type = "button"; b.style.alignSelf = "flex-end"; b.addEventListener("click", () => { F.desde = M0[0]; F.hasta = M0[M0.length - 1]; render(); }); c.append(b); }
   c.append(flCtrl("Ver", segCtrl(F, "ver", [["prop","Propuesto"],["comp","Propuesto y contabilizado"]])));
   c.append(el("span","hint","Debe en positivo y Haber en negativo, como en la contabilidad. Pulsa un importe para ver las personas."));
   box.append(c);
@@ -974,7 +982,7 @@ function tabAsientos(box){
   const A = M.map(lineasAsiento);
   const real = (cta, i) => { if (!comp || !R.contab || !R.contab.saldos) return null; const mes = +M[i].slice(5,7); return sum(R.contab.saldos.filter(x => x.cuenta === cta && +x.mes === mes), x => +x.importe); };
   const tw = el("div","tblwrap"); fijarCabecera(tw); const t = el("table","tbl fija"); const hr = el("tr");
-  hr.append(el("th",null,"Cuenta")); for (const m of M) hr.append(el("th","n",mesLab(m))); hr.append(el("th","n","Total")); t.append(el("thead")); t.tHead.append(hr);
+  hr.append(el("th",null,"Cuenta")); for (const m of M) hr.append(el("th","n",mesLab(m))); hr.append(el("th","n", M.length === M0.length ? "Total" : `Total ${mesLab(F.desde)}–${mesLab(F.hasta)}`)); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody"), ncol = M.length + 2, e0 = v => Math.abs(v) < 0.005 ? "" : eur2(v);
   const titulo = s => { const tr = el("tr"); const td = el("td",null,s); td.colSpan = ncol; td.style.cssText = "font-weight:700;padding-top:12px;border-bottom:1px solid var(--line-strong)"; tr.append(td); tb.append(tr); };
   const usadas = new Set();
