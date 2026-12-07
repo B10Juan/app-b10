@@ -125,7 +125,7 @@ export function renderInventario(app){
 
   // Controles
   const ctl = el("div","ctrl"); ctl.style.marginTop = "12px";
-  ctl.append(fld("Ver", seg([["valor","Valor €"],["uds","Unidades"]], S.ver, v => { S.ver = v; render(); })));
+  if (S.tab === "resumen") ctl.append(fld("Ver", seg([["valor","Valor €"],["uds","Unidades"]], S.ver, v => { S.ver = v; render(); })));
   const selMes = (v, on, k) => { const s = el("select"); s.dataset.k = k; for (const m of meses) s.append(new Option(mlarga(m), m)); s.value = v; s.addEventListener("change", () => on(s.value)); return s; };
   if (S.tab === "resumen"){
     ctl.append(fld("Desde", selMes(S.desde, v => { S.desde = v; if (S.hasta < v) S.hasta = v; render(); }, "inv-desde")));
@@ -156,7 +156,7 @@ export function renderInventario(app){
   box.append(fil);
 
   const bar = el("div","mar-bar");
-  bar.append(el("p","hint", S.ver === "uds" ? "Unidades de cada referencia: no son sumables entre familias (kg, litros, unidades…); los totales en unidades son orientativos." : "Pulsa una referencia para ver de dónde sale su valoración. Pulsa la cabecera de una columna para ordenar."));
+  bar.append(el("p","hint", S.ver === "uds" && S.tab === "resumen" ? "Unidades de cada referencia: no son sumables entre familias (kg, litros, unidades…); los totales en unidades son orientativos." : "Pulsa una referencia para ver de dónde sale su valoración. Pulsa la cabecera de una columna para ordenar."));
   const d = el("button","btn small","Desplegar todo"); d.type = "button"; d.addEventListener("click", () => { S.ab = new Map(); S.def = 9; render(); });
   const p = el("button","btn small","Agrupar todo"); p.type = "button"; p.addEventListener("click", () => { S.ab = new Map(); S.def = 1; render(); });
   bar.append(d, p); box.append(bar);
@@ -193,35 +193,45 @@ function tabResumen(box, refs, ms){
 }
 
 function tabDif(box, refs){
+  // Unidades (A, B, diferencia y %) a continuación de la descripción; después el valor de cada cierre con su peso sobre el total
   const A = S.difA, B = S.difB, raiz = arbol(refs);
-  const vA = val(raiz.acc, A), vB = val(raiz.acc, B), dv = vB - vA;
+  const U = (n, m) => { const a = n.acc.get(m); return a ? a.u : 0; }, V = (n, m) => { const a = n.acc.get(m); return a ? a.v : 0; };
+  const vA = V(raiz, A), vB = V(raiz, B), dv = vB - vA;
   const k = el("div","kpis");
-  k.append(kpi(mlarga(A), S.ver === "valor" ? num(vA) + " €" : num(vA)), kpi(mlarga(B), S.ver === "valor" ? num(vB) + " €" : num(vB)),
-    kpi("Diferencia", `${dv >= 0 ? "+" : ""}${num(dv)}${S.ver === "valor" ? " €" : ""}`, vA ? pctf(dv / Math.abs(vA)) : null, dv >= 0 ? "up" : "down"));
+  k.append(kpi(`Valor ${mlarga(A).toLowerCase()}`, num(vA) + " €"), kpi(`Valor ${mlarga(B).toLowerCase()}`, num(vB) + " €"),
+    kpi("Diferencia de valor", `${dv >= 0 ? "+" : ""}${num(dv)} €`, vA ? pctf(dv / Math.abs(vA)) : null, dv >= 0 ? "up" : "down"));
   box.append(k);
   const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-estrecha inv-tbl"); w.append(t);
+  const g = el("tr","cie-gr"); g.append(el("th"), el("th"));
+  const gu = el("th","cie-sep","Unidades"); gu.colSpan = 4; const gv = el("th","cie-sep","Valor €"); gv.colSpan = 4; g.append(gu, gv);
   const hr = el("tr"); thOrden(hr, "Grupo › Familia › Referencia", "lab"); thOrden(hr, "Descripción", "nombre");
-  thOrden(hr, mlab(A), "A", "n cie-sep"); thOrden(hr, mlab(B), "B", "n"); thOrden(hr, "Diferencia", "D", "n cie-sep"); thOrden(hr, "Diferencia %", "P", "n");
-  t.createTHead().append(hr);
+  thOrden(hr, mlab(A), "UA", "n cie-sep"); thOrden(hr, mlab(B), "UB", "n"); thOrden(hr, "Diferencia", "D", "n"); thOrden(hr, "Diferencia %", "P", "n");
+  thOrden(hr, mlab(A), "VA", "n cie-sep"); hr.append(el("th","n inv-pct","% total")); thOrden(hr, mlab(B), "VB", "n"); hr.append(el("th","n inv-pct","% total"));
+  t.createTHead().append(g, hr);
   const tb = el("tbody"); t.append(tb);
-  const dif = n => val(n.acc, B) - val(n.acc, A);
-  const clave = n => { const c = S.orden.col; const a = val(n.acc, A); return c === "A" ? a : c === "B" ? val(n.acc, B) : c === "P" ? (a ? dif(n) / Math.abs(a) : 0) : Math.abs(dif(n)) * (c === "D" ? Math.sign(dif(n)) || 1 : 1); };
-  if (!["A","B","D","P","lab","nombre"].includes(S.orden.col)) S.orden = { col:"lab", dir:1 };
+  const dif = n => U(n, B) - U(n, A);
+  const clave = n => { const c = S.orden.col; const a = U(n, A);
+    return c === "UA" ? a : c === "UB" ? U(n, B) : c === "VA" ? V(n, A) : c === "VB" ? V(n, B) : c === "P" ? (a ? dif(n) / Math.abs(a) : 0) : dif(n); };
+  if (!["UA","UB","D","P","VA","VB","lab","nombre"].includes(S.orden.col)) S.orden = { col:"lab", dir:1 };
+  const n2 = v => num(v, 2);
   for (const f of filas(raiz, clave)){
     const tr = el("tr", f.c.niv === 0 ? "wk" : f.c.niv === 1 ? "cie-n2" : "cie-lin"); celdaLab(tr, f);
-    const a = val(f.c.acc, A), b = val(f.c.acc, B), d = b - a;
-    const td = el("td","n cie-sep " + (d > 0.005 ? "up" : d < -0.005 ? "down" : ""), fmtV(d));
-    tr.append(el("td","n cie-sep", fmtV(a)), el("td","n", fmtV(b)), td, el("td","n", a ? pctf(d / Math.abs(a)) : b ? "nuevo" : ""));
+    const a = U(f.c, A), b = U(f.c, B), d = b - a, xa = V(f.c, A), xb = V(f.c, B);
+    tr.append(el("td","n cie-sep", n2(a)), el("td","n", n2(b)), el("td","n " + (d > 0.005 ? "up" : d < -0.005 ? "down" : ""), n2(d)), el("td","n", a ? pctf(d / Math.abs(a)) : b ? "nuevo" : ""),
+      el("td","n cie-sep", num(xa)), el("td","n inv-pct", vA ? pctf(xa / vA) : ""), el("td","n", num(xb)), el("td","n inv-pct", vB ? pctf(xb / vB) : ""));
     tb.append(tr);
   }
-  const tr = el("tr","cie-calc"); tr.append(el("td",null,"Total"), el("td"), el("td","n cie-sep", fmtV(vA)), el("td","n", fmtV(vB)), el("td","n cie-sep", fmtV(dv)), el("td","n", vA ? pctf(dv / Math.abs(vA)) : ""));
+  const ua = U(raiz, A), ub = U(raiz, B);
+  const tr = el("tr","cie-calc"); tr.append(el("td",null,"Total"), el("td"), el("td","n cie-sep", n2(ua)), el("td","n", n2(ub)), el("td","n", n2(ub - ua)), el("td","n", ua ? pctf((ub - ua) / Math.abs(ua)) : ""),
+    el("td","n cie-sep", num(vA)), el("td","n inv-pct", vA ? "100,0 %" : ""), el("td","n", num(vB)), el("td","n inv-pct", vB ? "100,0 %" : ""));
   tb.append(tr); box.append(w);
+  box.append(el("p","hint","Unidades de cada referencia: no son sumables entre familias (kg, litros, unidades…); los totales en unidades son orientativos."));
 }
 
 // ---------- Detalle de una referencia ----------
 async function detalle(r){
   let dlg = document.getElementById("dlgInv"); if (dlg) dlg.remove();
-  dlg = el("dialog","cie-dlg"); dlg.id = "dlgInv"; dlg.style.maxWidth = "1180px"; document.body.append(dlg);
+  dlg = el("dialog","cie-dlg"); dlg.id = "dlgInv"; dlg.style.maxWidth = "1440px"; document.body.append(dlg);
   const f = el("div"); dlg.append(f);
   const h = el("div","cie-dlgh"); h.append(el("h2",null, `${r.k} · ${r.nombre || ""}`)); const x = el("button","btn small","Cerrar"); x.type = "button"; x.addEventListener("click", () => dlg.close()); h.append(x); f.append(h);
   f.append(el("p","sub", `${r.grupo} › ${r.familia}${S.alm.length ? " · almacenes: " + S.alm.join(", ") : ""}`));
@@ -232,12 +242,12 @@ async function detalle(r){
   const L = S.lineas.filter(x => x.searchkey === r.k && (!S.alm.length || S.alm.includes(x.almacen)));
   const porMes = new Map(); for (const x of L){ const a = porMes.get(x.mes) || { u:0, v:0, crit:x.criterio, org:x.origen, fo:x.fecha_origen, alm:new Map() }; a.u += x.uds; a.v += x.valor; a.alm.set(x.almacen, (a.alm.get(x.almacen) || 0) + x.uds); porMes.set(x.mes, a); }
   cuerpo.append(el("h3","cie-h3","Valoración en cada cierre"));
-  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl cie-tbl cie-estrecha"); w.append(t);
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl cie-tbl cie-estrecha inv-dt"); w.append(t);
   const hr = el("tr"); for (const c of ["Cierre","Versión","Unidades","Coste unitario €","Valor €","Criterio","Origen del coste","Fecha del origen","Almacenes"]) hr.append(el("th", /Unidades|€/.test(c) ? "n" : null, c)); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
   for (const c of S.cierres){ const a = porMes.get(c.mes); if (!a) continue;
     const tr = el("tr"); tr.append(el("td",null,mlarga(c.mes)), el("td",null, c.version === "Javier" ? "Javier" : "Criterios nuevos"), el("td","n", num(a.u, 2)), el("td","n", a.u ? num(a.v / a.u, 4) : ""), el("td","n", num(a.v, 2)),
-      el("td",null, a.crit || ""), el("td","inv-org", a.org || ""), el("td",null, fec(a.fo)), el("td",null, [...a.alm].filter(([, u]) => u).map(([k, u]) => `${k}: ${num(u, 2)}`).join(" · ")));
+      el("td","inv-crit", a.crit || ""), el("td","inv-org", a.org || ""), el("td",null, fec(a.fo)), el("td","inv-alm", [...a.alm].filter(([, u]) => u).map(([k, u]) => `${k}: ${num(u, 2)}`).join(" · ")));
     tb.append(tr); }
   cuerpo.append(w);
   // Capas (de dónde sale el coste)
@@ -247,10 +257,10 @@ async function detalle(r){
     cap.textContent = "";
     if (!data.length){ cap.append(el("p","hint","Sin detalle de capas: en los cierres de Javier solo consta su criterio y coste unitario.")); return; }
     cap.append(el("h3","cie-h3","De dónde sale el coste (capas aplicadas)"));
-    const w2 = el("div","tblwrap cie-wrap"), t2 = el("table","tbl cie-tbl cie-estrecha"); w2.append(t2);
+    const w2 = el("div","tblwrap cie-wrap"), t2 = el("table","tbl cie-tbl cie-estrecha inv-dt"); w2.append(t2);
     const h2 = el("tr"); for (const c of ["Cierre","Origen","Fecha","Documento","Proveedor","Unidades","Precio €","Importe €"]) h2.append(el("th", /Unidades|€/.test(c) ? "n" : null, c)); t2.createTHead().append(h2);
     const b2 = el("tbody"); t2.append(b2);
-    for (const c of data){ const tr = el("tr"); tr.append(el("td",null,mlarga(c.mes)), el("td",null,c.origen || ""), el("td",null,fec(c.fecha)), el("td",null,c.documento || ""), el("td",null,c.proveedor || ""), el("td","n",num(+c.uds,2)), el("td","n",num(+c.precio,4)), el("td","n",num(+c.importe,2))); b2.append(tr); }
+    for (const c of data){ const tr = el("tr"); tr.append(el("td",null,mlarga(c.mes)), el("td","inv-org",c.origen || ""), el("td",null,fec(c.fecha)), el("td","inv-doc",c.documento || ""), el("td","inv-doc",c.proveedor || ""), el("td","n",num(+c.uds,2)), el("td","n",num(+c.precio,4)), el("td","n",num(+c.importe,2))); b2.append(tr); }
     cap.append(w2);
   } catch(e){ console.error(e); cap.textContent = "No se ha podido leer el detalle."; }
 }
