@@ -1,7 +1,7 @@
 // APP B10 · Planificador de compras de importación, pedidos lanzados y previsión de pagos
 // La lógica de cálculo y las pantallas son las del prototipo validado; aquí se conectan con Supabase.
 import { sb, ctx, render, nivel, puedeEditar } from "../app.js";
-import { toast as toastU, sheet as sheetU, safe as safeU } from "../util.js";
+import { toast as toastU, sheet as sheetU, safe as safeU, saveXlsx as saveXlsxU } from "../util.js";
 import { logo, conImagen } from "../marca.js";
 
 const $ = s => document.querySelector(s);
@@ -24,7 +24,8 @@ let tmpN = 0; const tmpId = () => `tmp-${Date.now()}-${++tmpN}`;
 function whoChip(){ const w = el("div","who"); if (ctx.me) w.append(el("span",null,(ctx.me.nombre || ctx.session.user.email))); return w; }
 function perm(m){ const n = nivel(m === "compras" ? "planificador" : m); return n === "editar" ? "edicion" : n === "ver" ? "consulta" : "ninguno"; }
 function stamp(){ return key(utcToday); }
-async function saveXlsx(wb, name){ XLSX.writeFile(wb, name, {cellDates:true}); toast("Archivo exportado"); }
+// formato común de las descargas (util.saveXlsx)
+async function saveXlsx(wb, name){ return saveXlsxU(wb, name); }
 
 const state = {
   suppliers:[], products:[], orders:[], canWrite:false, loaded:{s:false},
