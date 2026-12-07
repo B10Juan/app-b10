@@ -912,9 +912,11 @@ function lineasAsiento(m){
   const grupo = (c, f) => { const L = N.filter(n => clas(n) === c); return { v:r2(sum(L, f)), items:items(L, f) }; };
   const F1 = [];
   // la paga de verano cobrada en un finiquito cancela entera la provisión (465.000.001): no es gasto del mes
-  const brutoG = n => n.bruto - efinPrev(n);
+  // las indemnizaciones van a la 641.000.000 (no a la 640)
+  const brutoG = n => n.bruto - efinPrev(n) - (+n.indemnizacion || 0);
   for (const [c, k, ab] of CL){ const g = grupo(c, brutoG); F1.push({ cta:`640.${k}.001`, lab:`Sueldos y salarios ${ab} (bruto)`, lado:"d", ...g }); }
   { const g = grupo("Sin clasificación", brutoG); if (g.v) F1.push({ cta:"640", lab:"Sueldos y salarios sin clasificación en la ficha", lado:"d", ...g }); }
+  { const L = N.filter(n => n.indemnizacion); F1.push({ cta:"641.000.000", lab:"Indemnizaciones", lado:"d", v:r2(sum(L, n => n.indemnizacion)), items:items(L, n => n.indemnizacion), opcional:true }); }
   { const L = N.filter(n => efinPrev(n)); F1.push({ cta:"465.000.001", lab:"Paga de verano pagada en finiquitos: cancelación de la provisión", lado:"d", v:r2(sum(L, efinPrev)), items:items(L, efinPrev), opcional:true }); }
   for (const [c, k, ab] of CL){ const g = grupo(c, n => n.ss_empresa); F1.push({ cta:`642.${k}.001`, lab:`Seguridad Social a cargo de la empresa ${ab}`, lado:"d", ...g }); }
   { const g = grupo("Sin clasificación", n => n.ss_empresa); if (g.v) F1.push({ cta:"642", lab:"Seguridad Social empresa sin clasificación en la ficha", lado:"d", ...g }); }
@@ -942,7 +944,7 @@ function asientoNomina(box, m){
     const tr = el("tr","wk"); tr.append(el("td"), el("td",null,"Total"), el("td","n",e2(td0)), el("td","n",e2(th0))); tb.append(tr);
     const dif = r2(td0 - th0); const tr2 = el("tr"); tr2.append(el("td"), el("td",null,"Control (Debe − Haber)")); const xc = el("td","n", e2(dif)); xc.colSpan = 2; if (Math.abs(dif) > 0.004) xc.style.color = "var(--red)"; tr2.append(xc); tb.append(tr2);
     t.append(tb); tw.append(t); box.append(tw); if (nota) box.append(el("p","hint",nota)); };
-  pintar(`Asiento de nómina ${mesLab(m)}`, A.nomina, `Igual que la hoja «RESUMEN DATOS» del Excel de costes. Clasificación según la ficha de cada persona. El bruto incluye${A.ind ? ` las indemnizaciones (${eur2(A.ind)} € este mes),` : ""} y las vacaciones de los finiquitos; la paga de verano cobrada en un finiquito va contra la provisión (Debe 465.000.001) y la prorrata del mes se dota como cualquier mes. Pulsa un importe para ver las personas.`);
+  pintar(`Asiento de nómina ${mesLab(m)}`, A.nomina, `Igual que la hoja «RESUMEN DATOS» del Excel de costes. Clasificación según la ficha de cada persona. En la 640 va el bruto sin indemnizaciones (van a la 641.000.000${A.ind ? `: ${eur2(A.ind)} € este mes` : ""}), con las vacaciones de los finiquitos; la paga de verano cobrada en un finiquito va contra la provisión (Debe 465.000.001) y la prorrata del mes se dota como cualquier mes. Pulsa un importe para ver las personas.`);
   pintar(`Asiento de prorrata de pagas extras ${mesLab(m)}`, A.prorrata, null);
 }
 
@@ -1016,7 +1018,7 @@ function tabAsientos(box){
         const rv = M.map((m, i) => real(cta, i)); for (const v of rv) tr.append(el("td","n", e0(v || 0))); tr.append(el("td","n", e0(sum(rv, v => v || 0)))); tb.append(tr); } }
   }
   t.append(tb); tw.append(t); box.append(tw);
-  box.append(el("p","hint","Asientos propuestos con las nóminas cargadas: 640 bruto y 642 Seguridad Social de empresa por sección (de la ficha), 465.000.000 líquido + anticipos y embargos, 476.000.000 cuota del trabajador + empresa, 475.000.000 IRPF; prorrata de pagas extras 640.x.101 contra 465.000.001. En el mes de un finiquito, la paga de verano cobrada va entera contra la provisión (Debe 465.000.001) y la prorrata del mes se dota como siempre. «Propuesto y contabilizado» compara cada cuenta con los saldos del fichero de cierre (módulo Cierres), sin los puntos de la cuenta (640100001)."));
+  box.append(el("p","hint","Asientos propuestos con las nóminas cargadas: 640 bruto (sin indemnizaciones, que van a la 641.000.000) y 642 Seguridad Social de empresa por sección (de la ficha), 465.000.000 líquido + anticipos y embargos, 476.000.000 cuota del trabajador + empresa, 475.000.000 IRPF; prorrata de pagas extras 640.x.101 contra 465.000.001. En el mes de un finiquito, la paga de verano cobrada va entera contra la provisión (Debe 465.000.001) y la prorrata del mes se dota como siempre. «Propuesto y contabilizado» compara cada cuenta con los saldos del fichero de cierre (módulo Cierres), sin los puntos de la cuenta (640100001)."));
 }
 function cuadreTrabajador(box, H, M, i0, hasta){
   const por = new Map(); for (const h of H){ if (!h.p || String(h.p.id).startsWith("c") || h.p.id === "ettsin") continue; let x = por.get(h.p.id); if (!x){ x = { p:h.p, H:[] }; por.set(h.p.id, x); } x.H.push(h); }
