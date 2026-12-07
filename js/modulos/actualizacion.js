@@ -2,7 +2,7 @@
 // Panel con todas las cargas de ficheros de la app: qué fichero subir (nombre y hoja), dónde está, en qué módulo
 // se sube, qué otros módulos lo usan y cuándo se subió por última vez, con un semáforo de lo que toca actualizar.
 // El catálogo está en js/cargas.js. Lee los registros de carga que ya guarda cada módulo
-// (core.cargas y finanzas.cierre_cargas / margen_cargas / real_cargas): no necesita migración.
+// (core.cargas y finanzas.cierre_cargas / margen_cargas / real_cargas / inv_cierres): no necesita migración.
 import { sb, render, cabecera } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { CARGAS, UMBRALES, NO_SE_SUBEN } from "../cargas.js";
@@ -22,18 +22,21 @@ async function cargar(){
   S.cargando = true; S.error = null; render();
   try {
     const fz = () => sb.schema("finanzas"), tipos = CARGAS.filter(c => c.fuente.t === "cargas").map(c => c.fuente.tipo);
-    const [c, ci, ma, re, us] = await Promise.all([
+    const [c, ci, ma, re, us, iv] = await Promise.all([
       sb.schema("core").from("cargas").select("id,tipo,fichero,periodo,filas,fecha_datos,cargado_en,cargado_por").eq("estado","ok").in("tipo", tipos).order("cargado_en", { ascending:false }).limit(3000),
       fz().from("cierre_cargas").select("anio,fichero,hasta_mes,filas,cargado_en,cargado_por"),
       fz().from("margen_cargas").select("anio,fichero,hasta_mes,filas,cargado_en,cargado_por"),
       fz().from("real_cargas").select("anio,fichero,hasta_mes,filas,cargado_en"),
       sb.schema("core").from("usuarios").select("id,nombre,email"),
+      fz().from("inv_cierres").select("mes,fichero,filas,cargado_en,cargado_por"),
     ]);
     if (c.error) throw c.error;
     const anual = r => (r.error ? [] : r.data || []).map(x => ({ ...x, periodo:String(x.anio) })).sort((a, b) => b.anio - a.anio);
-    S.datos = { cargas:c.data || [], cierre:anual(ci), margen:anual(ma), real:anual(re),
+    // Inventario: una fila por mes cerrado (se trata como «último mes con datos»)
+    const inv = (iv.error ? [] : iv.data || []).map(x => ({ ...x, anio:+x.mes.slice(0,4), hasta_mes:+x.mes.slice(5,7), periodo:x.mes.slice(0,7) })).sort((a, b) => b.mes.localeCompare(a.mes));
+    S.datos = { cargas:c.data || [], cierre:anual(ci), margen:anual(ma), real:anual(re), inventario:inv,
       usuarios:new Map((us.data || []).map(u => [u.id, u.nombre || u.email])),
-      avisos:[ci.error && "cierres", ma.error && "márgenes", re.error && "real de presupuestos"].filter(Boolean) };
+      avisos:[ci.error && "cierres", ma.error && "márgenes", re.error && "real de presupuestos", iv.error && "inventario"].filter(Boolean) };
   } catch (e){ S.error = e.message || String(e); }
   S.cargando = false; render();
 }
