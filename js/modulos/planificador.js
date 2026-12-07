@@ -1062,12 +1062,13 @@ function resumenProveedores(app){
   // cabecera en dos niveles y títulos en dos renglones
   const th = el("thead");
   const g1 = el("tr","grp"); const gc = (txt, n, cls) => { const x = el("th",cls||"",txt); x.colSpan = n; return x; };
-  g1.append(gc("",2,"fix"), gc("",2), gc("Stock de seguridad",3,"gs"), gc("Hoy",2,"gs"), gc(`Stock ${RS.tipo === "real" ? "real" : "disponible"} previsto por semana (${RS.medida === "coste" ? "coste" : "unidades"})`, W.length, "gs gw"));
+  g1.append(gc("",2,"fix"), gc("",2), gc("Stock de seguridad",3,"gs"), gc("Hoy",2,"gs"), gc(`Stock ${RS.tipo === "real" ? "real" : "disponible"} previsto al cierre de cada semana (${RS.medida === "coste" ? "coste" : "unidades"})`, W.length, "gs gw"));
   const hr = el("tr");
   const h2 = (a, b, cls) => { const x = el("th",cls||""); x.append(a); if (b){ x.append(el("br")); x.append(b); } return x; };
   hr.append(h2("Proveedor", "y artículo", "l fix f1"), h2("Descripción", null, "l fix f2"), h2("Precio", null, "n"), h2("Venta media","semanal","n"),
     h2("Unidades", null, "n gsl"), h2("Coste", null, "n"), h2("Semanas", "que cubre", "n"), h2("Stock", RS.tipo === "real" ? "real" : "disponible", "n gsl"), h2("Coste", null, "n"));
-  W.forEach((w,i) => { const x = el("th","n wk"+(i===0?" gsl":"")); x.append(wLabel(w)); x.append(el("br")); x.append(el("small",null,dShort(w))); hr.append(x); });
+  W.forEach((w,i) => { const x = el("th","n wk"+(i===0?" gsl":"")); x.append(wLabel(w)); x.append(el("br")); x.append(el("small",null,dShort(addD(w,6))));
+    x.title = `Stock previsto al cierre de la semana ${wLabel(w)} (domingo ${dShort(addD(w,6))}): stock de hoy + entradas − venta prevista hasta ese día`; hr.append(x); });
   th.append(g1, hr); t.append(th);
   const tb = el("tbody"); const tot = {};
   const add = (mon, k, v) => { tot[mon] = tot[mon] || { ss:0, ssc:0, st:0, stc:0, w:new Array(W.length).fill(0) }; if (k === "w") v.forEach((x,i) => tot[mon].w[i] += x); else tot[mon][k] += v; };
@@ -1105,7 +1106,7 @@ function resumenProveedores(app){
       const cvp = cov(p.ss || 0, p.avg || 0);
       r2.append(cs, cel(p.ss==null||p.price==null?"":fmtC(p.ss*p.price,mon)), cel(cvp==null?"":fmtN(cvp,1), cvp!=null&&cvp<4&&!p.extinguir?"low":""),
         cel(fmtN(stHoy(p),0), "gsl"+(stHoyRaw(p)<0?" neg":"")), cel(p.price==null?"":fmtC(Math.max(0,stHoy(p))*p.price,mon)));
-      x.prev.forEach((v,i) => { const raw = x.raw[i]; const c3 = cel(v==null?"":(RS.medida === "coste" ? fmtC(v*(p.price||0),mon) : fmtN(v,0)), "wk"+(i===0?" gsl":"")+(v==null?"":raw<-1e-9?" neg":v<(p.ss||0)&&!p.extinguir?" under":"")); if (raw != null && raw < -1e-9) c3.title = `Rotura: faltan ${fmtN(-raw,0)} uds (se valora como cero)`; r2.append(c3); });
+      x.prev.forEach((v,i) => { const raw = x.raw[i]; const c3 = cel(v==null?"":(RS.medida === "coste" ? fmtC(v*(p.price||0),mon) : fmtN(v,0)), "wk"+(i===0?" gsl":"")+(v==null?"":raw<-1e-9?" neg":v<(p.ss||0)&&!p.extinguir?" under":"")); if (raw != null && raw < -1e-9) c3.title = `Rotura al cierre de la semana: faltan ${fmtN(-raw,0)} uds (se valora como cero)`; r2.append(c3); });
       tb.append(r2);
     }
   }
@@ -1133,7 +1134,7 @@ async function exportResumen(){
   const wb = new ExcelJS.Workbook(); wb.creator = "APP B10"; wb.created = new Date();
   const ws = wb.addWorksheet("Resumen por proveedor", { views:[{ state:"frozen", xSplit:4, ySplit:1 }] });
   const H = ["Proveedor","Moneda","Código","Descripción","Modelo","Precio","Venta media semanal","Stock seguridad","Coste stock seguridad","Semanas que cubre",
-    real ? "Stock real" : "Stock disponible", real ? "Coste stock real" : "Coste stock disponible", ...W.map(w => `${wLabel(w)} ${dShort(w)}`)];
+    real ? "Stock real" : "Stock disponible", real ? "Coste stock real" : "Coste stock disponible", ...W.map(w => `${wLabel(w)} cierre ${dShort(addD(w,6))}`)];
   const anchos = [9.1,6.9,18.9,22.8,8.8,7.9,9.2,8.1,9.2,9.2,10.9,10.4]; ws.columns = H.map((_,i) => ({ width: anchos[i] || 10.2 }));
   // cabecera: Calibri 10 negrita blanca sobre azul oscuro, ajustada en dos renglones, con autofiltro (igual que el modelo)
   const hr = ws.addRow(H); hr.height = 35.25;
@@ -1155,7 +1156,7 @@ async function exportResumen(){
       if (!p.extinguir && cv != null && cv < 4){ const c = row.getCell(10); c.font = { ...F, bold:true, color:{ argb:"FFC00000" } }; c.note = "Cubre menos de 4 semanas de venta"; }
       if (stHoyRaw(p) < -1e-9){ const c = row.getCell(11); c.fill = ROJO; c.font = { ...F, bold:true, color:{ argb:"FF9C0006" } }; c.note = `Rotura: faltan ${fmtN(-stHoyRaw(p),0)} uds (se valora como cero)`; }
       raw.forEach((v,i) => { const c = row.getCell(13 + i); c.numFmt = coste ? mf : "#,##0"; if (v == null || p.extinguir) return;
-        if (v < -1e-9){ c.fill = ROJO; c.font = { ...F, bold:true, color:{ argb:"FF9C0006" } }; c.note = `Rotura: faltan ${fmtN(-v,0)} uds (se valora como cero)`; }
+        if (v < -1e-9){ c.fill = ROJO; c.font = { ...F, bold:true, color:{ argb:"FF9C0006" } }; c.note = `Rotura al cierre de la semana: faltan ${fmtN(-v,0)} uds (se valora como cero)`; }
         else if (v < (p.ss || 0)){ c.fill = AMB; c.font = { ...F, color:{ argb:"FF9C5700" } }; } });
       n++;
     }
@@ -1165,6 +1166,7 @@ async function exportResumen(){
   const lg = wb.addWorksheet("Leyenda"); lg.columns = [{ width:16 }, { width:70 }];
   const lr = (t, d, fill, color, bold) => { const r = lg.addRow([t, d]); const c = r.getCell(1); if (fill) c.fill = fill; c.font = { ...F, bold:!!bold, color:{ argb:color || "FF000000" } }; r.getCell(2).font = F; };
   lr("Exportado", `${new Date().toLocaleString("es-ES")} · ${real ? "stock real" : "stock disponible"} en ${coste ? "coste" : "unidades"} · ${W.length} semanas` + (RS.alertas.size ? ` · filtro: ${[...RS.alertas].map(a => ({ bajo:"bajo stock de seguridad", rotura:"rotura", cubre:"cubre < 4 semanas" })[a]).join(", ")}` : "") + (RS.q ? ` · búsqueda: «${RS.q}»` : ""));
+  lr("Semanas", "Stock previsto al cierre de cada semana (domingo): stock de hoy + entradas − venta prevista hasta ese día");
   lr("123", "Bajo stock de seguridad", AMB, "FF9C5700"); lr("0", "Rotura: stock negativo, se valora como cero (la nota de la celda indica cuántas unidades faltan)", ROJO, "FF9C0006", true);
   lr("3,5", "En «Semanas que cubre»: el stock de seguridad cubre menos de 4 semanas de venta", null, "FFC00000", true); lr("Gris cursiva", "Artículo a extinguir", null, "FF808080");
   const buf = await wb.xlsx.writeBuffer();
