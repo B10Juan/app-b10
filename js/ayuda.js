@@ -117,9 +117,9 @@ export const AREAS = [
         resumen:"Valor de las existencias al cierre de cada mes y de dónde sale el coste de cada referencia.",
         apartados:[
           { t:"Resumen", d:"Grupo contable › familia de producto › referencia (ITEMID + configuración) con los meses en columnas y su peso en % sobre el total, en unidades o en valor. Se filtra por almacenes (varios a la vez), grupo, familia y criterio, se busca por referencia y se ordena pulsando la cabecera de cada columna." },
-          { t:"Análisis de diferencias", d:"Dos cierres a elegir con la diferencia en valor absoluto y en %, por grupo, familia y referencia." },
+          { t:"Análisis de diferencias", d:"Dos cierres a elegir: unidades de cada uno con su diferencia absoluta y en %, y el valor de cada cierre con su peso en % sobre el total, por grupo, familia y referencia." },
           { t:"Detalle de una referencia", d:"Al pulsar una referencia: unidades, coste unitario, valor, criterio, origen del coste y su fecha en cada cierre, y las capas aplicadas (facturas, tarifa B10IMP, acuerdo comercial, Price de la ficha de AX, escandallo)." },
-          { t:"Criterios de valoración", d:"Importación: tarifa B10IMP. Nacional: B10IMP salvo factura posterior; si no, facturas de la más reciente a la más antigua y el resto a coste de reposición. Sin facturas: acuerdo comercial y, si no, Price de la ficha de AX. Stock negativo a 0. Lo que aún no tiene criterio queda a 0." },
+          { t:"Criterios de valoración", d:"Importación: tarifa B10IMP. Nacional: B10IMP salvo factura posterior; si no, facturas de la más reciente a la más antigua y el resto a coste de reposición. Sin facturas: acuerdo comercial y, si no, Price de la ficha de AX. Stock negativo a 0. Productos fabricados (salvo platos PS-ICT estándar), semiterminados, otros y moldes: criterio de Javier (su coste unitario de octubre; si no lo tiene, el del último mes en que lo tuvo)." },
         ]},
 
     ]},
