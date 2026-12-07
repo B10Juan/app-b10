@@ -45,7 +45,55 @@ export function ddMulti(ui, id, label, opts, sel, onChange, rerender){
 
 // Exportación a Excel (SheetJS)
 export function sheet(aoa, widths){ const ws = XLSX.utils.aoa_to_sheet(aoa, {cellDates:true}); if (widths) ws["!cols"] = widths.map(w => ({wch:w})); return ws; }
-export function saveXlsx(wb, name){ XLSX.writeFile(wb, name, {cellDates:true}); toast("Archivo exportado"); }
+// Formato común de todas las descargas (criterio de Juan, 07/12/2026):
+//  · cabecera: fondo azul oscuro, letra blanca en negrita · segunda cabecera (títulos de apartado): azul más claro
+//  · totales y subtotales: fondo gris claro, negrita negra · comprobaciones (control, diferencia): letra roja
+// SheetJS no guarda formatos: para escribir se usa xlsx-js-style (misma API), que se carga solo al descargar.
+export const XL_EST = {
+  h1:  { fill:{ patternType:"solid", fgColor:{ rgb:"17375D" } }, font:{ name:"Calibri", sz:10, bold:true, color:{ rgb:"FFFFFF" } }, alignment:{ vertical:"center", wrapText:true } },
+  h2:  { fill:{ patternType:"solid", fgColor:{ rgb:"8DB3E2" } }, font:{ name:"Calibri", sz:10, bold:true, color:{ rgb:"FFFFFF" } } },
+  tot: { fill:{ patternType:"solid", fgColor:{ rgb:"D9D9D9" } }, font:{ name:"Calibri", sz:10, bold:true, color:{ rgb:"000000" } } },
+  chk: { font:{ name:"Calibri", sz:10, color:{ rgb:"FF0000" } } },
+  normal: { font:{ name:"Calibri", sz:10 } },
+};
+const ES_CHK = /^(control|comprobaci|diferencia|descuadre|cuadre)/i, ES_TOT = /^(total|subtotal|=\s|suma )/i;
+// Pone el estilo a una fila entera de la hoja (desde la columna 0 hasta la última usada)
+export function estiloFila(ws, r, tipo){
+  const rg = XLSX.utils.decode_range(ws["!ref"] || "A1"), st = XL_EST[tipo] || XL_EST.normal;
+  for (let c = rg.s.c; c <= rg.e.c; c++){ const a = XLSX.utils.encode_cell({ r, c }); if (!ws[a]) ws[a] = { t:"s", v:"" }; ws[a].s = { ...st, ...(ws[a].s && ws[a].s.numFmt ? { numFmt:ws[a].s.numFmt } : {}) }; }
+}
+// Formato por defecto de una hoja sin estilos propios: primera fila = cabecera, filas «Total…» = totales, «Control…» = comprobaciones
+function estiloPorDefecto(ws){
+  if (!ws || !ws["!ref"] || ws["!estilado"]) return;
+  const rg = XLSX.utils.decode_range(ws["!ref"]);
+  for (let r = rg.s.r; r <= rg.e.r; r++){
+    const a0 = ws[XLSX.utils.encode_cell({ r, c:rg.s.c })], t0 = a0 ? String(a0.v ?? "").trim() : "";
+    const tipo = r === rg.s.r ? "h1" : ES_CHK.test(t0) ? "chk" : ES_TOT.test(t0) ? "tot" : null;
+    if (tipo) estiloFila(ws, r, tipo);
+    else for (let c = rg.s.c; c <= rg.e.c; c++){ const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x && !x.s) x.s = XL_EST.normal; }
+  }
+}
+let cargaEstilo = null;
+function libEstilo(){
+  if (window.XLSXS) return Promise.resolve(window.XLSXS);
+  if (!cargaEstilo) cargaEstilo = new Promise((ok, ko) => {
+    const previo = window.XLSX, urls = ["https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js", "https://unpkg.com/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"];
+    const prueba = i => { if (i >= urls.length){ cargaEstilo = null; ko(new Error("sin librería de formato")); return; }
+      const sc = document.createElement("script"); sc.src = urls[i];
+      sc.onload = () => { window.XLSXS = window.XLSX; window.XLSX = previo; ok(window.XLSXS); };
+      sc.onerror = () => { sc.remove(); prueba(i + 1); }; document.head.append(sc); };
+    prueba(0); });
+  return cargaEstilo;
+}
+// Descarga el libro con el formato común; si la librería de formato no carga, se descarga igual sin formato.
+export async function saveXlsx(wb, name){
+  for (const n of wb.SheetNames || []){ const ws = wb.Sheets[n]; estiloPorDefecto(ws);
+    // los números que ya tienen formato lo conservan dentro del estilo
+    for (const a of Object.keys(ws)) if (a[0] !== "!" && ws[a] && ws[a].z){ ws[a].s = { ...(ws[a].s || XL_EST.normal), numFmt: ws[a].z }; } }
+  try { const X = await libEstilo(); X.writeFile(wb, name, { cellDates:true, cellStyles:true }); }
+  catch(e){ console.warn("Descarga sin formato", e); XLSX.writeFile(wb, name, { cellDates:true }); }
+  toast("Archivo exportado");
+}
 
 // Exporta a Excel las tablas que se están viendo dentro de «box» (una hoja por tabla).
 // Convierte a número los importes con formato español (1.234,56), los porcentajes y las fechas dd/mm/aaaa.
@@ -54,22 +102,30 @@ export function exportarVista(box, nombre){
   if (!tablas.length){ toast("No hay ninguna tabla en esta vista"); return; }
   const valor = td => {
     const sel = td.querySelector("select"); if (sel) return sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text.replace(/^—$/, "") : "";
-    const c = td.cloneNode(true); c.querySelectorAll("button,input,svg").forEach(x => x.remove());
+    const c = td.cloneNode(true); c.querySelectorAll("button,input,svg,.chev").forEach(x => x.remove());
     const t = c.textContent.replace(/\s+/g, " ").trim();
     let m;
     if ((m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t))) return { n:(Date.UTC(+m[3], +m[2] - 1, +m[1]) - Date.UTC(1899, 11, 30)) / 86400000, z:"dd/mm/yyyy" };
     if (/^0\d/.test(t) && !t.includes(",")) return t; // códigos con ceros a la izquierda
-    if (/^[+-]?\d{1,3}(\.\d{3})*(,\d+)?( €)?$/.test(t) || /^[+-]?\d+(,\d+)?( €)?$/.test(t)) return { n: +t.replace(/ €$/, "").replace(/\./g, "").replace(",", ".") };
+    if (/^[+-]?\d{1,3}(\.\d{3})*(,\d+)?( €)?$/.test(t) || /^[+-]?\d+(,\d+)?( €)?$/.test(t)) return { n: +t.replace(/ €$/, "").replace(/\./g, "").replace(",", "."), dec: t.includes(",") };
     if (/^[+-]?\d+(\.\d{3})*(,\d+)? %$/.test(t)) return { n: +t.replace(" %", "").replace(/\./g, "").replace(",", ".") / 100, z: "0.0%" };
     return t;
   };
   const wb = XLSX.utils.book_new(), usados = new Set();
   tablas.forEach((t, i) => {
-    const filas = [];
-    for (const tr of t.rows){ if (tr.offsetParent === null || tr.classList.contains("filtros")) continue; const f = []; for (const c of tr.cells){ f.push(valor(c)); for (let k = 1; k < (c.colSpan || 1); k++) f.push(""); } if (f.some(v => v !== "")) filas.push(f); }
+    const filas = [], tipos = [];
+    for (const tr of t.rows){ if (tr.offsetParent === null || tr.classList.contains("filtros")) continue; const f = []; for (const c of tr.cells){ f.push(valor(c)); for (let k = 1; k < (c.colSpan || 1); k++) f.push(""); } if (!f.some(v => v !== "")) continue;
+      // tipo de fila para el formato: cabecera (th), título de apartado (una celda que ocupa toda la fila), total (fila «wk»), comprobación (control / diferencia o en rojo)
+      const t0 = String(f[0] && typeof f[0] === "object" ? "" : f[0] || "").trim(), rojo = /var\(--red\)|rgb\(2[0-9]{2}, ?[0-9]{1,2}, ?[0-9]{1,2}\)/.test(tr.getAttribute("style") || "");
+      const tipo = tr.parentElement && tr.parentElement.tagName === "THEAD" || [...tr.cells].every(c => c.tagName === "TH") ? "h1"
+        : ES_CHK.test(t0) || rojo ? "chk" : tr.classList.contains("wk") || ES_TOT.test(t0) ? "tot"
+        : tr.cells.length === 1 && (tr.cells[0].colSpan || 1) > 1 || tr.dataset.k === "tit" ? "h2" : null;
+      filas.push(f); tipos.push(tipo); }
     const aoa = filas.map(f => f.map(v => v && typeof v === "object" && "n" in v ? v.n : v));
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    filas.forEach((f, r) => f.forEach((v, c) => { if (v && typeof v === "object" && "n" in v){ const cell = ws[XLSX.utils.encode_cell({ r, c })]; if (cell) cell.z = v.z || "#,##0.##"; } }));
+    filas.forEach((f, r) => f.forEach((v, c) => { if (v && typeof v === "object" && "n" in v){ const cell = ws[XLSX.utils.encode_cell({ r, c })]; if (cell) cell.z = v.z || (Number.isInteger(v.n) && !v.dec ? "#,##0" : "#,##0.00"); } }));
+    tipos.forEach((tp, r) => { if (tp) estiloFila(ws, r, tp); else for (let c = 0; c < filas[r].length; c++){ const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x && !x.s) x.s = XL_EST.normal; } });
+    ws["!estilado"] = true;
     const anchos = []; for (const f of aoa) f.forEach((v, c) => { const l = String(v ?? "").length; anchos[c] = Math.min(45, Math.max(anchos[c] || 6, l + 2)); }); ws["!cols"] = anchos.map(w => ({ wch:w }));
     // nombre de hoja: el título que tenga encima la tabla
     let tit = ""; let n = t.closest(".tblwrap") || t; while (n && n !== box && !tit){ let p = n.previousElementSibling; while (p && !tit){ if (/^H[1-4]$/.test(p.tagName)) tit = p.textContent; p = p.previousElementSibling; } n = n.parentElement; }
