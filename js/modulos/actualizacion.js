@@ -101,13 +101,13 @@ async function cargarAnio(Y){
   const A = S.an; A.cargando = true; A.anio = Y; render();
   const rr = () => sb.schema("rrhh"), lee = async f => { try { const r = await f(); return r.error ? { error:r.error.message } : { data:r.data || [] }; } catch(e){ return { error:e.message || String(e) }; } };
   let cal = null; try { cal = await cargarCal(); } catch(e){ cal = null; }
-  const [par, pto, nom, nomPrev] = await Promise.all([
+  const [par, pto, nom, pte] = await Promise.all([
     lee(() => rr().from("param_costes").select("*").in("anio", [Y - 1, Y])),
     lee(() => sb.schema("finanzas").from("presupuestos").select("id,nombre,es_base,oficial").eq("anio", Y)),
     lee(() => rr().from("nomina_mensual").select("periodo").gte("periodo", `${Y}-01-01`).lte("periodo", `${Y}-12-31`).limit(1)),
-    lee(() => rr().from("nomina_mensual").select("periodo").gte("periodo", `${Y - 1}-12-01`).lte("periodo", `${Y - 1}-12-31`).limit(1)),
+    lee(() => rr().from("personas").select("id,nombre").eq("departamento", "Pendiente de asignar").is("fecha_baja", null)),
   ]);
-  A.datos = { Y, cal, par, pto, nom, nomPrev }; A.cargando = false; render();
+  A.datos = { Y, cal, par, pto, nom, pte }; A.cargando = false; render();
 }
 function checkAnio(Y){
   const D = S.an.datos, M = lsAn(Y), C = D.cal, it = [];
@@ -118,30 +118,33 @@ function checkAnio(Y){
     add("cal","Personas",`Calendario laboral ${Y}`, vc && cl.length ? "ok" : vc ? "rev" : "atr",
       vc ? `Creado: ${num(vc.dias_defecto)} días de vacaciones; calendarios: ${cl.map(c => c.codigo).join(", ") || "ninguno"}.` : `Sin crear. En Vacaciones › Calendario laboral, «Nuevo año» copia el de ${Y - 1}.`, "vacaciones");
     const tipos = t => fe.filter(f => f.tipo === t).length, loc = tipos("Local");
-    add("fest","Personas",`Festivos ${Y}`, !fe.length ? "atr" : loc ? "ok" : "rev",
-      fe.length ? `${fe.length} festivos (nacionales ${tipos("Nacional")}, autonómicos ${tipos("Autonómico")}, locales ${loc}, empresa ${tipos("Empresa")}).${loc ? "" : " Faltan los locales de Náquera."}` : "Sin festivos.", "vacaciones");
+    add("fest","Personas",`Festivos ${Y}`, fe.length ? "ok" : "atr",
+      fe.length ? `${fe.length} festivos en el calendario laboral.` : "Sin festivos en el calendario laboral.", "vacaciones");
     add("cierre","Personas",`Cierre de empresa y turnos ${Y}`, cie.length ? "ok" : "rev",
       cie.length ? `${cie.length} días de cierre marcados.` : "No hay días de cierre marcados (si la empresa cierra en agosto, márcalos en el calendario).", "vacaciones");
     const sa = C.saldos.filter(x => +x.anio === Y), conAnt = sa.filter(x => +x.dias_anteriores > 0).length;
     add("vac","Personas",`Vacaciones pendientes de ${Y - 1}`, sa.length ? "ok" : "rev",
       sa.length ? `${sa.length} personas con saldo en ${Y}; ${conAnt} con días de años anteriores.` : `Sin traspasar. Al cerrar ${Y - 1}: «Traspasar pendientes de ${Y - 1}» en el calendario ${Y}.`, "vacaciones");
   }
-  const P = D.par;
-  if (P.error) add("par","Personas",`Parámetros de coste ${Y}`,"rev", /param_costes/.test(P.error) || /does not exist|schema cache/.test(P.error) ? "Falta la migración 59 (parámetros por año)." : "No se han podido leer: " + P.error, "personas-costes");
+  const P = D.par, vc2 = C && C.cals.find(c => +c.anio === Y);
+  if (P.error) add("par","Personas",`Parámetros de coste ${Y}`,"rev", /does not exist|schema cache|param_costes/.test(P.error) ? "Falta la migración 59 (parámetros por año)." : "No se han podido leer: " + P.error, "personas-costes");
   else { const f = P.data.find(x => +x.anio === Y), pr = P.data.find(x => +x.anio === Y - 1);
-    add("par","Personas",`Parámetros de coste ${Y}`, f ? "ok" : "rev",
-      f ? `${num(f.dias_vac_anio)} días de vacaciones/año, ${num(f.dias_vac_mes)}/mes en altas, ${num(f.horas_convenio)} h de convenio.` : `Sin guardar: se usarán ${pr ? `los de ${Y - 1}` : "los valores por defecto"} con los días de vacaciones del calendario. Revísalos en Costes de personal › Imputación por puesto y pulsa «Guardar para ${Y}».`, "personas-costes"); }
-  add("secc","Personas",`Sección (M.O.D / M.O.I / M.O.E) de cada persona`, M.secc ? "ok" : "rev", "Revisar en las fichas antes de cargar la nómina de enero; al cambiarla, indicar desde qué mes.", "datos", true);
-  add("pte","Personas","Personas «Pendiente de asignar» en la M.O.D", M.pte ? "ok" : "rev", "Asignarles su puesto para que el coste se reparta bien.", "datos", true);
+    const de = f ? "" : pr ? ` (de ${Y - 1})` : " (por defecto)", dv = f ? +f.dias_vac_anio : vc2 ? +vc2.dias_defecto : pr ? +pr.dias_vac_anio : 34,
+      dm = f ? +f.dias_vac_mes : pr ? +pr.dias_vac_mes : 2.5, hc = f ? +f.horas_convenio : pr ? +pr.horas_convenio : 1744;
+    add("par","Personas",`Parámetros de coste ${Y}`, f || vc2 ? "ok" : "rev",
+      `${num(dv)} días de vacaciones/año${f ? "" : vc2 ? " (del calendario)" : de}, ${num(dm)}/mes en altas y ${num(hc)} h de convenio${de}. ` +
+      (f ? "Guardados." : vc2 ? "Se toman solos; solo hay que tocarlos si cambian las horas de convenio." : "Crea el calendario laboral del año para que se tomen los días de vacaciones."), "personas-costes"); }
+  const Q = D.pte;
+  if (Q.error) add("pte","Personas","Personas «Pendiente de asignar» en la M.O.D","rev","No se ha podido leer.","datos");
+  else add("pte","Personas","Personas «Pendiente de asignar» en la M.O.D", Q.data.length ? "rev" : "ok",
+    Q.data.length ? `${Q.data.length} personas sin puesto: ${Q.data.slice(0, 6).map(x => x.nombre).join(", ")}${Q.data.length > 6 ? "…" : ""}. Asígnales su puesto para repartir bien el coste.` : "Todas tienen puesto.", "datos");
   const T = D.pto;
   if (T.error) add("pto","Finanzas",`Presupuesto ${Y}`,"rev","No se ha podido leer (hace falta el permiso «Presupuestos»).","presupuestos");
   else { const o = T.data.find(x => x.oficial), b = T.data.find(x => x.es_base);
     add("pto","Finanzas",`Presupuesto ${Y}`, o ? "ok" : T.data.length ? "rev" : "atr", T.data.length ? `${T.data.length} presupuestos${b ? `; base «${b.nombre}»` : ""}${o ? `; oficial «${o.nombre}»` : "; ninguno marcado como oficial"}.` : "Sin crear.", "presupuestos"); }
-  const pv = D.nomPrev, n = D.nom;
-  add("nomdic","Personas",`Nómina de diciembre de ${Y - 1}`, pv.error ? "rev" : pv.data.length ? "ok" : "rev", pv.error ? "No se ha podido leer." : pv.data.length ? "Cargada: el año se puede cerrar (ajustes a cero)." : "Sin cargar todavía.", "personas-costes");
+  const n = D.nom;
   add("nomene","Personas",`Primera nómina de ${Y}`, n.error ? "rev" : n.data.length ? "ok" : "info", n.error ? "No se ha podido leer." : n.data.length ? "Cargada." : `El año ${Y} aparece solo al cargar la nómina de enero.`, "personas-costes");
   add("fich","Ficheros",`Ficheros de ${Y} (cierres, márgenes, real de presupuestos…)`, "info", "No hay que prepararlos: el año aparece al subir su primer fichero; el semáforo de abajo avisa si falta el de " + Y + ".", null);
-  add("conv","Personas",`Convenio ${Y}: horas anuales y días de vacaciones`, M.conv ? "ok" : "rev", "Comprobar si cambian; si cambian, ajustar los parámetros de coste y el calendario.", "personas-costes", true);
   return it;
 }
 function tarjetaAnio(box){
@@ -159,16 +162,16 @@ function tarjetaAnio(box){
   const t = el("table","tbl"); t.style.width = "auto"; const hr = el("tr"); for (const x of ["","Área","Qué","Situación","Dónde"]) hr.append(el("th",null,x)); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody"), M = lsAn(Y);
   for (const x of it){
-    const tr = el("tr"), [et, ec] = ESTADOS[x.estado], t0 = el("td");
+    const tr = el("tr"), [et, ec] = ESTADOS[x.estado], t0 = el("td"); t0.style.whiteSpace = "nowrap";
     if (x.manual){ const cb = el("input"); cb.type = "checkbox"; cb.checked = !!M[x.id]; cb.title = "Marcar como hecho (se guarda en este navegador)";
       cb.addEventListener("change", () => { const m = lsAn(Y); m[x.id] = cb.checked; try { localStorage.setItem("b10.anionuevo." + Y, JSON.stringify(m)); } catch(e){} render(); }); t0.append(cb); }
     t0.append(" ", el("span","tag " + ec, x.manual && x.estado === "rev" ? "Pendiente" : x.manual ? "Hecho" : et)); tr.append(t0);
     const tq = el("td"); tq.append(el("b",null,x.que)); tr.append(el("td",null,x.area), tq, el("td",null,x.det));
-    const t4 = el("td"); if (x.ruta){ const a = el("a",null,{ vacaciones:"Vacaciones", "personas-costes":"Costes de personal", datos:"Introducción de datos", presupuestos:"Presupuestos" }[x.ruta] || x.ruta); a.href = "#" + x.ruta; t4.append(a); } tr.append(t4);
+    const t4 = el("td"); t4.style.whiteSpace = "nowrap"; if (x.ruta){ const a = el("a",null,{ vacaciones:"Vacaciones", "personas-costes":"Costes de personal", datos:"Introducción de datos", presupuestos:"Presupuestos" }[x.ruta] || x.ruta); a.href = "#" + x.ruta; t4.append(a); } tr.append(t4);
     tb.append(tr);
   }
   t.append(tb); const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; tw.append(t); d.append(tw);
-  d.append(el("p","hint",`Se comprueba solo con los datos de la app. Las casillas son para lo que no se puede comprobar (se guardan en este navegador). A partir de octubre se propone el año siguiente.`));
+  d.append(el("p","hint",`Se comprueba solo con los datos de la app. A partir de octubre se propone el año siguiente. Las secciones (M.O.D / M.O.I / M.O.E) se comparan al cargar cada fichero de costes.`));
   box.append(d);
 }
 

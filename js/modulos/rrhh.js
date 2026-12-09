@@ -1944,6 +1944,28 @@ async function recargarFicha(p){ R.data = null; await cargar(); const q = R.data
 // ---------- Carga del fichero «Imputación de costes» ----------
 const txt = v => v == null ? "" : String(v).trim();
 // Lee un fichero «Imputación de costes»: resumen por persona y todas las líneas (conceptos)
+// Sección de cada código si el libro trae una hoja tipo «Maestro Personas» (columna Código y otra con M.O.D / M.O.I / M.O.E)
+function seccionesFichero(wb){
+  const out = new Map(), RX = /^M\.?O\.?[DIE]$/i, norm = v => { const t = txt(v).toUpperCase().replace(/\./g, ""); return t === "MOD" ? "M.O.D" : t === "MOI" ? "M.O.I" : t === "MOE" ? "M.O.E" : null; };
+  const SN = wb.SheetNames.slice(1).sort((x, y) => (/maestro|personas/i.test(y) ? 1 : 0) - (/maestro|personas/i.test(x) ? 1 : 0));
+  for (const sn of SN){
+    const A = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header:1, defval:null, raw:false }).slice(0, 400), hi = A.findIndex(r => r && r.some(c => /^c[oó]digo$/i.test(txt(c)))); if (hi < 0) continue;
+    const ci = A[hi].findIndex(c => /^c[oó]digo$/i.test(txt(c))), F = A.slice(hi + 1).filter(r => r && txt(r[ci]));
+    const si = (A[hi] || []).map((_, j) => j).find(j => j !== ci && F.filter(r => RX.test(txt(r[j]))).length >= Math.max(3, F.length * 0.5)); if (si == null) continue;
+    for (const r of F){ const c = txt(r[ci]).padStart(6, "0"), v = norm(r[si]); if (/^\d+$/.test(c) && v) out.set(c, v); }
+    if (out.size) return { hoja:sn, m:out };
+  }
+  return null;
+}
+// diferencias de sección entre el fichero y la app (la que vale ese mes) para las personas del fichero
+function difSecciones(x){
+  const out = [];
+  for (const [i, cod] of x.ids.entries()){ const p = R.data.porCodigo.get(cod); if (!p || p.tipo_vinculo === "ETT") continue;
+    const app = clasEn(p, x.periodo), fich = x.secc ? x.secc.m.get(cod) : null;
+    if (!app) out.push({ cod, nombre:p.nombre || x.nom[i], app:"sin sección", fich: fich || "—" });
+    else if (fich && fich !== app) out.push({ cod, nombre:p.nombre, app, fich }); }
+  return out;
+}
 async function leerImputacion(file){
   const wb = XLSX.read(await file.arrayBuffer(), { type:"array" }); const ws = wb.Sheets[wb.SheetNames[0]];
   const A = XLSX.utils.sheet_to_json(ws, { header:1, defval:null, raw:true });
@@ -1965,7 +1987,7 @@ async function leerImputacion(file){
       conceptos.push({ periodo, codigo:cod, tipo_nomina: extra ? "extra" : "ordinaria", orden, cod_concepto: txt(r[2]) ? txt(r[1]) : null, concepto:lab, grupo, importe: Math.round(v * 100) / 100 }); });
     if (lab === "TOTAL BRUTO") fase = "deduccion"; if (lab === "TOTAL LIQUIDO") fase = "empresa";
   }
-  return { file, periodo, extra, ids, nom, acc, conceptos, total: acc.reduce((s, a) => s + a.coste_empresa, 0) };
+  return { file, periodo, extra, ids, nom, acc, conceptos, secc: seccionesFichero(wb), total: acc.reduce((s, a) => s + a.coste_empresa, 0) };
 }
 async function cargarNominas(files){
   const set = t => { R.msg.textContent = t; };
@@ -1982,7 +2004,10 @@ async function cargarNominas(files){
       return N.length ? { n:N.length, total: sum(N, n => x.extra ? n.paga_extra : n.coste_empresa) } : null; };
     const lista = F.map(x => { const pv = previo(x); return `• ${mesLab(x.periodo)} ${x.extra ? "PAGA EXTRA" : "nómina ordinaria"}: ${x.ids.length} personas, ${eur(x.total)} € (${x.file.name})`
       + (pv ? `\n   YA ESTABA CARGADO (${pv.n} personas, ${eur(pv.total)} €): se sustituye por el nuevo fichero (diferencia ${x.total - pv.total >= 0 ? "+" : ""}${eur(x.total - pv.total)} €).` : ""); }).join("\n");
-    if (!confirm(`Se van a cargar ${F.length} fichero(s). Si un mes ya estaba cargado, se sustituye.\n\n${lista}\n\nNo subas el fichero de «totales» de junio: la nómina ordinaria y la paga extra van por separado.` + (nuevos.size ? `\n\n${nuevos.size} personas nuevas se darán de alta con la ficha incompleta: ${[...nuevos.values()].map(x => x.n).join(", ")}.` : "") + "\n\n¿Continuar?")){ set(""); return; }
+    const DS = F.filter(x => !x.extra).map(x => ({ x, d:difSecciones(x) })).filter(o => o.d.length);
+    const txtDS = DS.map(o => `\n\nSECCIÓN DISTINTA en ${mesLab(o.x.periodo)}${o.x.secc ? ` (hoja «${o.x.secc.hoja}»)` : ""}: ${o.d.length} personas\n` + o.d.slice(0, 12).map(d => `   ${d.cod} ${d.nombre}: app ${d.app} · fichero ${d.fich}`).join("\n") + (o.d.length > 12 ? "\n   …" : "")).join("")
+      + (DS.length ? "\nSe carga igual; después corrige la sección en la ficha (Introducción de datos) indicando desde qué mes." : "");
+    if (!confirm(`Se van a cargar ${F.length} fichero(s). Si un mes ya estaba cargado, se sustituye.\n\n${lista}${txtDS}\n\nNo subas el fichero de «totales» de junio: la nómina ordinaria y la paga extra van por separado.` + (nuevos.size ? `\n\n${nuevos.size} personas nuevas se darán de alta con la ficha incompleta: ${[...nuevos.values()].map(x => x.n).join(", ")}.` : "") + "\n\n¿Continuar?")){ set(""); return; }
     if (nuevos.size){ const r = await sch().from("personas").insert([...nuevos.values()].map(x => ({ codigo:x.c, nombre: x.n.toLowerCase().replace(/(^|\s)\S/g, s => s.toUpperCase()), tipo_vinculo:"Nómina", empleador:"B10", tipo_contrato:"Indefinido", observaciones:`Alta automática al cargar la nómina de ${mesLab(x.periodo)}` }))); if (r.error) throw r.error; }
     const round = x => Math.round(x * 100) / 100;
     for (const x of F){
@@ -1996,7 +2021,7 @@ async function cargarNominas(files){
       const dc = await sch().from("nomina_conceptos").delete().eq("periodo", x.periodo).eq("tipo_nomina", x.extra ? "extra" : "ordinaria"); if (dc.error) throw dc.error;
       for (let i = 0; i < x.conceptos.length; i += 1000){ const r = await sch().from("nomina_conceptos").insert(x.conceptos.slice(i, i + 1000)); if (r.error) throw r.error; }
     }
-    set(`Hecho: ${F.length} fichero(s) cargados${nuevos.size ? `, ${nuevos.size} altas nuevas: completa su ficha` : ""}.`);
+    set(`Hecho: ${F.length} fichero(s) cargados${nuevos.size ? `, ${nuevos.size} altas nuevas: completa su ficha` : ""}.` + (DS.length ? ` Sección distinta entre el fichero y la app: ${DS.flatMap(o => o.d).map(d => `${d.nombre} (app ${d.app}, fichero ${d.fich})`).join("; ")}. Corrígela en la ficha de cada persona.` : ""));
     toast("Nóminas cargadas"); if (nuevos.size){ R.tabD = "personas"; R.f.incompletas = true; toast(`${nuevos.size} personas nuevas: completa sus fichas en el Formulario de introducción de datos`); } recargar();
   } catch(e){ console.error(e); set("No se ha podido cargar: " + (e.message || "error")); }
 }
