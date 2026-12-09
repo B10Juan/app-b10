@@ -50,10 +50,12 @@ async function cargar(){
     try { hc = await todo(() => sch().from("horas_compensar").select("*").order("fecha")); } catch(e){ console.warn("Sin horas a compensar", e); }
     try { ch = await todo(() => sch().from("persona_clasif_hist").select("*").order("hasta")); } catch(e){ console.warn("Sin histórico de secciones", e); }
     try { cal = await cargarCal(); } catch(e){ console.warn("Sin calendario laboral", e); }
+    let param = [], paramTabla = false;
+    try { const q = await sch().from("param_costes").select("*").order("anio"); if (q.error) throw q.error; param = q.data || []; paramTabla = true; } catch(e){ console.warn("Sin parámetros de coste por año (migración 59)", e); }
     try { fact = await todo(() => sch().from("v_ett_facturas").select("*").order("fecha_factura")); }
     catch(e){ console.warn("Sin facturas ETT", e); }
     const num = r => { for (const k of ["bruto","ss_empresa","coste_empresa","indemnizacion","it_enfermedad","vacaciones_finiquito","paga_extra","coste_total","coste_ordinario","horas_presencia","base_cc","ss_trabajador","irpf","otras_deducciones","liquido","paga_extra_irpf","paga_extra_liquido","prorrata_extra"]) r[k] = +r[k] || 0; return r; };
-    R.data = { personas, nomina: nomina.map(num), deps, periodos, act, puestos, aus, perm, pp, hc, ch, cal, fact: fact.map(f => ({ ...f, base_imponible:+f.base_imponible || 0, importe_total:+f.importe_total || 0 })) };
+    R.data = { personas, nomina: nomina.map(num), deps, periodos, act, puestos, aus, perm, pp, hc, ch, cal, param, paramTabla, fact: fact.map(f => ({ ...f, base_imponible:+f.base_imponible || 0, importe_total:+f.importe_total || 0 })) };
     indices();
     R.data.porCodigo = new Map(personas.map(p => [p.codigo, p]));
     const anios = [...new Set(nomina.map(n => +n.periodo.slice(0,4)))].sort();
@@ -643,8 +645,25 @@ function tabEtt(box){
 // Los ajustes solo se aplican a la M.O.D (sección de la ficha); M.O.E, M.O.I y ETT se imputan por su coste del mes (ETT: factura).
 // A final de año los ajustes de cada trabajador deben quedar a cero.
 const PARAM_DEF = { diasVacAnio:34, diasVacMes:2.5, horasConvenio:1744 };
-function paramCostes(){ if (!R.param){ let x = {}; try { x = JSON.parse(localStorage.getItem("b10.costes.param") || "{}"); } catch(e){} R.param = { ...PARAM_DEF, ...x }; } return R.param; }
-function guardarParam(){ try { localStorage.setItem("b10.costes.param", JSON.stringify(R.param)); } catch(e){} }
+// Parámetros por año (rrhh.param_costes): cada año guarda los suyos, así cambiar los de un año nuevo no recalcula los anteriores.
+// Un año sin guardar usa los del último año anterior guardado y los días de vacaciones de su calendario laboral (si existe).
+// Sin la migración 59 se usan los de este navegador (como antes).
+const lsParam = () => { try { return JSON.parse(localStorage.getItem("b10.costes.param") || "{}"); } catch(e){ return {}; } };
+function paramCostes(anio){
+  anio = +anio || R.anio; const D = R.data || {}, L = D.param || [], de = f => ({ diasVacAnio:+f.dias_vac_anio, diasVacMes:+f.dias_vac_mes, horasConvenio:+f.horas_convenio });
+  if (!D.paramTabla){ const x = lsParam(), y = x.porAnio && x.porAnio[anio]; return { ...PARAM_DEF, ...(y || x), porAnio:undefined, anio, origen:"navegador" }; }
+  const f = L.find(x => +x.anio === anio); if (f) return { ...de(f), anio, origen:"guardado" };
+  const pr = L.filter(x => +x.anio < anio).sort((a, b) => b.anio - a.anio)[0], cal = ((D.cal && D.cal.cals) || []).find(c => +c.anio === anio);
+  const P = { ...(pr ? de(pr) : PARAM_DEF), anio, origen:"heredado", de: pr ? +pr.anio : null, cal:false };
+  if (cal && +cal.dias_defecto > 0){ P.diasVacAnio = +cal.dias_defecto; P.cal = true; }
+  return P;
+}
+async function guardarParam(P){
+  const D = R.data, fila = { anio:P.anio, dias_vac_anio:P.diasVacAnio, dias_vac_mes:P.diasVacMes, horas_convenio:P.horasConvenio, actualizado:new Date().toISOString() };
+  if (!D.paramTabla){ const x = lsParam(); x.porAnio = x.porAnio || {}; x.porAnio[P.anio] = { diasVacAnio:P.diasVacAnio, diasVacMes:P.diasVacMes, horasConvenio:P.horasConvenio }; try { localStorage.setItem("b10.costes.param", JSON.stringify(x)); } catch(e){} render(); return; }
+  const q = await sch().from("param_costes").upsert(fila, { onConflict:"anio" }); if (q.error){ console.error(q.error); toast("No se han podido guardar los parámetros"); return; }
+  D.param = [...(D.param || []).filter(x => +x.anio !== P.anio), fila].sort((a, b) => a.anio - b.anio); toast(`Parámetros de ${P.anio} guardados`); render();
+}
 // coste anual estimado de una persona con la última nómina «limpia» hasta el final del año indicado
 function costeAnualRef(codigo, anio){
   const N = R.data.nomina.filter(n => n.codigo === codigo && n.base_cc > 0 && n.periodo <= `${anio}-12`).sort((a,b) => a.periodo < b.periodo ? -1 : 1); if (!N.length) return null;
@@ -654,7 +673,7 @@ function costeAnualRef(codigo, anio){
 const COMP = ["nom","ind","pro","ett","efin","vfin","cancVac","cancDias","ajVac","ajBolsa","ajDias","diasEf","imp","hEf","base","hPerm","hLibre","hBaja","cPerm","cLibre","cBaja","vacGen","vacDis","bolsaH"];
 const vacioC = () => Object.fromEntries(COMP.map(k => [k, 0]));
 function costesPuesto(M){
-  const D = R.data, PA = paramCostes(), filas = new Map(), anio = +M[0].slice(0,4), chCache = new Map(), det = new Map();
+  const D = R.data, anio = +M[0].slice(0,4), PA = paramCostes(anio), filas = new Map(), chCache = new Map(), det = new Map();
   const leaf = (pk, p, cod) => { const key = pk.k + "|" + (p ? p.id : "c" + cod); let h = filas.get(key); if (!h){ h = { pk, p: p || { id:"c" + cod, nombre:`${cod} (sin ficha)`, tipo_vinculo:"" }, v:M.map(vacioC) }; filas.set(key, h); } return h; };
   const sinFicha = { k:"sinficha", id:null, clas:null, dep:"Sin ficha", pue:"Sin puesto", ab:"—" };
   const refCache = new Map(), refDe = cod => { if (!refCache.has(cod)) refCache.set(cod, costeAnualRef(cod, anio)); return refCache.get(cod); };
@@ -781,11 +800,17 @@ const DATOS_IMP = [["imp","Coste imputado"],["coste","Coste de nómina y ETT (si
 function valDato(a, k){ return k === "coste" ? a.nom + a.ind + a.pro + a.ett : k === "hora" ? (a.hEf ? a.imp / a.hEf : null) : k === "noTrab" ? a.cPerm + a.cLibre + a.cBaja : a[k]; }
 // parámetros del coste: en la misma caja que el selector de indemnizaciones (la última de arriba), para ocupar menos altura
 function ctrlParam(box){
-  const PA = paramCostes(), c0 = box.lastChild && box.lastChild.classList && box.lastChild.classList.contains("ctrl") ? box.lastChild : null, c = c0 || el("div","ctrl");
+  const PA = paramCostes(R.anio), c0 = box.lastChild && box.lastChild.classList && box.lastChild.classList.contains("ctrl") ? box.lastChild : null, c = c0 || el("div","ctrl");
   if (c0){ const h = c0.querySelector(":scope > .hint"); if (h) h.remove(); }
-  const n = (k, st) => { const i = el("input"); i.type = "number"; i.step = st; i.min = "0"; i.value = String(PA[k]); i.style.width = "72px"; i.addEventListener("change", () => { const v = +i.value; if (v > 0){ PA[k] = v; guardarParam(); render(); } }); return i; };
-  const ayuda = `Vacaciones generadas: de alta desde el inicio del año, ${num1(Math.round(PA.diasVacAnio / 12 * 100) / 100)} días al mes (${num1(PA.diasVacAnio)} / 12, el ajuste cierra a cero en diciembre si se disfrutan todos); altas durante el año, ${num1(PA.diasVacMes)} días al mes. Proporcional a los días de alta del mes. Coste hora = coste anual estimado / ${eur(PA.horasConvenio)} h. La paga extra de junio se reparte mes a mes (prorrata de la nómina), igual que la de Navidad.`;
-  for (const [lab, k, st] of [["Vacaciones/año","diasVacAnio","0.5"],["Vacaciones/mes altas","diasVacMes","0.01"],["Horas convenio","horasConvenio","1"]]){ const f = flCtrl(lab, n(k, st)); f.title = ayuda; c.append(f); }
+  const ed = puedeCostes();
+  const n = (k, st) => { const i = el("input"); i.type = "number"; i.step = st; i.min = "0"; i.value = String(PA[k]); i.style.width = "72px"; i.disabled = !ed;
+    if (PA.origen === "heredado") i.style.fontStyle = "italic";
+    i.addEventListener("change", () => { const v = +i.value; if (v > 0) guardarParam({ ...PA, [k]:v }); else i.value = String(PA[k]); }); return i; };
+  const org = PA.origen === "guardado" ? `guardados para ${PA.anio}` : PA.origen === "heredado" ? `sin guardar para ${PA.anio}: se usan ${PA.de ? `los de ${PA.de}` : "los valores por defecto"}${PA.cal ? ` y los días de vacaciones del calendario laboral ${PA.anio}` : ""}. Al cambiar uno se guardan los tres para ${PA.anio}` : "guardados solo en este navegador (falta la migración 59)";
+  const ayuda = `Parámetros de ${PA.anio} (${org}). Cada año tiene los suyos: cambiarlos solo recalcula ${PA.anio}. Vacaciones generadas: de alta desde el inicio del año, ${num1(Math.round(PA.diasVacAnio / 12 * 100) / 100)} días al mes (${num1(PA.diasVacAnio)} / 12, el ajuste cierra a cero en diciembre si se disfrutan todos); altas durante el año, ${num1(PA.diasVacMes)} días al mes. Proporcional a los días de alta del mes. Coste hora = coste anual estimado / ${eur(PA.horasConvenio)} h. La paga extra de junio se reparte mes a mes (prorrata de la nómina), igual que la de Navidad.`;
+  for (const [lab, k, st] of [[`Vacaciones/año ${PA.anio}`,"diasVacAnio","0.5"],["Vacaciones/mes altas","diasVacMes","0.01"],["Horas convenio","horasConvenio","1"]]){ const f = flCtrl(lab, n(k, st)); f.title = ayuda; c.append(f); }
+  if (PA.origen !== "guardado"){ const w = el("span","hint", PA.origen === "heredado" ? "⚠ sin guardar" : "⚠ solo este navegador"); w.style.color = "var(--red)"; w.style.alignSelf = "center"; w.title = ayuda; c.append(w);
+    if (ed && PA.origen === "heredado"){ const b = el("button","btn small",`Guardar para ${PA.anio}`); b.type = "button"; b.title = `Guarda estos valores como parámetros de ${PA.anio}`; b.addEventListener("click", () => guardarParam(PA)); c.append(b); } }
   if (!c0) box.append(c);
 }
 function tabCostePuesto(box){
@@ -1022,7 +1047,7 @@ function tabAsientos(box){
 }
 function cuadreTrabajador(box, H, M, i0, hasta){
   const por = new Map(); for (const h of H){ if (!h.p || String(h.p.id).startsWith("c") || h.p.id === "ettsin") continue; let x = por.get(h.p.id); if (!x){ x = { p:h.p, H:[] }; por.set(h.p.id, x); } x.H.push(h); }
-  const PA = paramCostes(), anio = +M[0].slice(0,4);
+  const anio = +M[0].slice(0,4), PA = paramCostes(anio);
   const L = [...por.values()].filter(x => x.p.tipo_vinculo !== "ETT" && clasEn(x.p, M[i0]) === "M.O.D").sort((a, b) => a.p.nombre.localeCompare(b.p.nombre, "es"));
   const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; fijarCabecera(tw); const t = el("table","tbl fija"); t.style.width = "auto"; const hr = el("tr");
   for (const h of ["Trabajador","Coste hora","Coste del mes","Ajuste vacaciones","Ajuste bolsa","Ajuste días efectivos","Coste imputado","Horas efectivas","Prov. vacaciones acumulada","Días vac. pendientes","Prov. bolsa acumulada","Horas bolsa pendientes","Prov. días efectivos acumulada"]) hr.append(el("th", h === "Trabajador" ? null : "n", h)); t.append(el("thead")); t.tHead.append(hr);
