@@ -2,12 +2,13 @@
 // Panel con todas las cargas de ficheros de la app: qué fichero subir (nombre y hoja), dónde está, en qué módulo
 // se sube, qué otros módulos lo usan y cuándo se subió por última vez, con un semáforo de lo que toca actualizar.
 // El catálogo está en js/cargas.js. Lee los registros de carga que ya guarda cada módulo
-// (core.cargas y finanzas.cierre_cargas / margen_cargas / real_cargas / inv_cierres): no necesita migración.
+// (core.cargas y finanzas.cierre_cargas / margen_cargas / real_cargas): no necesita migración.
 import { sb, render, cabecera } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { CARGAS, UMBRALES, NO_SE_SUBEN } from "../cargas.js";
+import { cargarCal } from "./vaccal.js";
 
-const S = { datos:null, cargando:false, error:null, filtro:"todas", q:"", plegadas:new Set(), abiertas:new Set() };
+const S = { an:{ anio:null, datos:null, cargando:false, abierta:null }, datos:null, cargando:false, error:null, filtro:"todas", q:"", plegadas:new Set(), abiertas:new Set() };
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const ESTADOS = { ok:["Al día","ok"], rev:["Revisar","warn"], atr:["Atrasada","bad"], sin:["Sin datos","bad"], info:["Informativo","neutral"] };
 const DIA = 86400000;
@@ -22,21 +23,18 @@ async function cargar(){
   S.cargando = true; S.error = null; render();
   try {
     const fz = () => sb.schema("finanzas"), tipos = CARGAS.filter(c => c.fuente.t === "cargas").map(c => c.fuente.tipo);
-    const [c, ci, ma, re, us, iv] = await Promise.all([
+    const [c, ci, ma, re, us] = await Promise.all([
       sb.schema("core").from("cargas").select("id,tipo,fichero,periodo,filas,fecha_datos,cargado_en,cargado_por").eq("estado","ok").in("tipo", tipos).order("cargado_en", { ascending:false }).limit(3000),
       fz().from("cierre_cargas").select("anio,fichero,hasta_mes,filas,cargado_en,cargado_por"),
       fz().from("margen_cargas").select("anio,fichero,hasta_mes,filas,cargado_en,cargado_por"),
       fz().from("real_cargas").select("anio,fichero,hasta_mes,filas,cargado_en"),
       sb.schema("core").from("usuarios").select("id,nombre,email"),
-      fz().from("inv_cierres").select("mes,fichero,filas,cargado_en,cargado_por"),
     ]);
     if (c.error) throw c.error;
     const anual = r => (r.error ? [] : r.data || []).map(x => ({ ...x, periodo:String(x.anio) })).sort((a, b) => b.anio - a.anio);
-    // Inventario: una fila por mes cerrado (se trata como «último mes con datos»)
-    const inv = (iv.error ? [] : iv.data || []).map(x => ({ ...x, anio:+x.mes.slice(0,4), hasta_mes:+x.mes.slice(5,7), periodo:x.mes.slice(0,7) })).sort((a, b) => b.mes.localeCompare(a.mes));
-    S.datos = { cargas:c.data || [], cierre:anual(ci), margen:anual(ma), real:anual(re), inventario:inv,
+    S.datos = { cargas:c.data || [], cierre:anual(ci), margen:anual(ma), real:anual(re),
       usuarios:new Map((us.data || []).map(u => [u.id, u.nombre || u.email])),
-      avisos:[ci.error && "cierres", ma.error && "márgenes", re.error && "real de presupuestos", iv.error && "inventario"].filter(Boolean) };
+      avisos:[ci.error && "cierres", ma.error && "márgenes", re.error && "real de presupuestos"].filter(Boolean) };
   } catch (e){ S.error = e.message || String(e); }
   S.cargando = false; render();
 }
@@ -93,6 +91,87 @@ function copiar(txt){
   else toast(txt);
 }
 
+// ---------- Preparar el año nuevo ----------
+// Lista de lo que hay que dejar preparado en cada módulo antes de empezar un año. Comprueba los datos en Supabase
+// (calendario, festivos, cierre, parámetros de coste, vacaciones pendientes, presupuesto y nóminas); lo que no se
+// puede comprobar se marca a mano (se guarda en este navegador).
+const anioObjetivo = () => { const h = new Date(); return h.getMonth() >= 9 ? h.getFullYear() + 1 : h.getFullYear(); };
+const lsAn = Y => { try { return JSON.parse(localStorage.getItem("b10.anionuevo." + Y) || "{}"); } catch(e){ return {}; } };
+async function cargarAnio(Y){
+  const A = S.an; A.cargando = true; A.anio = Y; render();
+  const rr = () => sb.schema("rrhh"), lee = async f => { try { const r = await f(); return r.error ? { error:r.error.message } : { data:r.data || [] }; } catch(e){ return { error:e.message || String(e) }; } };
+  let cal = null; try { cal = await cargarCal(); } catch(e){ cal = null; }
+  const [par, pto, nom, nomPrev] = await Promise.all([
+    lee(() => rr().from("param_costes").select("*").in("anio", [Y - 1, Y])),
+    lee(() => sb.schema("finanzas").from("presupuestos").select("id,nombre,es_base,oficial").eq("anio", Y)),
+    lee(() => rr().from("nomina_mensual").select("periodo").gte("periodo", `${Y}-01-01`).lte("periodo", `${Y}-12-31`).limit(1)),
+    lee(() => rr().from("nomina_mensual").select("periodo").gte("periodo", `${Y - 1}-12-01`).lte("periodo", `${Y - 1}-12-31`).limit(1)),
+  ]);
+  A.datos = { Y, cal, par, pto, nom, nomPrev }; A.cargando = false; render();
+}
+function checkAnio(Y){
+  const D = S.an.datos, M = lsAn(Y), C = D.cal, it = [];
+  const add = (id, area, que, estado, det, ruta, manual) => it.push({ id, area, que, estado, det, ruta, manual });
+  if (!C) add("cal","Personas","Calendario laboral","sin","No se ha podido leer (hace falta el permiso «Vacaciones» o «Costes de personal»).","vacaciones");
+  else {
+    const vc = C.cals.find(c => +c.anio === Y), cl = C.cl.filter(c => +c.anio === Y), fe = C.fest.filter(f => +f.anio === Y), cie = C.cd.filter(d => d.tipo === "Cierre" && String(d.fecha).startsWith(Y + "-"));
+    add("cal","Personas",`Calendario laboral ${Y}`, vc && cl.length ? "ok" : vc ? "rev" : "atr",
+      vc ? `Creado: ${num(vc.dias_defecto)} días de vacaciones; calendarios: ${cl.map(c => c.codigo).join(", ") || "ninguno"}.` : `Sin crear. En Vacaciones › Calendario laboral, «Nuevo año» copia el de ${Y - 1}.`, "vacaciones");
+    const tipos = t => fe.filter(f => f.tipo === t).length, loc = tipos("Local");
+    add("fest","Personas",`Festivos ${Y}`, !fe.length ? "atr" : loc ? "ok" : "rev",
+      fe.length ? `${fe.length} festivos (nacionales ${tipos("Nacional")}, autonómicos ${tipos("Autonómico")}, locales ${loc}, empresa ${tipos("Empresa")}).${loc ? "" : " Faltan los locales de Náquera."}` : "Sin festivos.", "vacaciones");
+    add("cierre","Personas",`Cierre de empresa y turnos ${Y}`, cie.length ? "ok" : "rev",
+      cie.length ? `${cie.length} días de cierre marcados.` : "No hay días de cierre marcados (si la empresa cierra en agosto, márcalos en el calendario).", "vacaciones");
+    const sa = C.saldos.filter(x => +x.anio === Y), conAnt = sa.filter(x => +x.dias_anteriores > 0).length;
+    add("vac","Personas",`Vacaciones pendientes de ${Y - 1}`, sa.length ? "ok" : "rev",
+      sa.length ? `${sa.length} personas con saldo en ${Y}; ${conAnt} con días de años anteriores.` : `Sin traspasar. Al cerrar ${Y - 1}: «Traspasar pendientes de ${Y - 1}» en el calendario ${Y}.`, "vacaciones");
+  }
+  const P = D.par;
+  if (P.error) add("par","Personas",`Parámetros de coste ${Y}`,"rev", /param_costes/.test(P.error) || /does not exist|schema cache/.test(P.error) ? "Falta la migración 59 (parámetros por año)." : "No se han podido leer: " + P.error, "personas-costes");
+  else { const f = P.data.find(x => +x.anio === Y), pr = P.data.find(x => +x.anio === Y - 1);
+    add("par","Personas",`Parámetros de coste ${Y}`, f ? "ok" : "rev",
+      f ? `${num(f.dias_vac_anio)} días de vacaciones/año, ${num(f.dias_vac_mes)}/mes en altas, ${num(f.horas_convenio)} h de convenio.` : `Sin guardar: se usarán ${pr ? `los de ${Y - 1}` : "los valores por defecto"} con los días de vacaciones del calendario. Revísalos en Costes de personal › Imputación por puesto y pulsa «Guardar para ${Y}».`, "personas-costes"); }
+  add("secc","Personas",`Sección (M.O.D / M.O.I / M.O.E) de cada persona`, M.secc ? "ok" : "rev", "Revisar en las fichas antes de cargar la nómina de enero; al cambiarla, indicar desde qué mes.", "datos", true);
+  add("pte","Personas","Personas «Pendiente de asignar» en la M.O.D", M.pte ? "ok" : "rev", "Asignarles su puesto para que el coste se reparta bien.", "datos", true);
+  const T = D.pto;
+  if (T.error) add("pto","Finanzas",`Presupuesto ${Y}`,"rev","No se ha podido leer (hace falta el permiso «Presupuestos»).","presupuestos");
+  else { const o = T.data.find(x => x.oficial), b = T.data.find(x => x.es_base);
+    add("pto","Finanzas",`Presupuesto ${Y}`, o ? "ok" : T.data.length ? "rev" : "atr", T.data.length ? `${T.data.length} presupuestos${b ? `; base «${b.nombre}»` : ""}${o ? `; oficial «${o.nombre}»` : "; ninguno marcado como oficial"}.` : "Sin crear.", "presupuestos"); }
+  const pv = D.nomPrev, n = D.nom;
+  add("nomdic","Personas",`Nómina de diciembre de ${Y - 1}`, pv.error ? "rev" : pv.data.length ? "ok" : "rev", pv.error ? "No se ha podido leer." : pv.data.length ? "Cargada: el año se puede cerrar (ajustes a cero)." : "Sin cargar todavía.", "personas-costes");
+  add("nomene","Personas",`Primera nómina de ${Y}`, n.error ? "rev" : n.data.length ? "ok" : "info", n.error ? "No se ha podido leer." : n.data.length ? "Cargada." : `El año ${Y} aparece solo al cargar la nómina de enero.`, "personas-costes");
+  add("fich","Ficheros",`Ficheros de ${Y} (cierres, márgenes, real de presupuestos…)`, "info", "No hay que prepararlos: el año aparece al subir su primer fichero; el semáforo de abajo avisa si falta el de " + Y + ".", null);
+  add("conv","Personas",`Convenio ${Y}: horas anuales y días de vacaciones`, M.conv ? "ok" : "rev", "Comprobar si cambian; si cambian, ajustar los parámetros de coste y el calendario.", "personas-costes", true);
+  return it;
+}
+function tarjetaAnio(box){
+  const A = S.an, Y = A.anio || anioObjetivo();
+  if (!A.datos && !A.cargando || (A.datos && A.datos.Y !== Y && !A.cargando)){ cargarAnio(Y); }
+  const d = el("details","card act-anio"); d.open = A.abierta == null ? new Date().getMonth() >= 9 || new Date().getMonth() === 0 : A.abierta;
+  d.addEventListener("toggle", () => { A.abierta = d.open; });
+  const it = A.datos && A.datos.Y === Y ? checkAnio(Y) : null, mal = it ? it.filter(x => x.estado === "rev" || x.estado === "atr" || x.estado === "sin").length : null;
+  const sm = el("summary"); sm.append(el("b",null,`Preparar el año nuevo ${Y}`), el("small",null, it ? (mal ? ` · ${mal} por revisar` : " · todo preparado") : " · comprobando…")); d.append(sm);
+  const c = el("div","ctrl"), seg = el("div","seg"), h = new Date().getFullYear();
+  for (const y of [h, h + 1]){ const b = el("button",null,String(y)); b.type = "button"; b.setAttribute("aria-pressed", String(y === Y)); b.addEventListener("click", () => { A.anio = y; A.datos = null; cargarAnio(y); }); seg.append(b); }
+  const fs = el("div","fld"); fs.append(el("span",null,"Año"), seg); c.append(fs);
+  const rb = el("button","btn small","Volver a comprobar"); rb.type = "button"; rb.addEventListener("click", () => cargarAnio(Y)); c.append(rb); d.append(c);
+  if (!it){ d.append(el("p","hint","Comprobando los datos del año…")); box.append(d); return; }
+  const t = el("table","tbl"); t.style.width = "auto"; const hr = el("tr"); for (const x of ["","Área","Qué","Situación","Dónde"]) hr.append(el("th",null,x)); t.append(el("thead")); t.tHead.append(hr);
+  const tb = el("tbody"), M = lsAn(Y);
+  for (const x of it){
+    const tr = el("tr"), [et, ec] = ESTADOS[x.estado], t0 = el("td");
+    if (x.manual){ const cb = el("input"); cb.type = "checkbox"; cb.checked = !!M[x.id]; cb.title = "Marcar como hecho (se guarda en este navegador)";
+      cb.addEventListener("change", () => { const m = lsAn(Y); m[x.id] = cb.checked; try { localStorage.setItem("b10.anionuevo." + Y, JSON.stringify(m)); } catch(e){} render(); }); t0.append(cb); }
+    t0.append(" ", el("span","tag " + ec, x.manual && x.estado === "rev" ? "Pendiente" : x.manual ? "Hecho" : et)); tr.append(t0);
+    const tq = el("td"); tq.append(el("b",null,x.que)); tr.append(el("td",null,x.area), tq, el("td",null,x.det));
+    const t4 = el("td"); if (x.ruta){ const a = el("a",null,{ vacaciones:"Vacaciones", "personas-costes":"Costes de personal", datos:"Introducción de datos", presupuestos:"Presupuestos" }[x.ruta] || x.ruta); a.href = "#" + x.ruta; t4.append(a); } tr.append(t4);
+    tb.append(tr);
+  }
+  t.append(tb); const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; tw.append(t); d.append(tw);
+  d.append(el("p","hint",`Se comprueba solo con los datos de la app. Las casillas son para lo que no se puede comprobar (se guardan en este navegador). A partir de octubre se propone el año siguiente.`));
+  box.append(d);
+}
+
 export function renderActualizacion(app){
   document.title = "Actualización de datos: APP B10";
   cabecera(app, "Actualización de datos", "Qué fichero hay que subir en cada módulo, con qué nombre y de qué hoja, y cuándo se subió por última vez.", { txt:"Administración" });
@@ -126,6 +205,7 @@ export function renderActualizacion(app){
     kp("Toca actualizar", cuenta("rev"), "revisar", cuenta("rev") ? "warn" : "", cuenta("rev") ? "pend" : null),
     kp("Atrasadas o sin datos", cuenta("atr") + cuenta("sin"), cuenta("sin") ? `${cuenta("sin")} sin ninguna carga` : null, cuenta("atr") + cuenta("sin") ? "bad" : "", cuenta("atr") + cuenta("sin") ? "pend" : null));
   box.append(k);
+  tarjetaAnio(box);
   if (S.datos.avisos.length) box.append(el("p","hint","No se han podido leer los registros de: " + S.datos.avisos.join(", ") + "."));
 
   // Tabla agrupada por área (grupos plegables)
