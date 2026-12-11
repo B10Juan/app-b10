@@ -162,7 +162,7 @@ function afterMod(n,ref){if(!isPend(n)) toast(n.mod?`${ref}: modificación pendi
 function exportBtn(fn){const b=el("button","btn","Exportar a Excel"); b.addEventListener("click",fn); return b;}
 function renderHome(app){
   document.title="Planificador de compras de importación";
-  const h=el("header","top pad"); const b=el("div","brand"); const bk=el("a","back","‹ Planificador de compras"); bk.href="#planificador"; b.append(bk, el("h1",null,"Proveedores"), el("p",null,"Elige el proveedor que quieres revisar.")); h.append(b, stockBox(), exportBtn(exportHome)); app.append(h);
+  const h=el("header","top pad"); const b=el("div","brand"); const bk=el("a","back","‹ Planificador de compras"); bk.href="#planificador"; b.append(bk, el("h1",null,"Proveedores"), el("p",null,"Elige el proveedor que quieres revisar.")); h.append(b, stockBox()); if(state.canWrite){ const nb=el("button","btn primary","Nuevo proveedor"); nb.type="button"; nb.title="Dar de alta un proveedor con sus plazos y forma de pago"; nb.addEventListener("click",()=>openSupForm(null)); h.append(nb); } h.append(exportBtn(exportHome)); app.append(h);
   const g=el("div","suppliers pad");
   const ss=[...state.suppliers].sort((a,b)=>(prodsOf(b._id).length>0)-(prodsOf(a._id).length>0)||(a.sort||0)-(b.sort||0));
   if(!ss.length&&state.loaded.s) g.append(el("div","card empty","Todavía no hay proveedores dados de alta."));
@@ -193,7 +193,8 @@ function renderSupHeader(app,r){
   const h=el("header","top pad suphead"); const b=el("div","brand suptit");
   b.append(el("h1",null,s.name), el("span","supinfo",[s.razon&&s.razon!==s.name?s.razon+(s.codigo_ax?` (${s.codigo_ax})`:""):"",s.contacto?"Contacto: "+s.contacto:"",s.email||""].filter(Boolean).join(" · ")||"Sin datos de contacto"));
   const back=el("a","btn small supback","‹ Proveedores"); back.href="#proveedores"; back.title="Volver a la lista de proveedores";
-  h.append(b, back);
+  const db=el("button","btn small","Datos del proveedor"); db.type="button"; db.style.cssText="order:2;margin-left:auto;align-self:center"; back.style.marginLeft="0"; db.title=state.canWrite?"Ver o cambiar los datos del proveedor":"Ver los datos del proveedor"; db.addEventListener("click",()=>openSupForm(r.sid));
+  h.append(b, db, back);
   const pr=el("div","params");
   for(const [k,l,u] of PARAMS){const w=el("label","param"); w.append(l+" "); const i=el("input"); i.value=c[k]; i.inputMode="numeric"; i.disabled=!state.canWrite; i.setAttribute("aria-label",l); i.dataset.k="param-"+k;
     i.addEventListener("change",()=>{const v=num(i.value); if(!(v>=0)){i.value=c[k]; toast("Introduce un número válido"); return;} saveSup(r.sid,{[k]:v});}); w.append(i,el("span","u",u)); pr.append(w);}
@@ -755,7 +756,7 @@ async function cargar(){
   S.loading = true;
   try{
     const [pv, ap, pr, pe, st, fpg, nav, em] = await Promise.all([
-      sb.schema("maestros").from("proveedores").select("id,codigo_ax,nombre,nombre_corto,alias,moneda,grupo_compra,es_importacion,contacto,email,plazo_semanas,transito_semanas,despacho_semanas,forma_pago_id,cobertura_semanas"),
+      sb.schema("maestros").from("proveedores").select("id,codigo_ax,nombre,nombre_corto,alias,moneda,grupo_compra,es_importacion,contacto,email,telefono,pais,notas,plazo_semanas,transito_semanas,despacho_semanas,forma_pago_id,cobertura_semanas"),
       sb.schema("maestros").from("articulo_proveedor").select("id,articulo_id,proveedor_id,precio,moneda,uds_pallet,orden,ref_proveedor,clave_stock,a_extinguir,venta_media_semanal,stock_seguridad,stock_manual,descripcion,modelo,articulos(id,codigo_ax,descripcion,modelo,estado)").eq("planificar", true).range(0, 4999),
       sb.schema("compras").from("prevision_venta").select("articulo_proveedor_id,semana,unidades").gte("semana", key(today)).range(0, 9999),
       sb.schema("compras").from("pedidos").select("*").order("eta"),
@@ -782,7 +783,7 @@ async function cargar(){
     S.stockInfo = st.data[0] ? { fecha: st.data[0].fecha_stock, fichero: st.data[0].fichero, n: st.data.length } : null;
     const conProd = new Set(ap.data.map(a => a.proveedor_id));
     state.suppliers = pv.data.filter(p => conProd.has(p.id) || p.es_importacion).map(p => ({
-      _id:"prov-"+p.id, dbId:p.id, codigo_ax:p.codigo_ax, name:p.nombre_corto || p.nombre.replace(/@+$/,""), razon:p.nombre.replace(/@+$/,""), alias:p.alias, familia:p.grupo_compra || "", contacto:p.contacto || "", email:p.email || "",
+      _id:"prov-"+p.id, dbId:p.id, codigo_ax:p.codigo_ax, name:p.nombre_corto || p.nombre.replace(/@+$/,""), razon:p.nombre.replace(/@+$/,""), alias:p.alias, familia:p.grupo_compra || "", contacto:p.contacto || "", email:p.email || "", telefono:p.telefono || "", pais:p.pais || "", notas:p.notas || "", nombreCorto:p.nombre_corto || "", nombreAX:p.nombre, esImp:!!p.es_importacion,
       moneda:p.moneda || "EUR", plazo:p.plazo_semanas ?? 12, transito:p.transito_semanas ?? 5, despacho:p.despacho_semanas ?? 1,
       fpId:p.forma_pago_id || null, cobertura:p.cobertura_semanas ?? 8, horizonte:52, sort: conProd.has(p.id) ? 0 : 1 }));
     state.products = ap.data.filter(a => a.articulos).map(a => { const sx = a.clave_stock ? stock.get(a.clave_stock) : null; return {
@@ -1284,6 +1285,60 @@ async function cargarStock(file, btn){
 /* ===== Ficha de artículo: nuevo o existente ===== */
 let prodCtx = null;
 const PF = { codigo_ax:"pCode", model:"pModel", name:"pName", clave:"pClave", stock:"pStock", avg:"pAvg", ss:"pSS", pallet:"pPal", price:"pPrice" };
+/* ---------- Alta y datos de proveedores ---------- */
+function openSupForm(sid){
+  const s=sid?sup(sid):null, isNew=!s, ro=!state.canWrite, v=s||{};
+  let d=$("#dlgSupF"); if(d) d.remove();
+  d=el("dialog"); d.id="dlgSupF"; const f=el("form"); f.method="dialog"; d.append(f);
+  f.append(el("h2",null,isNew?"Nuevo proveedor":`Datos de ${s.name}`), el("p","sub",isNew?"Los campos con * son obligatorios. Los plazos y la forma de pago son los que usa el planificador para calcular cuándo lanzar cada pedido y cuándo pagarlo.":"Los plazos y la forma de pago también se pueden cambiar en la cabecera del proveedor."));
+  const sec=t=>{const h=el("h3",null,t); h.style.cssText="margin:14px 0 4px;font-size:14px;color:var(--steel)"; return h;};
+  const fld=(id,lab,val,o={})=>{const w=el("div","f"); const l=el("label",null,lab); l.htmlFor=id; const i=el(o.area?"textarea":"input"); i.id=id; if(o.area){ i.rows=2; i.style.cssText="border:1px solid var(--line-strong);border-radius:6px;padding:7px 10px;background:var(--surface-2);font:inherit;width:100%"; } if(o.type) i.type=o.type; if(o.num) i.inputMode="numeric"; if(o.ph) i.placeholder=o.ph; i.value=val==null?"":val; i.autocomplete="off"; i.disabled=ro||!!o.dis; w.append(l,i); if(o.hint){ const h=el("small","hint",o.hint); h.style.display="block"; w.append(h); } return w;};
+  const row=(...xs)=>{const r=el("div","f2"); r.append(...xs); return r;};
+  const selF=(id,lab,opts,val)=>{const w=el("div","f"); const l=el("label",null,lab); l.htmlFor=id; const s0=el("select"); s0.id=id; for(const [k,t] of opts){ const op=el("option",null,t); op.value=k; s0.append(op);} s0.value=val; s0.disabled=ro; w.append(l,s0); return w;};
+  f.append(sec("Identificación"),
+    row(fld("sfNombre","Razón social *",(v.nombreAX||v.razon||"")), fld("sfCorto","Nombre corto (el que se ve en el planificador)",v.nombreCorto||"",{ph:"Ej.: Gugu"})),
+    row(fld("sfCod","Código de proveedor en AX",v.codigo_ax||"",{ph:"Ej.: 00410",hint:isNew?"Si aún no está dado de alta en AX, déjalo vacío y complétalo después.":"",dis:!isNew&&!!v.codigo_ax}), fld("sfAlias","Alias o nombre comercial",v.alias||"")),
+    row(fld("sfPais","País",v.pais||"",{ph:"Ej.: China"}), selF("sfMon","Moneda de compra",[["EUR","Euros (EUR)"],["USD","Dólares (USD)"]],v.moneda||"EUR")),
+    row(fld("sfGrupo","Familia o grupo de compra",v.familia||"",{ph:"Ej.: Bañeras, Platos, Mamparas"}), selF("sfImp","Tipo de proveedor",[["1","Importación (aparece en el planificador)"],["0","Nacional / comunitario"]],isNew||v.esImp?"1":"0")),
+    sec("Contacto"),
+    row(fld("sfContacto","Persona de contacto",v.contacto||""), fld("sfEmail","Correo electrónico",v.email||"",{type:"email"})),
+    row(fld("sfTel","Teléfono",v.telefono||""), el("div")),
+    sec("Plazos (semanas)"),
+    row(fld("sfPlazo","Pedido a puerto (fabricación + tránsito) *",v.plazo??12,{num:1,hint:"Desde que se lanza el pedido hasta que llega a puerto (ETA)."}), fld("sfTrans","Tránsito marítimo *",v.transito??5,{num:1,hint:"Desde la carga en origen (ETD) hasta la llegada a puerto."})),
+    row(fld("sfDesp","Despacho y entrada en almacén *",v.despacho??1,{num:1,hint:"Desde la llegada a puerto hasta que entra en almacén."}), fld("sfCob","Cobertura por pedido *",v.cobertura??8,{num:1,hint:"Semanas de venta que debe cubrir cada pedido."})));
+  const fw=el("div","f"); const fl=el("label",null,"Forma de pago *"); let fpId=v.fpId||(state.formas[0]||{}).id||null;
+  const fs=selForma(fpId, id=>{ fpId=id; }, false); fs.disabled=ro; fs.id="sfFp"; fl.htmlFor="sfFp"; fw.append(fl,fs);
+  f.append(sec("Pago"), fw, sec("Notas"), fld("sfNotas","Observaciones",v.notas||"",{area:1,ph:"Condiciones especiales, MOQ, puerto de salida, incoterm…"}));
+  const err=el("span","err"); f.append(err);
+  const act=el("div","actions"), cc=el("button","btn",ro?"Cerrar":"Cancelar"); cc.type="button"; cc.addEventListener("click",()=>d.close()); act.append(cc);
+  const ok=el("button","btn primary",isNew?"Crear proveedor":"Guardar"); if(!ro) act.append(ok); f.append(act);
+  f.addEventListener("submit",async ev=>{
+    ev.preventDefault(); if(ro) return; err.textContent="";
+    const g=id=>$("#"+id).value.trim(), nn=id=>{const x=g(id); return x===""?NaN:Number(x);};
+    const nombre=g("sfNombre"); if(!nombre){ err.textContent="Falta la razón social."; $("#sfNombre").focus(); return; }
+    const nums={plazo_semanas:nn("sfPlazo"),transito_semanas:nn("sfTrans"),despacho_semanas:nn("sfDesp"),cobertura_semanas:nn("sfCob")};
+    for(const [k,x] of Object.entries(nums)) if(!Number.isInteger(x)||x<0){ err.textContent="Los plazos tienen que ser números enteros de semanas (0 o más)."; return; }
+    if(nums.transito_semanas>nums.plazo_semanas){ err.textContent="El tránsito no puede ser mayor que el plazo de pedido a puerto (el tránsito está incluido en él)."; return; }
+    if(nums.cobertura_semanas<1){ err.textContent="La cobertura por pedido tiene que ser de al menos 1 semana."; return; }
+    const email=g("sfEmail"); if(email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ err.textContent="El correo electrónico no parece válido."; return; }
+    if(!fpId){ err.textContent="Elige la forma de pago."; return; }
+    const cod=g("sfCod").toUpperCase()||null;
+    if(isNew&&cod&&state.suppliers.some(x=>(x.codigo_ax||"").toUpperCase()===cod)){ err.textContent=`Ya existe un proveedor con el código ${cod}.`; return; }
+    const row=Object.assign({ nombre, nombre_corto:g("sfCorto")||null, alias:g("sfAlias")||null, pais:g("sfPais")||null, moneda:$("#sfMon").value, es_importacion:$("#sfImp").value==="1", grupo_compra:g("sfGrupo")||null,
+      contacto:g("sfContacto")||null, email:email||null, telefono:g("sfTel")||null, forma_pago_id:fpId, notas:g("sfNotas")||null }, nums);
+    if(isNew||!v.codigo_ax) row.codigo_ax=cod;
+    ok.disabled=true; ok.textContent="Guardando…";
+    try{
+      let id=v.dbId;
+      if(isNew){ const r=chk(await sb.schema("maestros").from("proveedores").insert(row).select("id").single()); id=r.data.id; }
+      else chk(await sb.schema("maestros").from("proveedores").update(row).eq("id", v.dbId));
+      d.close(); toast(isNew?`Proveedor ${row.nombre_corto||nombre} creado`:"Datos del proveedor guardados"); await cargar();
+      if(isNew&&row.es_importacion) location.hash="#prov-"+id;
+      else if(isNew) toast("Creado como proveedor nacional: aparecerá en el planificador cuando le asignes artículos.");
+    }catch(e){ console.error(e); err.textContent=e&&e.code==="23505"?"Ya existe un proveedor con ese código de AX.":msgErr(e); ok.disabled=false; ok.textContent=isNew?"Crear proveedor":"Guardar"; }
+  });
+  document.body.append(d); d.addEventListener("close",()=>d.remove()); d.showModal(); setTimeout(()=>$(isNew?"#sfNombre":"#sfContacto").focus(),30);
+}
 function openProd(p, sid){
   const isNew = !p; prodCtx = { p, sid, isNew };
   $("#prodTitle").textContent = isNew ? `Nuevo artículo de ${sup(sid).name}` : p.name;
