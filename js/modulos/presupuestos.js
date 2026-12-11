@@ -48,7 +48,13 @@ export function calcPersona(l, p){
 // Ventas: anual repartido por meses según los días laborables; reparto por unidad de negocio en % (vacío = resto)
 export function calcVentas(V){
   const anual = V.v ? V.v.importe_anual : 0, dias = V.v ? V.v.dias : Array(12).fill(0), td = sum(dias, x => x);
-  const peso = dias.map(d => td ? d / td : 1 / 12), meses = peso.map(w => anual * w);
+  // Reparto por meses: estacionalidad (calculada con las ventas reales de los dos años anteriores, o escrita a mano) o días laborables
+  const reparto = V.v && V.v.reparto === "dias" ? "dias" : "estacional";
+  const pctDias = dias.map(d => td ? d / td * 100 : 100 / 12), pctCalc = V.est && V.est.ok ? V.est.calc : null, ov = V.v && V.v.estac_pct;
+  let pctAplic = null, sumaPct = null, estacional = false;
+  if (reparto === "estacional"){ const a = Array.from({ length:12 }, (_, i) => ov && ov[i] != null ? +ov[i] : pctCalc ? pctCalc[i] : null);
+    if (a.every(x => x != null)){ pctAplic = a; sumaPct = sum(a, x => x); estacional = sumaPct > 0; } }
+  const peso = estacional ? pctAplic.map(x => x / sumaPct) : dias.map(d => td ? d / td : 1 / 12), meses = peso.map(w => anual * w);
   const hijos = pid => V.uen.filter(u => (u.padre_id ?? null) === pid);
   const nodos = [], avisos = [];
   const baja = (pid, frac, niv) => {
@@ -64,15 +70,37 @@ export function calcVentas(V){
     }
   };
   baja(null, 1, 0);
-  return { anual, dias, td, peso, meses, nodos, avisos };
+  return { anual, dias, td, peso, meses, nodos, avisos, reparto, estacional, pctDias, pctCalc, pctAplic, sumaPct, aMano: !!(ov && ov.some(x => x != null)), sinDatos: reparto === "estacional" && !estacional };
 }
 // Gastos variables sobre ventas (consumo, M.O.D): ventas brutas del mes × %, o el importe puesto a mano en el mes
 export const VARIABLES = [["consumo","Consumos"],["mod","M.O.D · mano de obra directa (con ETT)"],["transporte","Transportes de ventas"],["comision","Comisiones"],["promocion","Promociones"]];
 export function calcVariable(V, k){
   const CV = calcVentas(V), pct = V.v ? V.v[k + "_pct"] : null, ov = V.v ? V.v[k + "_mes"] : null;
-  const def = CV.meses.map(m => pct == null ? 0 : m * pct / 100), porMes = def.map((d, i) => ov && ov[i] != null ? ov[i] : d);
+  const fijo = k === "mod" && V.v && V.v.mod_reparto === "fijo";   // M.O.D fija: coste anual / 12 (la plantilla no sube y baja cada mes)
+  const def = fijo ? Array(12).fill(pct == null ? 0 : CV.anual * pct / 100 / 12) : CV.meses.map(m => pct == null ? 0 : m * pct / 100), porMes = def.map((d, i) => ov && ov[i] != null ? ov[i] : d);
   const anual = sum(porMes, x => x);
-  return { pct, def, porMes, anual, ventas:CV.meses, ventasAnual:CV.anual, aMano: !!(ov && ov.some(x => x != null)), hay: pct != null || !!(ov && ov.some(x => x != null)) };
+  return { pct, fijo, def, porMes, anual, ventas:CV.meses, ventasAnual:CV.anual, aMano: !!(ov && ov.some(x => x != null)), hay: pct != null || !!(ov && ov.some(x => x != null)) };
+}
+// Estacionalidad de las ventas: % de cada mes con las ventas brutas reales (cuentas 700-705) de los años indicados.
+// Año completo: ventas del mes / ventas del año. Año en curso (cerrado hasta el mes h): los meses 1..h se reparten el peso que
+// esos meses tienen en los años completos, en proporción a sus ventas; los meses que faltan no cuentan. % calculado = media de
+// los años con dato en ese mes, llevado a sumar 100.
+export function calcEstacionalidad(filas, hastaDe, anios){
+  const Y = anios.map(a => { const m = Array(12).fill(0); let hay = false, ult = 0;
+    for (const x of filas) if (x.anio === a){ m[x.mes - 1] += x.importe; hay = true; if (Math.abs(x.importe) > 0.5) ult = Math.max(ult, x.mes); }
+    return { anio:a, ventas:m, hasta: Math.min(12, hastaDe(a) || ult), hay }; }).filter(y => y.hay && y.hasta > 0);
+  const comp = Y.filter(y => y.hasta === 12);
+  for (const y of comp){ const t = sum(y.ventas, x => x); y.total = t; y.pct = y.ventas.map(v => t ? v / t * 100 : null); }
+  const ref = comp.length ? Array.from({ length:12 }, (_, i) => sum(comp, y => y.pct[i]) / comp.length) : null;
+  for (const y of Y.filter(y => y.hasta < 12)){
+    const parte = sum(y.ventas.slice(0, y.hasta), x => x); y.total = parte; y.parcial = true;
+    y.pctParte = y.ventas.map((v, i) => i < y.hasta && parte ? v / parte * 100 : null);
+    y.pesoRef = ref ? sum(ref.slice(0, y.hasta), x => x) : null;
+    y.pct = ref ? y.pctParte.map(v => v == null ? null : v * y.pesoRef / 100) : null;
+  }
+  const media = Array.from({ length:12 }, (_, i) => { const v = Y.filter(y => y.pct && y.pct[i] != null).map(y => y.pct[i]); return v.length ? sum(v, x => x) / v.length : null; });
+  const ok = media.every(x => x != null), tm = ok ? sum(media, x => x) : 0;
+  return { anios:Y, media, calc: ok && tm ? media.map(x => x / tm * 100) : null, ok: ok && tm > 0 };
 }
 export const mesesDef = (mes, meses) => Array.from({ length:12 }, (_, i) => mes * Math.max(0, Math.min(1, (+meses || 0) - i)));
 export function calcGasto(g, p, dets){
@@ -87,7 +115,7 @@ const numRow = (r, ks) => { for (const k of ks) if (r[k] != null) r[k] = +r[k]; 
 const arrN = a => Array.isArray(a) ? a.map(x => x == null ? null : +x) : null;
 // Fila de pto_ventas con los números convertidos
 const normVentas = x => ({ ...x, importe_anual:+x.importe_anual || 0, dias:(x.dias || []).map(d => +d || 0), consumo_pct:nz(x.consumo_pct), consumo_mes:arrN(x.consumo_mes), mod_pct:nz(x.mod_pct), mod_mes:arrN(x.mod_mes),
-  transporte_pct:nz(x.transporte_pct), transporte_mes:arrN(x.transporte_mes), comision_pct:nz(x.comision_pct), comision_mes:arrN(x.comision_mes), promocion_pct:nz(x.promocion_pct), promocion_mes:arrN(x.promocion_mes), amort_anual:nz(x.amort_anual), extra_mes:arrN(x.extra_mes) });
+  transporte_pct:nz(x.transporte_pct), transporte_mes:arrN(x.transporte_mes), comision_pct:nz(x.comision_pct), comision_mes:arrN(x.comision_mes), promocion_pct:nz(x.promocion_pct), promocion_mes:arrN(x.promocion_mes), amort_anual:nz(x.amort_anual), extra_mes:arrN(x.extra_mes), estac_pct:arrN(x.estac_pct) });
 async function cargarLista(){
   P.loading = true;
   try{
@@ -129,9 +157,11 @@ async function cargarDet(id){
     }
     const det = new Map(); for (const x of d.data){ numRow(x, ["importe_anual"]); if (!det.has(x.gasto_id)) det.set(x.gasto_id, []); det.get(x.gasto_id).push(x); }
     try { await cargarReal([p.anio - 2, p.anio - 1]); } catch(e){ console.warn("Sin datos reales", e); }
+    let est = null;
+    try { est = await cargarEstacionalidad(p.anio); } catch(e){ console.warn("Sin ventas reales para la estacionalidad", e); est = { ok:false, error:true, anios:[] }; }
     const [vv, vu] = await Promise.all([fz().from("pto_ventas").select("*").eq("presupuesto_id", id).maybeSingle(), fz().from("pto_ventas_uen").select("*").eq("presupuesto_id", id).order("orden").order("id")]);
     if (vv.error) throw vv.error; if (vu.error) throw vu.error;
-    const ventas = { v: vv.data ? normVentas(vv.data) : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
+    const ventas = { v: vv.data ? normVentas(vv.data) : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])), est };
     P.det.set(id, { p, ventas, gastos:g.data.map(x => { numRow(x, ["base_anual","pct","importe_manual"]); x.distrib = x.distrib || "constante"; x.distrib_pct = Array.isArray(x.distrib_pct) ? x.distrib_pct.map(v => v == null ? null : +v) : null; return x; }), detalle:det, personas, totales, base });
   } catch(e){ console.error(e); toast("No se ha podido cargar el presupuesto."); P.det.set(id, { error:true }); }
   finally { P.cargando.delete(id); render(); }
@@ -533,14 +563,20 @@ function tabVariables(box, D){
     const h = el("h3","pto-h3"); h.append(tg, document.createTextNode(lab)); cab.append(h);
     const fp = el("div","fld"), ip = el("input","pin pin-s"); ip.value = C.pct == null ? "" : eur(C.pct, 2).replace(/,00$/, ""); ip.placeholder = "%"; ip.disabled = !ed; ip.dataset.k = "vp-" + k;
     ip.addEventListener("change", () => { const n = parseNum(ip.value); if (Number.isNaN(n) || (n != null && (n < 0 || n > 100))){ toast("Porcentaje entre 0 y 100"); ip.value = C.pct == null ? "" : eur(C.pct, 2); return; } guardarVentas(D, { [k + "_pct"]:n }); });
-    fp.append(el("span",null,"% sobre ventas brutas"), ip); cab.append(fp, el("span","pto-cnt", `${lab.split(" ·")[0]} ${p.anio}: ${eur(C.anual)} € · ${C.ventasAnual ? eur(C.anual / C.ventasAnual * 100, 2) : "0"} % de las ventas`));
+    fp.append(el("span",null,"% sobre ventas brutas"), ip); cab.append(fp);
+    if (k === "mod"){ const fm = el("div","fld"), sgm = el("div","seg");
+      for (const [v, t2, tt] of [["ventas","Según las ventas del mes","Cada mes = ventas del mes × %"],["fijo","Fijo: anual / 12","Coste anual (ventas anuales × %) / 12: la plantilla de fábrica no sube y baja de un mes a otro"]]){
+        const b = el("button", null, t2); b.type = "button"; b.title = tt; const on = (C.fijo ? "fijo" : "ventas") === v; b.setAttribute("aria-pressed", String(on)); b.disabled = !ed && !on;
+        if (ed) b.addEventListener("click", () => { if (!on) guardarVentas(D, { mod_reparto:v }); }); sgm.append(b); }
+      fm.append(el("span",null,"Reparto mensual"), sgm); cab.append(fm); }
+    cab.append(el("span","pto-cnt", `${lab.split(" ·")[0]} ${p.anio}: ${eur(C.anual)} € · ${C.ventasAnual ? eur(C.anual / C.ventasAnual * 100, 2) : "0"} % de las ventas`));
     sec.append(cab);
     if (plg) continue;
     const w = el("div","tblwrap"), t = el("table","tbl pto-meses pto-ven"); w.append(t);
     const hr = el("tr"); for (const x of ["Concepto", ...MESC, "Total"]) hr.append(el("th", x === "Concepto" ? null : "n", x)); t.createTHead().append(hr);
     const tb = el("tbody"); t.append(tb);
     const r1 = el("tr"); r1.append(el("td","pto-desc2","Ventas brutas")); for (const m of C.ventas) r1.append(el("td","n pto-desc2",eur(m))); r1.append(el("td","n pto-desc2",eur(C.ventasAnual))); tb.append(r1);
-    const r2 = el("tr"); r2.append(el("td","pto-desc2",`Calculado (${C.pct == null ? "sin %" : eur(C.pct, 2).replace(/,00$/, "") + " %"})`)); for (const d of C.def) r2.append(el("td","n pto-desc2",eur(d))); r2.append(el("td","n pto-desc2",eur(sum(C.def, x => x)))); tb.append(r2);
+    const r2 = el("tr"); r2.append(el("td","pto-desc2",`Calculado (${C.pct == null ? "sin %" : eur(C.pct, 2).replace(/,00$/, "") + " %" + (C.fijo ? " × ventas anuales / 12" : "")})`)); for (const d of C.def) r2.append(el("td","n pto-desc2",eur(d))); r2.append(el("td","n pto-desc2",eur(sum(C.def, x => x)))); tb.append(r2);
     const r3 = el("tr","wk"); r3.append(el("td",null,`Presupuesto ${p.anio}`));
     C.porMes.forEach((v, i) => { const td = el("td","n"), mano = V.v && V.v[k + "_mes"] && V.v[k + "_mes"][i] != null;
       if (ed){ const ii = el("input","pin pin-m" + (mano ? " pto-propio" : "")); ii.style.width = "78px"; ii.value = eur(v); ii.dataset.k = `vm-${k}${i}`; ii.title = "Vacío = el calculado";
@@ -554,7 +590,7 @@ function tabVariables(box, D){
     sec.append(w);
     if (ed && C.aMano){ const bq = el("button","btn small","Volver al calculado en todos los meses"); bq.addEventListener("click", () => guardarVentas(D, { [k + "_mes"]:null })); const bb = el("div","pto-dbar"); bb.append(bq); sec.append(bb); }
   }
-  box.append(el("p","hint",`Cada mes = ventas brutas del mes (pestaña Ventas) × %. Puedes escribir otro importe en cualquier mes (queda en azul); vacío = el calculado. Transportes, comisiones y promociones son los costes de ventas del resumen analítico.`));
+  box.append(el("p","hint",`Cada mes = ventas brutas del mes (pestaña Ventas) × %; la M.O.D puede ir fija (ventas anuales × % / 12), porque la plantilla de fábrica se dimensiona para el año. Puedes escribir otro importe en cualquier mes (queda en azul); vacío = el calculado. Transportes, comisiones y promociones son los costes de ventas del resumen analítico.`));
 }
 
 // ---------- Ventas: anual × días laborables de cada mes; reparto por unidad de negocio ----------
@@ -563,7 +599,14 @@ function tabVentas(box, D){
   const guardarV = patch => guardarVentas(D, patch);
   const ctl = el("div","ctrl"), fa = el("div","fld"), ia = el("input","pin"); ia.value = eur(C.anual, 2); ia.disabled = !ed; ia.dataset.k = "pto-vanual"; ia.style.width = "140px";
   ia.addEventListener("change", () => { const n = parseNum(ia.value); if (n == null || Number.isNaN(n)){ toast("Importe mal escrito"); ia.value = eur(C.anual, 2); return; } guardarV({ importe_anual:n }); });
-  fa.append(el("span",null,`Ventas ${p.anio} (anual)`), ia); ctl.append(fa); box.append(ctl);
+  fa.append(el("span",null,`Ventas ${p.anio} (anual)`), ia); ctl.append(fa);
+  // Reparto mensual: estacionalidad de las ventas reales (por defecto) o días laborables
+  const fr = el("div","fld"), sg = el("div","seg");
+  for (const [v, t2, tt] of [["estacional",`Estacionalidad (ventas ${p.anio - 2} y ${p.anio - 1})`,"% de cada mes calculado con las ventas brutas reales; se puede cambiar a mano"],["dias","Días laborables","Ventas del mes = anual × días laborables del mes / días del año"]]){
+    const b = el("button", null, t2); b.type = "button"; b.title = tt; b.setAttribute("aria-pressed", String(C.reparto === v)); b.disabled = !ed && C.reparto !== v;
+    if (ed) b.addEventListener("click", () => { if (C.reparto !== v) guardarV({ reparto:v }); }); sg.append(b); }
+  fr.append(el("span",null,"Reparto mensual de las ventas"), sg); ctl.append(fr); box.append(ctl);
+  if (C.sinDatos) box.append(el("p","pto-aviso", D.ventas.est && D.ventas.est.error ? "No se han podido leer las ventas reales para calcular la estacionalidad: de momento se reparte por días laborables." : `No hay ventas reales suficientes de ${p.anio - 2} y ${p.anio - 1} (cuentas 700-705 de los cierres) para calcular la estacionalidad: de momento se reparte por días laborables. Puedes escribir el % de cada mes.`));
   const w = el("div","tblwrap"), t = el("table","tbl pto-meses pto-ven"); w.append(t);
   const hr = el("tr"); for (const h of ["", "%", ...MESC, "Total", ""]) hr.append(el("th", h && h !== "" ? "n" : null, h)); hr.firstChild.textContent = "Concepto"; t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
@@ -573,7 +616,33 @@ function tabVentas(box, D){
       ip.addEventListener("change", () => { const n = parseNum(ip.value); if (n == null || Number.isNaN(n) || n < 0){ toast("Número de días mal escrito"); ip.value = eur(d); return; } const dd = C.dias.slice(); dd[i] = n; guardarV({ dias:dd }); }); td.append(ip); }
     else td.textContent = eur(d, 2).replace(/,00$/, ""); rd.append(td); });
   rd.append(el("td","n pto-b", eur(C.td, 2).replace(/,00$/, "")), el("td")); tb.append(rd);
-  const rp = el("tr"); rp.append(el("td","pto-desc2","Peso del mes"), el("td")); for (const w2 of C.peso) rp.append(el("td","n pto-desc2", eur(w2 * 100, 1) + " %")); rp.append(el("td","n pto-desc2","100 %"), el("td")); tb.append(rp);
+  const pc = v => v == null ? "" : eur(v, 1) + " %";
+  const rpd = el("tr", C.reparto === "dias" ? "pto-b" : null); rpd.append(el("td","pto-desc2","% días laborables"), el("td")); for (const x of C.pctDias) rpd.append(el("td","n pto-desc2", pc(x))); rpd.append(el("td","n pto-desc2","100 %"), el("td")); tb.append(rpd);
+  if (C.reparto === "estacional"){
+    // % calculado: al pulsar se ve cómo se ha calculado
+    const rc = el("tr"); rc.append(el("td","pto-desc2",`% estacionalidad calculado (${p.anio - 2}-${p.anio - 1})`), el("td"));
+    for (let i = 0; i < 12; i++){ const td = el("td","n"); if (C.pctCalc){ const a = el("button","pto-lnk", pc(C.pctCalc[i])); a.type = "button"; a.title = "Ver cómo se ha calculado"; a.addEventListener("click", () => dlgEstacionalidad(D)); td.append(a); } else td.textContent = "—"; rc.append(td); }
+    const tdc = el("td","n"); if (C.pctCalc){ const a = el("button","pto-lnk","100 %"); a.type = "button"; a.title = "Ver cómo se ha calculado"; a.addEventListener("click", () => dlgEstacionalidad(D)); tdc.append(a); } rc.append(tdc, el("td")); tb.append(rc);
+    // % aplicado: el calculado o el escrito a mano en cada mes
+    const ra = el("tr","pto-b"); ra.append(el("td",null,"% aplicado"), el("td"));
+    const ov = V.v && V.v.estac_pct;
+    for (let i = 0; i < 12; i++){
+      const td = el("td","n"), val = C.pctAplic ? C.pctAplic[i] : null, mano = ov && ov[i] != null;
+      if (ed){ const ip = el("input","pin pin-m" + (mano ? " pto-propio" : "")); ip.value = val == null ? "" : eur(val, 2); ip.dataset.k = "ve" + i; ip.title = "Vacío = el % calculado";
+        ip.addEventListener("change", () => { const n = ip.value.trim() === "" ? null : parseNum(ip.value); if (Number.isNaN(n) || (n != null && (n < 0 || n > 100))){ toast("Porcentaje entre 0 y 100"); ip.value = val == null ? "" : eur(val, 2); return; }
+          const a = ov ? ov.slice() : Array(12).fill(null); a[i] = n == null || (C.pctCalc && Math.abs(n - C.pctCalc[i]) < 0.005) ? null : Math.round(n * 10000) / 10000;
+          guardarV({ estac_pct: a.some(x => x != null) ? a : null }); }); td.append(ip); }
+      else { td.textContent = pc(val); if (mano) td.classList.add("pto-propio"); }
+      ra.append(td);
+    }
+    const desc = C.sumaPct != null && Math.abs(C.sumaPct - 100) > 0.005;
+    ra.append(el("td","n" + (desc ? " pto-down" : ""), C.sumaPct == null ? "" : eur(C.sumaPct, 2) + " %"), el("td")); tb.append(ra);
+    if (ed && (C.aMano || desc)){ const tr = el("tr"), td = el("td"); td.colSpan = 16; const bar = el("div","pto-dbar");
+      if (desc){ const b = el("button","btn small","Ajustar al 100 %"); b.type = "button"; b.title = "Reparte la diferencia en proporción a cada mes"; b.addEventListener("click", () => guardarV({ estac_pct: C.pctAplic.map(x => Math.round(x / C.sumaPct * 100 * 10000) / 10000) })); bar.append(b); }
+      if (C.aMano){ const b = el("button","btn small","Volver al % calculado"); b.type = "button"; b.addEventListener("click", () => guardarV({ estac_pct:null })); bar.append(b); }
+      if (desc) bar.append(el("span","pto-aviso",`Los % suman ${eur(C.sumaPct, 2)} %: las ventas de cada mes se calculan con su parte sobre ese total, para que el año sume las ventas anuales.`));
+      td.append(bar); tr.append(td); tb.append(tr); }
+  }
   const rv = el("tr","wk"); rv.append(el("td",null,"Ventas"), el("td","n","100 %")); for (const m of C.meses) rv.append(el("td","n",eur(m))); rv.append(el("td","n",eur(C.anual)), el("td")); tb.append(rv);
   // Por unidad de negocio
   const sep = el("tr","pto-sep"), tds = el("td",null,"Por unidad de negocio (% sobre el nivel de arriba; % vacío = resto)"); tds.colSpan = 16; sep.append(tds); tb.append(sep);
@@ -609,7 +678,53 @@ function tabVentas(box, D){
   }
   if (ed){ const bar = el("div","pto-dbar"), b = el("button","btn","Añadir unidad de negocio"); b.addEventListener("click", () => nuevaUen(null)); bar.append(b); box.append(bar); }
   for (const a of [...new Set(C.avisos)]) box.append(el("p","pto-aviso", a));
-  box.append(el("p","hint",`Ventas de cada mes = ventas anuales × días laborables del mes / días laborables del año (${eur(C.td, 2).replace(/,00$/, "")}). Cada unidad de negocio es un % de su nivel (las sublíneas, de su unidad); la línea con el % vacío se lleva el resto hasta el 100 %.`));
+  box.append(el("p","hint",(C.estacional ? `Ventas de cada mes = ventas anuales × % aplicado del mes. El % calculado sale de las ventas brutas reales de ${p.anio - 2} y ${p.anio - 1} (pulsa un % para ver el cálculo); escribe otro % en cualquier mes si quieres cambiarlo (queda en azul). Los días laborables se muestran como referencia.` : `Ventas de cada mes = ventas anuales × días laborables del mes / días laborables del año (${eur(C.td, 2).replace(/,00$/, "")}).`) + ` Cada unidad de negocio es un % de su nivel (las sublíneas, de su unidad); la línea con el % vacío se lleva el resto hasta el 100 %.`));
+}
+
+// Cómo se ha calculado la estacionalidad: ventas reales por mes de los dos años anteriores, sus %, la media y los días laborables
+function dlgEstacionalidad(D){
+  const p = D.p, E = D.ventas.est, C = calcVentas(D.ventas), ed = puedeEd();
+  const { dlg, f } = dialogo("dlgPtoEstac", `Estacionalidad de las ventas · cálculo del % de cada mes`, `Ventas brutas reales (cuentas 700 a 705 de los cierres contables, sin descuentos ni rappels) de ${p.anio - 2} y ${p.anio - 1}.`);
+  dlg.style.maxWidth = "1240px"; dlg.style.width = "96vw";
+  if (!E || !E.anios.length){ f.append(el("p","hint","No hay ventas reales cargadas.")); }
+  else {
+    const t = el("table","tbl pto-desg pto-estac"), h1 = el("tr"), h2 = el("tr");
+    const g = (lab, n) => { const th = el("th","n pto-hgrp", lab); th.colSpan = n; h1.append(th); };
+    const th0 = el("th",null,"Mes"); th0.rowSpan = 2; h1.append(th0);
+    for (const y of E.anios){
+      if (y.parcial){ g(`${y.anio} (cerrado hasta ${MESC[y.hasta - 1]})`, 3); h2.append(el("th","n","Ventas"), el("th","n",`% s/ ene-${MESC[y.hasta - 1]}`), el("th","n","% del año")); }
+      else { g(String(y.anio), 2); h2.append(el("th","n","Ventas"), el("th","n","% del año")); }
+    }
+    g("Resultado", 4); h2.append(el("th","n","% calculado (media)"), el("th","n",`% días lab. ${p.anio}`), el("th","n","Diferencia"), el("th","n","% aplicado"));
+    t.createTHead().append(h1, h2); const tb = el("tbody"); t.append(tb);
+    const pc = v => v == null ? "—" : eur(v, 2) + " %";
+    for (let i = 0; i < 12; i++){
+      const tr = el("tr"); tr.append(el("td",null,MESES_TXT[i]));
+      for (const y of E.anios){ const fuera = y.parcial && i >= y.hasta;
+        tr.append(el("td","n" + (fuera ? " pto-desc2" : ""), fuera ? (Math.abs(y.ventas[i]) > 0.5 ? eur(y.ventas[i]) + " (no cuenta)" : "—") : eur(y.ventas[i])));
+        if (y.parcial) tr.append(el("td","n pto-desc2", pc(y.pctParte[i])));
+        tr.append(el("td","n", pc(y.pct ? y.pct[i] : null))); }
+      const cal = E.calc ? E.calc[i] : null, dif = cal != null ? cal - C.pctDias[i] : null;
+      tr.append(el("td","n pto-b", pc(cal)), el("td","n", pc(C.pctDias[i])), el("td","n" + (dif == null || Math.abs(dif) < 0.05 ? "" : dif > 0 ? " pto-up" : " pto-down"), dif == null ? "" : (dif > 0 ? "+" : "") + eur(dif, 2) + " p.p."), el("td","n" + (D.ventas.v && D.ventas.v.estac_pct && D.ventas.v.estac_pct[i] != null ? " pto-propio" : ""), pc(C.pctAplic ? C.pctAplic[i] : null)));
+      tb.append(tr);
+    }
+    const tt = el("tr","wk"); tt.append(el("td",null,"Total"));
+    for (const y of E.anios){ tt.append(el("td","n", eur(y.parcial ? y.total : sum(y.ventas, x => x)))); if (y.parcial) tt.append(el("td","n","100 %")); tt.append(el("td","n", y.pct ? pc(sum(y.pct.filter(x => x != null), x => x)) : "—")); }
+    tt.append(el("td","n","100 %"), el("td","n","100 %"), el("td"), el("td","n", C.sumaPct == null ? "" : pc(C.sumaPct))); tb.append(tt);
+    const w = el("div","tblwrap"); w.append(t); f.append(w);
+    const parc = E.anios.find(y => y.parcial), comp = E.anios.filter(y => !y.parcial);
+    const pasos = [
+      comp.length ? `${comp.map(y => y.anio).join(" y ")}: % del año = ventas del mes / ventas del año.` : null,
+      parc ? `${parc.anio} solo está cerrado hasta ${MESES_TXT[parc.hasta - 1].toLowerCase()}: primero se calcula el % de cada mes sobre las ventas de enero a ${MESES_TXT[parc.hasta - 1].toLowerCase()}; después se lleva al peso que esos meses tienen en ${comp.map(y => y.anio).join(" y ") || "los años completos"} (${parc.pesoRef == null ? "—" : eur(parc.pesoRef, 2) + " %"}), para que sea comparable con un año completo. Los meses sin cerrar no cuentan.` : null,
+      "% calculado = media de los años con dato en el mes, llevada a sumar el 100 %.",
+      `Diferencia = % calculado − % de días laborables de ${p.anio} (positivo: ese mes vende más de lo que le tocaría por días).`,
+    ].filter(Boolean);
+    const ul = el("ul","hint"); for (const x of pasos) ul.append(el("li",null,x)); f.append(ul);
+  }
+  const a = el("div","actions");
+  if (ed && E && E.ok && D.ventas.v && D.ventas.v.estac_pct){ const b = el("button","btn","Aplicar el % calculado a todos los meses"); b.type = "button"; b.addEventListener("click", () => { dlg.close(); guardarVentas(D, { estac_pct:null }); }); a.append(b); }
+  const c = el("button","btn primary","Cerrar"); c.type = "button"; c.addEventListener("click", () => dlg.close()); a.append(c); f.append(a);
+  dlg.showModal();
 }
 
 // ---------- Personal de estructura (RRHH) ----------
@@ -894,6 +1009,13 @@ async function cargarReal(anios){
   if (c.error) throw c.error;
   for (const a of falta) P.real.set(a, { filas: r.filter(x => x.anio === a).map(x => ({ ...x, importe:+x.importe || 0 })), meta: (c.data || []).find(x => x.anio === a) || null });
 }
+// Ventas brutas reales (cuentas 700-705 de la cuenta de resultados analítica, finanzas.real_pyg) de los dos años anteriores
+async function cargarEstacionalidad(anio){
+  const anios = [anio - 2, anio - 1], filas = [];
+  for (let i = 0; ; i += 1000){ const q = await fz().from("real_pyg").select("anio,mes,cuenta,importe").in("anio", anios).like("cuenta", "70%").range(i, i + 999); if (q.error) throw q.error; filas.push(...q.data); if (q.data.length < 1000) break; }
+  const F = filas.filter(x => /^70[0-5]/.test(x.cuenta)).map(x => ({ anio:+x.anio, mes:+x.mes, importe:+x.importe || 0 }));
+  return calcEstacionalidad(F, a => { const r = P.real.get(a); return r && r.meta ? r.meta.hasta_mes : null; }, anios);
+}
 // Real del año N-1 (en curso) para un presupuesto del año N
 function realDe(D){
   const a1 = D.p.anio - 2, a2 = D.p.anio - 1, R1 = P.real.get(a1), R2 = P.real.get(a2);
@@ -905,6 +1027,7 @@ function realDe(D){
 }
 const sumMes = (F, hasta) => sum((F || []).filter(x => !hasta || x.mes <= hasta), x => x.importe);
 const MESC = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const MESES_TXT = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
 // Celda de real de una cuenta: año N-1 de enero al mes elegido; al pulsar, el desglose por meses
 function celdasReal(tr, RR, cuenta, nombre, D){
   const F1 = RR.c1.get(cuenta), F2 = RR.c2.get(cuenta);
@@ -1017,6 +1140,11 @@ function tabGastos(box, D){
   for (const [h, n, g] of H){
     if (g === "pto"){ if (!grp){ const th = el("th","pto-hgrp", `Presupuesto ${p.anio}`); th.colSpan = 2; hr.append(th); grp = true; } hr2.append(el("th","n", h)); continue; }
     const th = el("th", (n ? "n" : "") + (/^Real |ene–|^Var/.test(h) ? " pto-rh" : ""), h); th.rowSpan = 2; hr.append(th);
+    // Agrupar / desagrupar todas las cuentas por su grupo de 3 dígitos (621, 622…)
+    if (h === "Cuenta"){ const grs = [...new Set(D.gastos.map(g => g.grupo))], todo = grs.length && grs.every(gr => P.plegGas.has(gr));
+      const bt = el("button","btn small pto-agr", todo ? "▸ Desagrupar" : "▾ Agrupar"); bt.type = "button"; bt.title = todo ? "Ver todas las cuentas de cada grupo" : "Ver solo el total de cada grupo de 3 dígitos (621, 622…)";
+      bt.addEventListener("click", () => { if (todo) P.plegGas.clear(); else for (const gr of grs) P.plegGas.add(gr); render(); });
+      th.textContent = ""; th.classList.add("pto-thagr"); th.append(bt, el("span","pto-thlab","Cuenta")); }
   }
   thead.append(hr, hr2);
   requestAnimationFrame(() => { const h = hr.offsetHeight; for (const th of hr2.children) th.style.top = h + "px"; });
