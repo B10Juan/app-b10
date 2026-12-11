@@ -1110,7 +1110,12 @@ function filaDistrib(D, g, c, nc, RR){
     const rf = el("tr"), tdf = el("td"); tdf.colSpan = 14;
     const ba = el("button","btn small",`Ajustar al 100 % (${eur(c.importe)} €)`); ba.title = "Escala todos los meses en proporción para que sumen el 100 % del importe anual";
     ba.addEventListener("click", () => guardaPct(ds.pct.map(x => x * 100 / tp)));
-    tdf.append(el("span","pto-aviso",`Los meses suman ${eur(tp, 2)} % (${eur(c.importe * tp / 100)} €), no el importe anual de ${eur(c.importe)} €. `), ba); rf.append(tdf); b.append(rf);
+    // O al revés: los importes escritos en los meses mandan y el anual pasa a ser su suma (queda como «Importe a mano»)
+    const tm = c.importe * tp / 100, bm = el("button","btn small",`Ajustar los % a los importes (anual ${eur(tm)} €)`);
+    bm.title = "Deja los importes de cada mes como están: el importe anual pasa a ser su suma (en «Importe a mano») y los % se recalculan para sumar el 100 %";
+    bm.addEventListener("click", async () => { const patch = { importe_manual:Math.round(tm * 100) / 100, distrib:"personalizada", distrib_pct:ds.pct.map(x => Math.round(x * 100 / tp * 10000) / 10000) };
+      if (await guardar("pto_gastos", g.id, patch, D)){ Object.assign(g, patch); render(); } });
+    tdf.append(el("span","pto-aviso",`Los meses suman ${eur(tp, 2)} % (${eur(tm)} €), no el importe anual de ${eur(c.importe)} €. `), ba, document.createTextNode(" "), bm); rf.append(tdf); b.append(rf);
   }
   for (const [cual, an] of [["anterior", p.anio - 1], ["anterior2", p.anio - 2]]){
     const F = RR ? (cual === "anterior2" ? RR.c1 : RR.c2).get(g.cuenta) || [] : []; if (!F.length) continue;
