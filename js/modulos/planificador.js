@@ -443,7 +443,10 @@ function stockDesglose(p,stk){
   fila("Disponible de AX («Disponible» del Excel)","disponible","tot2");
   pn.append(tbl);
   pn.append(el("small",null,`Fichero «${p.stockFichero||""}» del ${fechaLarga(p.stockFecha)}${varios?". Los acabados se suman porque son la misma bañera.":""}`));
-  w.append(pn); return w;
+  w.append(pn);
+  // se coloca sobre la pantalla (fijo) para que no lo recorten la tabla ni la columna fija
+  setTimeout(colocarStkp,0);
+  return w;
 }
 function ddMulti(id,label,opts,sel,onChange){
   const w=el("div","dd"); const b=el("button","btn ddb"+(sel.length?" on":"")); b.type="button";
@@ -749,6 +752,9 @@ function exportOrders(sid){
 
 document.addEventListener("click",()=>{if(state.dd){state.dd=null; render();}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&state.dd){state.dd=null; render();}});
+function colocarStkp(){ const pn=document.querySelector(".ddp.stkp"); if(!pn) return; const b=pn.parentElement.querySelector(".stkb"); if(!b) return; const r=b.getBoundingClientRect();
+  pn.style.position="fixed"; pn.style.top=Math.round(Math.max(8, Math.min(r.bottom+4, innerHeight-pn.offsetHeight-8)))+"px"; pn.style.left=Math.round(Math.max(8, Math.min(r.left, innerWidth-pn.offsetWidth-8)))+"px"; }
+document.addEventListener("scroll",colocarStkp,true); addEventListener("resize",colocarStkp);
 /* ===== Datos: lectura y escritura en Supabase ===== */
 const S = { loaded:false, loading:false, idMap:{} };
 const chk = r => { if (r && r.error) throw r.error; return r; };
