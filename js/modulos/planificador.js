@@ -265,7 +265,8 @@ function productBody(p,r,W,sid,c){
   const stk=el("span",p.stockAX?"stk ax":"stk man"); stk.append(`Disponible ${mv(p.stock)}`); stk.append(el("small",null,p.stockAX?` AX ${fechaCorta(p.stockFecha)}`:" manual"));
   stk.title=p.stockAX?`Stock disponible de AX («Disponible real», clave ${p.clave}): ${fmt(p.stock)||0} uds. Stock real («Disponible»): ${fmt(p.stockReal)||0} uds. Fichero «${p.stockFichero||""}» del ${fechaLarga(p.stockFecha)}`:(p.clave?`No hay stock de AX para la clave ${p.clave}: se usa el stock manual`:"Sin clave de stock: se usa el stock manual");
   if(p.stockSuma) stk.title+=`\nSuma de los acabados equivalentes: ${p.stockSuma.join(" + ")} (stock y reservas).`;
-  inn.append(nb, el("span","code",dispCode(p)+(p.clave&&p.codigo_ax&&p.clave!==p.codigo_ax?` · ${p.clave.slice(p.codigo_ax.length)}`:"")), stk, el("span","meta",`Venta ${mv(p.avg)}/sem  |  Seguridad ${mv(p.ss)}  |  Pallet ${mv(p.pallet)}  |  Precio ${p.price==null||p.price===""?"falta":fmtE2(p.price)}`));
+  const stkW=stockDesglose(p,stk);
+  inn.append(nb, el("span","code",dispCode(p)+(p.clave&&p.codigo_ax&&p.clave!==p.codigo_ax?` · ${p.clave.slice(p.codigo_ax.length)}`:"")), stkW, el("span","meta",`Venta ${mv(p.avg)}/sem  |  Seguridad ${mv(p.ss)}  |  Pallet ${mv(p.pallet)}  |  Precio ${p.price==null||p.price===""?"falta":fmtE2(p.price)}`));
   if(p.extinguir) inn.append(el("span","tag ext","A extinguir: no pedir"));
   { const hs=hermanos(p); if(hs.length){ const t=el("span","tag shared",`También en ${hs.map(h=>(sup(h.supplier)||{}).name).join(", ")}`); t.title="Referencia compartida: la venta prevista y el stock de seguridad son comunes, y las entradas de los pedidos de los otros proveedores aparecen en «Otras entradas»."; inn.append(t); } }
   if(r.miss.length&&!p.extinguir){const mb=el("button","tag bad",`Faltan datos: ${r.miss.join(", ")}. Completar`); mb.addEventListener("click",()=>openProd(p,sid)); inn.append(mb);}
@@ -420,6 +421,28 @@ function filteredGroups(sid){
   const okRef=o=>!f.refs.length||f.refs.some(r=>effLines(o)[r]||(o.lines||{})[r]);
   const okPed=o=>!f.peds.length||f.peds.includes(o._id);
   return {pend:f.peds.length?[]:g.pend.filter(okRef), live:g.live.filter(o=>okPed(o)&&okRef(o)), done:g.done.filter(o=>okPed(o)&&okRef(o)), act:!!(f.peds.length||f.refs.length), totalN:g.live.length+g.done.length};
+}
+// Desglose del disponible: al pulsar «Disponible» se ve de dónde sale (datos de la hoja INVENTSUM del fichero de stock)
+function stockDesglose(p,stk){
+  const P=p.stockPartes; if(!p.stockAX||!P||!P.length) return stk;
+  const id="stk:"+p._id, w=el("span","dd stkdd"), b=el("button","stk ax stkb"); b.type="button";
+  while(stk.firstChild) b.append(stk.firstChild); b.title=stk.title+"\nPulsa para ver el desglose."; b.setAttribute("aria-expanded",String(state.dd===id));
+  b.addEventListener("click",e=>{e.stopPropagation(); state.dd=state.dd===id?null:id; render();}); w.append(b);
+  if(state.dd!==id) return w;
+  const pn=el("div","ddp stkp"); pn.addEventListener("click",e=>e.stopPropagation());
+  pn.append(el("b",null,`Desglose del stock · ${p.clave}`));
+  const varios=P.length>1, n=v=>fmt(+v||0)||"0", tot=k=>P.reduce((a,x)=>a+(+x[k]||0),0);
+  const tbl=el("table"), hr=el("tr"); hr.append(el("th")); if(varios) P.forEach(x=>hr.append(el("th","n",(p.codigo_ax&&x.clave.startsWith(p.codigo_ax)?x.clave.slice(p.codigo_ax.length):"")||x.clave))); hr.append(el("th","n",varios?"Total":"Uds")); tbl.append(hr);
+  const fila=(txt,k,cls,sig)=>{const tr=el("tr",cls||""); tr.append(el("td",null,txt)); if(varios) P.forEach(x=>tr.append(el("td","n",(sig||"")+n(x[k])))); tr.append(el("td","n",(sig||"")+n(tot(k)))); tbl.append(tr);};
+  fila("Stock físico en almacén","fisico");
+  fila("Reservado sobre el físico","reservado_fisico",null,"− ");
+  fila("Pendiente de servir a clientes","pedido_venta",null,"− ");
+  fila("Disponible (el que usa el planificador)","disponible_real","tot");
+  fila("Pedido a proveedores, pendiente de recibir","pedido_compra","sep","+ ");
+  fila("Disponible de AX («Disponible» del Excel)","disponible","tot2");
+  pn.append(tbl);
+  pn.append(el("small",null,`Fichero «${p.stockFichero||""}» del ${fechaLarga(p.stockFecha)}${varios?". Los acabados se suman porque son la misma bañera.":""}`));
+  w.append(pn); return w;
 }
 function ddMulti(id,label,opts,sel,onChange){
   const w=el("div","dd"); const b=el("button","btn ddb"+(sel.length?" on":"")); b.type="button";
@@ -736,7 +759,7 @@ async function cargar(){
       sb.schema("maestros").from("articulo_proveedor").select("id,articulo_id,proveedor_id,precio,moneda,uds_pallet,orden,ref_proveedor,clave_stock,a_extinguir,venta_media_semanal,stock_seguridad,stock_manual,descripcion,modelo,articulos(id,codigo_ax,descripcion,modelo,estado)").eq("planificar", true).range(0, 4999),
       sb.schema("compras").from("prevision_venta").select("articulo_proveedor_id,semana,unidades").gte("semana", key(today)).range(0, 9999),
       sb.schema("compras").from("pedidos").select("*").order("eta"),
-      sb.schema("ax").from("v_stock_actual").select("clave,disponible_real,disponible,fecha_stock,fichero").range(0, 9999),
+      sb.schema("ax").from("v_stock_actual").select("clave,disponible_real,disponible,fisico,reservado_fisico,pedido_venta,pedido_compra,fecha_stock,fichero").range(0, 9999),
       sb.schema("compras").from("formas_pago").select("id,nombre,tramos,orden,activa").order("orden").order("id"),
       sb.schema("compras").from("navieras").select("id,nombre,contacto,telefono,email").order("nombre"),
       sb.schema("compras").from("entradas_manuales").select("id,articulo_proveedor_id,semana,cantidad,motivo,comentario").gte("semana", key(addW(today,-1))).range(0, 9999),
@@ -751,11 +774,11 @@ async function cargar(){
     const EQUIV_ACABADOS = [{ prefijo:"BA-SAO-001", acabados:["CAL","CRM"] }];   // solo Saona 1500 (BA-SAO-001): CAL y CRM son la misma bañera
     const stock = { get(clave){
       const eq = clave && EQUIV_ACABADOS.find(e => clave.startsWith(e.prefijo) && e.acabados.some(c => clave.endsWith(c)));
-      if (!eq) return stock0.get(clave);
+      if (!eq){ const x = stock0.get(clave); return x ? Object.assign({}, x, { partes:[x] }) : x; }
       const base = clave.slice(0, clave.length - eq.acabados.find(c => clave.endsWith(c)).length);
       const claves = eq.acabados.map(c => base + c).filter(k => stock0.has(k)); if (!claves.length) return null;
       const ps = claves.map(k => stock0.get(k));
-      return Object.assign({}, ps[0], { disponible_real: ps.reduce((t,x) => t + (+x.disponible_real || 0), 0), disponible: ps.reduce((t,x) => t + (+x.disponible || 0), 0), suma: claves.length > 1 ? claves : null }); } };
+      return Object.assign({}, ps[0], { disponible_real: ps.reduce((t,x) => t + (+x.disponible_real || 0), 0), disponible: ps.reduce((t,x) => t + (+x.disponible || 0), 0), suma: claves.length > 1 ? claves : null, partes: ps }); } };
     S.stockInfo = st.data[0] ? { fecha: st.data[0].fecha_stock, fichero: st.data[0].fichero, n: st.data.length } : null;
     const conProd = new Set(ap.data.map(a => a.proveedor_id));
     state.suppliers = pv.data.filter(p => conProd.has(p.id) || p.es_importacion).map(p => ({
@@ -765,7 +788,7 @@ async function cargar(){
     state.products = ap.data.filter(a => a.articulos).map(a => { const sx = a.clave_stock ? stock.get(a.clave_stock) : null; return {
       _id:"ap-"+a.id, apId:a.id, artId:a.articulos.id, code:String(a.id), codigo_ax:a.articulos.codigo_ax, estado:a.articulos.estado, clave:a.clave_stock || "",
       name:a.descripcion || a.articulos.descripcion, model:a.modelo || a.articulos.modelo || "", avg:num0(a.venta_media_semanal), ss:num0(a.stock_seguridad),
-      stockAX: !!sx, stock: sx ? +sx.disponible_real : num0(a.stock_manual), stockReal: sx ? +sx.disponible : num0(a.stock_manual), stockManual:num0(a.stock_manual), stockFecha: sx ? sx.fecha_stock : null, stockFichero: sx ? sx.fichero : null, stockSuma: sx && sx.suma ? sx.suma : null,
+      stockAX: !!sx, stock: sx ? +sx.disponible_real : num0(a.stock_manual), stockReal: sx ? +sx.disponible : num0(a.stock_manual), stockManual:num0(a.stock_manual), stockFecha: sx ? sx.fecha_stock : null, stockFichero: sx ? sx.fichero : null, stockSuma: sx && sx.suma ? sx.suma : null, stockPartes: sx && sx.partes ? sx.partes : null,
       extinguir: !!a.a_extinguir, refProv:a.ref_proveedor || "", pallet:a.uds_pallet, price:num0(a.precio), supplier:"prov-"+a.proveedor_id, sort:a.orden ?? 999, overrides: ov[a.id] || {}, manual: man[a.id] || {} }; });
     state.orders = pe.data.map(fromRow);
     state.loaded.s = true; S.loaded = true;
