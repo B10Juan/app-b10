@@ -84,15 +84,21 @@ export function calcGasto(g, p, dets){
 const numRow = (r, ks) => { for (const k of ks) if (r[k] != null) r[k] = +r[k]; return r; };
 
 // ---------- Carga ----------
+const arrN = a => Array.isArray(a) ? a.map(x => x == null ? null : +x) : null;
+// Fila de pto_ventas con los números convertidos
+const normVentas = x => ({ ...x, importe_anual:+x.importe_anual || 0, dias:(x.dias || []).map(d => +d || 0), consumo_pct:nz(x.consumo_pct), consumo_mes:arrN(x.consumo_mes), mod_pct:nz(x.mod_pct), mod_mes:arrN(x.mod_mes),
+  transporte_pct:nz(x.transporte_pct), transporte_mes:arrN(x.transporte_mes), comision_pct:nz(x.comision_pct), comision_mes:arrN(x.comision_mes), promocion_pct:nz(x.promocion_pct), promocion_mes:arrN(x.promocion_mes), amort_anual:nz(x.amort_anual), extra_mes:arrN(x.extra_mes) });
 async function cargarLista(){
   P.loading = true;
   try{
-    const [p, g, t] = await Promise.all([
+    const [p, g, t, v] = await Promise.all([
       fz().from("presupuestos").select("*").order("anio", { ascending:false }).order("es_base", { ascending:false }).order("nombre"),
       fz().from("v_pto_gastos").select("presupuesto_id,grupo,cuenta,importe"),
       fz().from("v_pto_personas_totales").select("*"),
+      fz().from("pto_ventas").select("*"),
     ]);
-    for (const r of [p, g, t]) if (r.error) throw r.error;
+    for (const r of [p, g, t, v]) if (r.error) throw r.error;
+    P.ventasL = new Map(v.data.map(x => [x.presupuesto_id, { v:normVentas(x), uen:[] }]));
     P.lista = p.data.map(x => numRow(x, ["ipc_pct","incremento_pct"]));
     P.totG = new Map(); P.totP = new Map();
     for (const r of g.data){ const k = r.presupuesto_id; P.totG.set(k, (P.totG.get(k) || 0) + (+r.importe || 0)); }
@@ -125,8 +131,7 @@ async function cargarDet(id){
     try { await cargarReal([p.anio - 2, p.anio - 1]); } catch(e){ console.warn("Sin datos reales", e); }
     const [vv, vu] = await Promise.all([fz().from("pto_ventas").select("*").eq("presupuesto_id", id).maybeSingle(), fz().from("pto_ventas_uen").select("*").eq("presupuesto_id", id).order("orden").order("id")]);
     if (vv.error) throw vv.error; if (vu.error) throw vu.error;
-    const arr = a => Array.isArray(a) ? a.map(x => x == null ? null : +x) : null;
-    const ventas = { v: vv.data ? { ...vv.data, importe_anual:+vv.data.importe_anual || 0, dias:(vv.data.dias || []).map(x => +x || 0), consumo_pct:nz(vv.data.consumo_pct), consumo_mes:arr(vv.data.consumo_mes), mod_pct:nz(vv.data.mod_pct), mod_mes:arr(vv.data.mod_mes), transporte_pct:nz(vv.data.transporte_pct), transporte_mes:arr(vv.data.transporte_mes), comision_pct:nz(vv.data.comision_pct), comision_mes:arr(vv.data.comision_mes), promocion_pct:nz(vv.data.promocion_pct), promocion_mes:arr(vv.data.promocion_mes), amort_anual:nz(vv.data.amort_anual), extra_mes:arr(vv.data.extra_mes) } : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
+    const ventas = { v: vv.data ? normVentas(vv.data) : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])) };
     P.det.set(id, { p, ventas, gastos:g.data.map(x => { numRow(x, ["base_anual","pct","importe_manual"]); x.distrib = x.distrib || "constante"; x.distrib_pct = Array.isArray(x.distrib_pct) ? x.distrib_pct.map(v => v == null ? null : +v) : null; return x; }), detalle:det, personas, totales, base });
   } catch(e){ console.error(e); toast("No se ha podido cargar el presupuesto."); P.det.set(id, { error:true }); }
   finally { P.cargando.delete(id); render(); }
@@ -163,9 +168,9 @@ function lista(app){
     const L = P.lista.filter(x => x.anio === a);
     box.append(el("h2","pto-anio", String(a)));
     const w = el("div","tblwrap"), t = el("table","tbl pto-lista"); w.append(t); box.append(w);
-    const hr = el("tr"); for (const [h, n] of [["",0],["Presupuesto",0],["",0],["% IPC gastos",1],["% incremento salarial",1],["Personal de estructura",1],["Gastos de explotación",1],["Total fijos",1],["Dif. con la base",1],["Modificado",0],["",0]]) hr.append(el("th", n ? "n" : null, h));
+    const hr = el("tr"); for (const [h, n, title] of [["",0],["Presupuesto",0],["",0],["Ventas",1,"Ventas brutas del año (pestaña Ventas)"],["Consumos",1],["M.O.D",1,"Mano de obra directa, con ETT"],["Costes variables",1,"Comisiones, transportes de ventas y promociones"],["Mg. contribución",1,"Ventas − consumos − M.O.D − costes variables"],["M.O.E",1,"Personal de estructura: M.O.E y M.O.I"],["Gastos de explotación",1,"Cuentas 62x"],["EBITDA",1,"Mg. contribución − M.O.E − gastos de explotación"],["Dif. EBITDA con la base",1],["Modificado",0],["",0]]){ const th = el("th", n ? "n" : null, h); if (title) th.title = title; hr.append(th); }
     t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
-    const base = L.find(x => x.es_base), totB = base ? totalFijos(base.id) : null;
+    const base = L.find(x => x.es_base), rB = base ? resumenLista(base.id) : null;
     for (const x of L){
       const tr = el("tr", x.es_base ? "pto-base" : null);
       const ck = el("input"); ck.type = "checkbox"; ck.checked = P.sel.has(x.id); ck.title = "Seleccionar para comparar"; ck.setAttribute("aria-label","Seleccionar " + x.nombre + " para comparar");
@@ -173,10 +178,12 @@ function lista(app){
       const tdc = el("td"); tdc.append(ck);
       const lk = el("a",null,x.nombre); lk.href = "#presupuesto-" + x.id; const tdn = el("td"); tdn.append(lk); if (x.descripcion) tdn.append(el("small","pto-desc", x.descripcion));
       const tags = el("td"); if (x.es_base) tags.append(el("span","tag neutral","Base")); if (x.oficial) tags.append(el("span","tag ok","Oficial"));
-      const rr = P.totP.get(x.id) || { "M.O.E":0, "M.O.I":0 }, ce = rr["M.O.E"] + rr["M.O.I"], ge = P.totG.get(x.id) || 0, tot = ce + ge;
+      const R = resumenLista(x.id);
+      const imp = (v, cls, pct) => { const td = el("td","n" + (cls ? " " + cls : ""), R.hayVentas || v ? eur(v) : ""); if (pct && R.ventas) td.append(el("small","pto-pctl", pctf(Math.round(v / R.ventas * 1000) / 10))); return td; };
       const md = new Date(x.actualizado_en).toLocaleDateString("es-ES", { day:"2-digit", month:"2-digit", year:"numeric" });
-      tr.append(tdc, tdn, tags, el("td","n",pctf(x.ipc_pct)), el("td","n",pctf(x.incremento_pct)), el("td","n",eur(ce)), el("td","n",eur(ge)), el("td","n pto-b",eur(tot)),
-        el("td","n", totB != null && !x.es_base ? (tot - totB > 0 ? "+" : "") + eur(tot - totB) : ""), el("td",null,md));
+      const dif = rB && !x.es_base ? R.ebitda - rB.ebitda : null;
+      tr.append(tdc, tdn, tags, imp(R.ventas), imp(R.consumo, null, true), imp(R.mod, null, true), imp(R.cvar, null, true), imp(R.mg, "pto-b", true), imp(R.est), imp(R.gas), imp(R.ebitda, "pto-b" + (R.ebitda < 0 ? " pto-neg" : ""), true),
+        el("td","n" + (dif == null || Math.abs(dif) < 0.5 ? "" : dif > 0 ? " pto-up" : " pto-down"), dif == null ? "" : Math.abs(dif) < 0.5 ? "0" : (dif > 0 ? "+" : "") + eur(dif)), el("td",null,md));
       const ac = el("td","pto-acc");
       if (puedeEd()){
         const dup = el("button","btn small","Duplicar"); dup.addEventListener("click", () => dlgNuevo(x)); ac.append(dup);
@@ -187,9 +194,16 @@ function lista(app){
       tr.append(ac); tb.append(tr);
     }
   }
-  box.append(el("p","hint","Personal de estructura = coste empresa anual de M.O.E y M.O.I. Gastos de explotación = cuentas 62x. Marca dos o más presupuestos para compararlos partida a partida. Ventas y gastos variables (consumos, M.O.D, comisiones, transporte y promociones) se añadirán más adelante."));
+  box.append(el("p","hint","Importes anuales en euros. Ventas = ventas brutas (pestaña Ventas). Costes variables = comisiones, transportes de ventas y promociones. Mg. contribución = ventas − consumos − M.O.D − costes variables. M.O.E = personal de estructura (coste empresa de M.O.E y M.O.I). Gastos de explotación = cuentas 62x. EBITDA = Mg. contribución − M.O.E − gastos de explotación. Debajo, el % sobre las ventas. Dif. EBITDA con la base: positiva (verde) = mejor que la base. Marca dos o más presupuestos para compararlos partida a partida."));
 }
-const totalFijos = id => { const r = P.totP.get(id) || { "M.O.E":0, "M.O.I":0 }; return r["M.O.E"] + r["M.O.I"] + (P.totG.get(id) || 0); };
+// Cuenta de resultados resumida de un presupuesto para la lista (los mismos cálculos que el detalle)
+function resumenLista(id){
+  const V = P.ventasL && P.ventasL.get(id), rr = P.totP.get(id) || { "M.O.E":0, "M.O.I":0 };
+  const va = k => V ? calcVariable(V, k).anual : 0;
+  const ventas = V ? calcVentas(V).anual : 0, consumo = va("consumo"), mod = va("mod"), cvar = va("comision") + va("transporte") + va("promocion");
+  const mg = ventas - consumo - mod - cvar, est = rr["M.O.E"] + rr["M.O.I"], gas = P.totG.get(id) || 0;
+  return { hayVentas: !!ventas, ventas, consumo, mod, cvar, mg, est, gas, ebitda: mg - est - gas };
+}
 
 async function eliminar(x){
   if (!confirm(`¿Eliminar el presupuesto «${x.nombre}» (${x.anio}) con todas sus partidas?${x.es_base ? "\n\nEs la BASE del año: los presupuestos copiados de ella no se borran." : ""}\n\nNo se puede deshacer.`)) return;
@@ -613,10 +627,10 @@ function tabEstructura(box, D){
   const ctl = el("div","ctrl");
   if (edPersonas()){
     const cb = el("button","btn primary","Cargar personas de las nóminas"); cb.title = "Añade las personas de M.O.E y M.O.I con su última nómina sin incidencias"; cb.addEventListener("click", () => dlgCargarNominas(D)); ctl.append(cb);
-    const ab = el("button","btn","Añadir línea"); ab.title = "Persona sin nómina en la app, vacante o nueva incorporación"; ab.addEventListener("click", () => dlgPersona(D, null)); ctl.append(ab);
+    const ab = el("button","btn","＋ Añadir persona"); ab.title = "Una persona de la app (con su última nómina) o una persona nueva, vacante o incorporación sin nómina"; ab.addEventListener("click", () => dlgPersona(D, null)); ctl.append(ab);
   }
   box.append(ctl);
-  if (!D.personas.length){ box.append(el("div","card empty", edPersonas() ? "Sin personas. Pulsa «Cargar personas de las nóminas» o «Añadir línea»." : "Sin personas.")); return; }
+  if (!D.personas.length){ box.append(el("div","card empty", edPersonas() ? "Sin personas. Pulsa «Cargar personas de las nóminas» o «＋ Añadir persona»." : "Sin personas.")); return; }
   // Plegar / desplegar por sección y departamento
   const todos = []; for (const c of CLASIF){ todos.push(c); for (const d of new Set(D.personas.filter(l => l.clasificacion === c).map(l => l.departamento || "Sin departamento"))) todos.push(c + "|" + d); }
   const bp = el("button","btn", P.plegEst.size ? "Desplegar todo" : "Plegar por secciones");
@@ -667,14 +681,11 @@ async function dlgCargarNominas(D){
   try{
     const a = await rr.from("personas").select("codigo,nombre,tipo_vinculo,clasificacion,departamento,fecha_baja,puesto").eq("tipo_vinculo","Nómina").in("clasificacion", CLASIF).order("nombre"); if (a.error) throw a.error;
     pers = a.data; const cods = pers.map(x => x.codigo); nom = [];
-    for (let i = 0; ; i += 1000){ const r = await rr.from("nomina_mensual").select("periodo,codigo,bruto,ss_empresa,base_cc,prorrata_extra,it_enfermedad,indemnizacion,vacaciones_finiquito").in("codigo", cods).gt("base_cc", 0).order("periodo").range(i, i + 999); if (r.error) throw r.error; nom.push(...r.data); if (r.data.length < 1000) break; }
+    for (let i = 0; ; i += 1000){ const r = await rr.from("nomina_mensual").select(NOM_COLS).in("codigo", cods).gt("base_cc", 0).order("periodo").range(i, i + 999); if (r.error) throw r.error; nom.push(...r.data); if (r.data.length < 1000) break; }
     dep = await rr.from("departamentos").select("nombre,orden").order("orden");
   } catch(e){ console.error(e); cont.textContent = "No se han podido leer las nóminas."; return; }
   const ordenDep = new Map((dep.data || []).map((d, i) => [d.nombre, i]));
-  const refDe = c => { const N = nom.filter(n => n.codigo === c).map(n => numRow(n, ["bruto","ss_empresa","base_cc","prorrata_extra","it_enfermedad","indemnizacion","vacaciones_finiquito"])); if (!N.length) return null;
-    const L = N.filter(n => n.bruto > 0 && !n.it_enfermedad && !n.indemnizacion && !n.vacaciones_finiquito), ref = (L.length ? L : N)[(L.length ? L : N).length - 1];
-    const bruto = ref.bruto + ref.prorrata_extra;
-    return { periodo:ref.periodo, bruto, ss:ref.ss_empresa, tipo: bruto ? ref.ss_empresa / bruto * 100 : 0, tope: ref.base_cc >= TOPE_BASE - 0.5 && bruto > ref.base_cc + 1, limpio:!!L.length }; };
+  const refDe = c => refNomina(nom.filter(n => n.codigo === c));
   const ya = new Map(D.personas.filter(l => l.codigo).map(l => [l.codigo, l]));
   cont.textContent = "";
   const w = el("div","tblwrap"); w.style.maxHeight = "50vh"; const t = el("table","tbl"); w.append(t);
@@ -707,12 +718,20 @@ async function dlgCargarNominas(D){
   });
 }
 const round2 = v => Math.round(v * 100) / 100, round4 = v => Math.round(v * 10000) / 10000;
+// Nómina de referencia de una persona: la última sin incidencias (sin IT, indemnización ni finiquito); bruto + prorrata de la paga de verano
+const NOM_COLS = "periodo,codigo,bruto,ss_empresa,base_cc,prorrata_extra,it_enfermedad,indemnizacion,vacaciones_finiquito";
+function refNomina(N){
+  N = N.map(n => numRow({ ...n }, ["bruto","ss_empresa","base_cc","prorrata_extra","it_enfermedad","indemnizacion","vacaciones_finiquito"])).sort((a, b) => a.periodo < b.periodo ? -1 : 1); if (!N.length) return null;
+  const L = N.filter(n => n.bruto > 0 && !n.it_enfermedad && !n.indemnizacion && !n.vacaciones_finiquito), ref = (L.length ? L : N)[(L.length ? L : N).length - 1];
+  const bruto = ref.bruto + (ref.prorrata_extra || 0);
+  return { periodo:ref.periodo, bruto, ss:ref.ss_empresa, tipo: bruto ? ref.ss_empresa / bruto * 100 : 0, tope: ref.base_cc >= TOPE_BASE - 0.5 && bruto > ref.base_cc + 1, limpio:!!L.length };
+}
 
 function dlgPersona(D, l){
   const p = D.p, nueva = !l, ed = edPersonas();
   const v = Object.assign({ clasificacion:"M.O.E", meses:12, bruto_ref:0, ss_ref:0, tipo_ss_pct:null, ss_fija:false }, l || {});
-  const { dlg, f } = dialogo("dlgPtoPersona", nueva ? "Nueva línea de personal de estructura" : v.nombre,
-    nueva ? "Para una persona sin nómina en la app, una vacante o una incorporación. Indica su bruto mensual (con las pagas prorrateadas) y el tipo de Seguridad Social de empresa." : (v.codigo ? `Código ${v.codigo}` : "Sin nómina en la app") + (v.ref_periodo ? ` · nómina de referencia ${mesLab(v.ref_periodo)}` : ""));
+  const { dlg, f } = dialogo("dlgPtoPersona", nueva ? "Añadir persona al personal de estructura" : v.nombre,
+    nueva ? "Elige una persona de la app (se toma su última nómina sin incidencias) o deja «Persona nueva» para una vacante o incorporación: entonces indica su bruto mensual (con las pagas prorrateadas) y el tipo de Seguridad Social de empresa." : (v.codigo ? `Código ${v.codigo}` : "Sin nómina en la app") + (v.ref_periodo ? ` · nómina de referencia ${mesLab(v.ref_periodo)}` : ""));
   dlg.style.maxWidth = "1280px"; dlg.style.width = "98vw";
   const inp = (val, ph) => { const i = el("input","pin"); i.value = val == null ? "" : eur(val, 2); if (ph) i.placeholder = ph; i.disabled = !ed; return i; };
   const nom = el("input"); nom.value = v.nombre || ""; nom.disabled = !ed;
@@ -725,8 +744,40 @@ function dlgPersona(D, l){
   const ssref = inp(v.ss_ref), mes = inp(v.meses), com = el("input"); com.value = v.comentario || ""; com.disabled = !ed;
   if (v.codigo){ bref.disabled = true; ssref.disabled = true; }
   const res = el("div","pto-calc");
+  // Nueva línea: elegir una persona de la app y tomar su nómina de referencia
+  let elegida = null;
+  const selP = el("select"); selP.append(new Option("— Persona nueva, vacante o incorporación (sin nómina) —", ""));
+  const infoP = el("span","hint");
+  if (nueva){
+    selP.disabled = true; selP.append(new Option("Cargando personas…", "_"));
+    (async () => {
+      const rr = sb.schema("rrhh"), ya = new Set(D.personas.map(x => x.codigo).filter(Boolean));
+      const a = await rr.from("personas").select("codigo,nombre,tipo_vinculo,clasificacion,departamento,puesto,fecha_baja").eq("tipo_vinculo","Nómina").order("nombre");
+      selP.querySelector('option[value="_"]').remove();
+      if (a.error){ console.error(a.error); infoP.textContent = "No se han podido leer las personas."; return; }
+      const L = a.data.filter(x => x.codigo && !ya.has(x.codigo) && (!x.fecha_baja || x.fecha_baja >= `${p.anio}-01-01`));
+      for (const c of ["M.O.E","M.O.I","M.O.D"]){ const X = L.filter(x => x.clasificacion === c); if (!X.length) continue; const og = el("optgroup"); og.label = c; for (const x of X) og.append(new Option(`${x.nombre} · ${x.departamento || "—"}${x.puesto ? " · " + x.puesto : ""}`, x.codigo)); selP.append(og); }
+      const otros = L.filter(x => !["M.O.E","M.O.I","M.O.D"].includes(x.clasificacion)); if (otros.length){ const og = el("optgroup"); og.label = "Sin sección"; for (const x of otros) og.append(new Option(`${x.nombre} · ${x.departamento || "—"}`, x.codigo)); selP.append(og); }
+      selP.disabled = false; selP._lista = L;
+    })();
+    selP.addEventListener("change", async () => {
+      elegida = null; infoP.textContent = ""; bref.disabled = ssref.disabled = false;
+      const x = (selP._lista || []).find(y => y.codigo === selP.value); if (!x){ pinta(); return; }
+      nom.value = x.nombre; if (CLASIF.includes(x.clasificacion)) cla.value = x.clasificacion; dep.value = x.departamento || "";
+      infoP.textContent = "Leyendo sus nóminas…";
+      const r = await sb.schema("rrhh").from("nomina_mensual").select(NOM_COLS).eq("codigo", x.codigo).gt("base_cc", 0).order("periodo");
+      if (selP.value !== x.codigo) return;
+      const ref = r.error ? null : refNomina(r.data || []);
+      if (!ref){ infoP.textContent = "Sin nóminas cargadas en la app: escribe el bruto y el tipo de SS a mano."; elegida = { codigo:x.codigo }; pinta(); return; }
+      elegida = { codigo:x.codigo, ref_periodo:ref.periodo };
+      bref.value = eur(ref.bruto, 2); ssref.value = eur(ref.ss, 2); tss.value = eur(ref.tipo, 4); ssf.checked = ref.tope; bref.disabled = ssref.disabled = true;
+      infoP.textContent = `Nómina de referencia ${mesLab(ref.periodo)}${ref.limpio ? "" : " (todas sus nóminas tienen incidencias)"}: bruto + prorrata ${eur(ref.bruto, 2)} €, SS empresa ${eur(ref.ss, 2)} €${ref.tope ? " (cotiza por el tope)" : ""}.${x.clasificacion === "M.O.D" ? " Está en M.O.D en Personas: elige su sección en el presupuesto." : ""}`;
+      pinta();
+    });
+  }
   const g2 = (...a) => { const d = el("div","f2"); d.append(...a); return d; };
   const lss = el("label","chk"); lss.append(ssf, " SS fija (cotiza por el tope: se mantiene la SS de empresa de referencia)");
+  if (nueva) f.append(campo("Persona de la app", selP), infoP);
   f.append(g2(campo("Nombre", nom), campo("Sección", cla)), g2(campo("Departamento", dep), campo("Meses en el año", mes, "12 = todo el año; p. ej. 9 si entra en abril.")),
     el("h3","pto-h3","Bruto mensual"),
     g2(campo("Bruto de referencia / mes", bref, v.codigo ? "Nómina + prorrata paga de verano (de las nóminas)." : "Con las pagas prorrateadas."), campo("% incremento", inc, "Vacío = el del presupuesto.")),
@@ -822,6 +873,7 @@ function dlgPersona(D, l){
     if (!x.bruto_ref && x.bruto_manual == null){ err.textContent = "Indica el bruto de referencia o el bruto presupuestado."; return; }
     x.tipo_ss_pct = x.tipo_ss_pct ?? 0;
     if (v.codigo){ delete x.bruto_ref; delete x.ss_ref; }
+    if (nueva && elegida){ x.codigo = elegida.codigo; if (elegida.ref_periodo) x.ref_periodo = elegida.ref_periodo; }
     ok.disabled = true;
     const r = nueva ? await fz().from("pto_personas").insert({ ...x, presupuesto_id:p.id, orden:99999 }) : await fz().from("pto_personas").update(x).eq("id", v.id);
     if (r.error){ ok.disabled = false; console.error(r.error); err.textContent = "No se ha podido guardar: " + r.error.message; return; }
