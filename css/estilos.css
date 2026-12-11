@@ -1550,3 +1550,17 @@ button.inv-ref:hover{text-decoration:underline}
 .cie-dlg table.inv-dt td.inv-crit,.cie-dlg table.inv-dt td.inv-doc{min-width:110px;max-width:220px;white-space:normal}
 .cie-dlg table.inv-dt td.inv-alm{max-width:220px;white-space:normal;font-size:12px}
 .cie-dlg table.inv-dt th{white-space:normal}
+
+/* Planificador: desglose del stock disponible al pulsar «Disponible» */
+.ph .stkdd{display:inline-block}
+.ph button.stkb{border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.ph button.stkb small{font-weight:500;margin-left:4px;padding:0 5px;border-radius:8px;background:var(--arrive-soft);color:var(--arrive)}
+.ddp.stkp{z-index:40;width:min(420px,90vw);padding:10px 12px;font-family:"Barlow",sans-serif;font-size:13px}
+.ddp.stkp table{width:100%;border-collapse:collapse;margin:6px 0}
+.ddp.stkp th,.ddp.stkp td{padding:3px 6px;border:0;text-align:left;white-space:nowrap;background:none;height:auto}
+.ddp.stkp .n{text-align:right;font-variant-numeric:tabular-nums}
+.ddp.stkp th{font-weight:600;color:var(--steel);border-bottom:1px solid var(--line)}
+.ddp.stkp tr.tot td{font-weight:700;border-top:1px solid var(--line-strong)}
+.ddp.stkp tr.sep td{padding-top:9px;color:var(--steel)}
+.ddp.stkp tr.tot2 td{font-weight:600;color:var(--steel);border-top:1px solid var(--line)}
+.ddp.stkp small{display:block;color:var(--steel);white-space:normal}
