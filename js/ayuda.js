@@ -9,7 +9,7 @@
 //   pronto:true si todavía no está construido.
 // Explicación de la app avisa de los módulos del menú que no tienen ficha.
 
-export const AYUDA_FECHA = "07/12/2026";
+export const AYUDA_FECHA = "12/12/2026";
 
 export const AREAS = [
   { id:"plan", titulo:"Plan Estratégico",
@@ -60,7 +60,7 @@ export const AREAS = [
     intro:"Tesorería, cierres contables, presupuestos y márgenes.",
     modulos:[
       { id:"tesoreria_prov", seccion:"Tesorería", titulo:"Pagos a proveedores", rutas:["tesoreria-proveedores"],
-        origen:"Fichero Tesoreria.xlsx de tesorería (hoja «Proveedores»).",
+        origen:"Fichero b10_transacciones_proveedores_abiertas_v1.xlsx de AX (hoja «VENDTRANSOPEN»): solo partidas con vencimiento entre el 01/01/2025 y el 31/12/2049; si el vencimiento es 01/01/1900, se usa la fecha de la transacción.",
         resumen:"Facturas de proveedores pendientes de pago.",
         apartados:[
           { t:"Pendiente por proveedor y vencimiento", d:"Importes pendientes por proveedor y mes de vencimiento, separando lo vencido de lo que vence más adelante, con la forma de pago y el detalle de cada factura." },
@@ -128,7 +128,7 @@ export const AREAS = [
     intro:"Plantilla, costes de personal, vacaciones y organización.",
     modulos:[
       { id:"rrhh", titulo:"Costes de personal", rutas:["personas-costes"],
-        origen:"Fichero mensual «Imputación de costes» de nóminas (o el de la paga extra). ETT: facturas del fichero Tesoreria.xlsx (hoja «Proveedores»); personas y días, de la ficha de cada ETT en la propia app.",
+        origen:"Fichero mensual «Imputación de costes» de nóminas (o el de la paga extra). ETT: apuntes contables de la cuenta 640400001 (fichero «Cierre AAAA.xlsx», hoja Combinar1, cargado en Cierres); personas y días, de la ficha de cada ETT en la propia app.",
         resumen:"Coste de empresa por mes, sección, puesto y persona (nómina y ETT).",
         apartados:[
           { t:"Resumen", d:"Coste total de personal del mes por sección (nómina, prorrata de pagas, Seguridad Social y ETT), con los ajustes de vacaciones, bolsa de horas y días efectivos." },
