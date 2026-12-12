@@ -430,7 +430,7 @@ function stockDesglose(p,stk){
   while(stk.firstChild) b.append(stk.firstChild); b.title=stk.title+"\nPulsa para ver el desglose."; b.setAttribute("aria-expanded",String(state.dd===id));
   b.addEventListener("click",e=>{e.stopPropagation(); state.dd=state.dd===id?null:id; render();}); w.append(b);
   if(state.dd!==id) return w;
-  const pn=el("div","ddp stkp"); pn.addEventListener("click",e=>e.stopPropagation());
+  b.id="stkb-"+p._id; const pn=el("div","ddp stkp"); pn.dataset.for=b.id; pn.addEventListener("click",e=>e.stopPropagation());
   pn.append(el("b",null,`Desglose del stock · ${p.clave}`));
   const varios=P.length>1, n=v=>fmt(+v||0)||"0", tot=k=>P.reduce((a,x)=>a+(+x[k]||0),0);
   const tbl=el("table"), hr=el("tr"); hr.append(el("th")); if(varios) P.forEach(x=>hr.append(el("th","n",(p.codigo_ax&&x.clave.startsWith(p.codigo_ax)?x.clave.slice(p.codigo_ax.length):"")||x.clave))); hr.append(el("th","n",varios?"Total":"Uds")); tbl.append(hr);
@@ -752,7 +752,10 @@ function exportOrders(sid){
 
 document.addEventListener("click",()=>{if(state.dd){state.dd=null; render();}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&state.dd){state.dd=null; render();}});
-function colocarStkp(){ const pn=document.querySelector(".ddp.stkp"); if(!pn) return; const b=pn.parentElement.querySelector(".stkb"); if(!b) return; const r=b.getBoundingClientRect();
+function colocarStkp(){ const pn=document.querySelector(".ddp.stkp"); if(!pn) return; const b=document.getElementById(pn.dataset.for); if(!b){ pn.remove(); return; }
+  // se saca de la fila (que tiene su propia capa) para que ninguna fila posterior lo tape
+  const app=document.querySelector("#app"); if(app&&pn.parentElement!==app) app.append(pn);
+  const r=b.getBoundingClientRect();
   pn.style.position="fixed"; pn.style.top=Math.round(Math.max(8, Math.min(r.bottom+4, innerHeight-pn.offsetHeight-8)))+"px"; pn.style.left=Math.round(Math.max(8, Math.min(r.left, innerWidth-pn.offsetWidth-8)))+"px"; }
 document.addEventListener("scroll",colocarStkp,true); addEventListener("resize",colocarStkp);
 /* ===== Datos: lectura y escritura en Supabase ===== */
