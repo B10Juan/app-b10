@@ -1,4 +1,5 @@
-// APP B10 · Tesorería: facturas de proveedores pendientes de pago (hoja «Proveedores» de Tesoreria.xlsx)
+// APP B10 · Tesorería: facturas de proveedores pendientes de pago (hoja «VENDTRANSOPEN» de b10_transacciones_proveedores_abiertas_v1.xlsx, transacciones abiertas de proveedores de AX).
+// Sigue aceptando el formato antiguo (hoja «Proveedores» de Tesoreria.xlsx).
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, dLong, parseKey, xDate, sheet, saveXlsx, stamp } from "../util.js";
 
@@ -21,7 +22,7 @@ async function cargar(){
     }
     const [f, c] = await Promise.all([
       sb.schema("tesoreria").from("formas_pago").select("codigo,nombre"),
-      sb.schema("core").from("cargas").select("fichero,cargado_en,fecha_datos,filas").eq("tipo","tesoreria_proveedores").order("cargado_en",{ascending:false}).limit(1),
+      sb.schema("core").from("cargas").select("fichero,cargado_en,fecha_datos,filas,notas").eq("tipo","tesoreria_proveedores").order("cargado_en",{ascending:false}).limit(1),
     ]);
     T.formas = Object.fromEntries((f.data || []).map(x => [x.codigo, x.nombre]));
     T.carga = (c.data || [])[0] || null;
@@ -37,7 +38,7 @@ export function renderTesoreria(app){
   cabecera(app, "Facturas de proveedores pendientes de pago", "Importes pendientes por proveedor y mes de vencimiento, separando lo vencido de lo que vence más adelante.", { txt:"Finanzas › Tesorería", href:"#finanzas" }, "tesoreria_prov");
   const box = el("div","pad tes"); box.style.paddingBottom = "32px"; app.append(box);
   if (!T.rows){ if (!T.loading) cargar(); box.append(el("div","card empty","Cargando facturas…")); return; }
-  if (T.carga) box.append(el("p","hint",`Datos del fichero «${T.carga.fichero}»${T.carga.fecha_datos ? ", guardado el " + dLong(parseKey(T.carga.fecha_datos.slice(0,10))) : ""}. Una factura está vencida si su vencimiento es anterior a hoy (${fec(hoyKey)}). Los importes pendientes van en positivo; los abonos a favor, en negativo.`));
+  if (T.carga) box.append(el("p","hint",`Datos del fichero «${T.carga.fichero}»${T.carga.fecha_datos ? ", guardado el " + dLong(parseKey(T.carga.fecha_datos.slice(0,10))) : ""}. Una factura está vencida si su vencimiento es anterior a hoy (${fec(hoyKey)}). Los importes pendientes van en positivo; los abonos a favor, en negativo.${T.carga.notas && /VENDTRANSOPEN/.test(T.carga.notas) ? " Solo partidas con vencimiento entre el 01/01/2025 y el 31/12/2049 (si AX trae 01/01/1900, se usa la fecha de la factura); las demás se revisan en contabilidad." : ""}`));
 
   // filtros
   const formas = [...new Set(T.rows.map(r => r.forma_pago || ""))].sort();
@@ -52,11 +53,11 @@ export function renderTesoreria(app){
   const acc = el("div","acc"); const exb = el("button","btn","Exportar a Excel"); exb.addEventListener("click", exportar); acc.append(exb);
   if (nivel("tesoreria_prov") === "editar"){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
-    const up = el("button","btn primary","Actualizar con Excel"); up.title = "Subir el fichero Tesoreria.xlsx (se lee la hoja «Proveedores»)"; up.addEventListener("click", () => inp.click());
+    const up = el("button","btn primary","Actualizar con Excel"); up.title = "Subir b10_transacciones_proveedores_abiertas_v1.xlsx (se lee la hoja «VENDTRANSOPEN»)"; up.addEventListener("click", () => inp.click());
     inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], T.msg, inp); });
     acc.append(up, inp);
   }
-  const fmb = el("button","btn","Descargar formato"); fmb.title = "Excel con el formato de la hoja «Proveedores» (columnas e instrucciones) y los datos actuales, para poder preparar y subir el fichero"; fmb.addEventListener("click", descargarFormato); acc.prepend(fmb);
+  const fmb = el("button","btn","Descargar formato"); fmb.title = "Excel con el formato de la hoja «VENDTRANSOPEN» (columnas e instrucciones) y los datos actuales"; fmb.addEventListener("click", descargarFormato); acc.prepend(fmb);
   ctl.append(acc); box.append(ctl);
   if (!T.msg) T.msg = el("p","hint upmsg"); box.append(T.msg);
 
@@ -143,8 +144,8 @@ function exportar(){
 
 function cargaBox(box){
   if (nivel("tesoreria_prov") !== "editar") return;
-  const d = el("details","card cargas"); d.style.marginTop = "18px"; d.append(el("summary",null,"Actualizar datos (fichero Tesoreria.xlsx)"));
-  d.append(el("p","hint","Elige el Excel de tesorería. Se lee solo la hoja «Proveedores» y se sustituyen todos los datos anteriores."));
+  const d = el("details","card cargas"); d.style.marginTop = "18px"; d.append(el("summary",null,"Actualizar datos (fichero b10_transacciones_proveedores_abiertas_v1.xlsx)"));
+  d.append(el("p","hint","Elige el Excel de transacciones abiertas de proveedores. Se lee la hoja «VENDTRANSOPEN» y se sustituyen todos los datos anteriores."));
   const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; const msg = el("p","hint");
   inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], msg, inp); });
   d.append(inp, msg); box.append(d);
@@ -152,7 +153,52 @@ function cargaBox(box){
 const S = v => { if (v == null) return null; const s = String(v).trim(); return s && s !== "nan" ? s : null; };
 const N = v => { if (v == null || v === "") return null; const x = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
 const D = v => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); if (isNaN(d)) return null; const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
-// ---- Formato del fichero: el de la hoja «Proveedores» de Tesoreria.xlsx ----
+// ---- Formato del fichero (actual): hoja «VENDTRANSOPEN» de transacciones abiertas de proveedores de AX ----
+const COLS_AX = [
+  // [columna, obligatoria, descripción, ejemplo]
+  ["PROVEEDOR",          true,  "Código del proveedor en AX", "00030"],
+  ["NOMBRE",             true,  "Nombre del proveedor", "OFIMAQUINAS, S.L"],
+  ["ASIENTO",            false, "Asiento contable", "fp085926"],
+  ["FACTURA",            false, "Número de factura del proveedor (vacío en pagos a cuenta y traspasos)", "26-263180"],
+  ["TEXTO TRANSACCION",  false, "Concepto", "fr.26-263180 ofimaquinas"],
+  ["FECHA TRANSACCION",  true,  "Fecha de la factura o del apunte", "07/09/2026"],
+  ["FECHA VENCIMIENTO",  true,  "Fecha de vencimiento (si es 01/01/1900, se usa la fecha de la transacción)", "07/12/2026"],
+  ["IMPORTE",            true,  "Importe pendiente: negativo = a pagar; positivo = a favor", "-436,69"],
+  ["FORMA DE PAGO",      true,  "Forma de pago (TRANAC, LCAIXA, CHEQUE, PGN68…)", "LCAIXA"],
+  ["FECHA DE RIESGO", false, "No se usa", ""], ["PERFIL", false, "No se usa", ""], ["ESTADO", false, "No se usa", ""], ["ID DE NOTA", false, "No se usa", ""], ["NRO DE SECUENCIA", false, "No se usa", ""],
+];
+// Partidas que se cargan: vencimiento desde el 01/01/2025 y antes de 2050 (las demás se revisan en contabilidad; 2050 y 2100 son fechas ficticias de AX)
+const VTO_DESDE = "2025-01-01", VTO_HASTA = "2050-01-01";
+function hojaAX(wb){
+  for (const n of wb.SheetNames){
+    if (nrm(n) !== "vendtransopen") continue;
+    const ws = wb.Sheets[n]; if (!ws || !ws["!ref"]) continue;
+    const head = (XLSX.utils.sheet_to_json(ws, { header:1, range:0, defval:null })[0] || []).map(x => x == null ? "" : String(x));
+    const h = head.map(nrm), m = {};
+    for (const [c] of COLS_AX){ const i = h.indexOf(nrm(c)); if (i >= 0) m[c] = head[i]; }
+    return { nombre:n, ws, m, faltan: COLS_AX.filter(([c,ob]) => ob && !m[c]).map(([c]) => c) };
+  }
+  return null;
+}
+// Lee la hoja VENDTRANSOPEN; devuelve { rows, errores, fuera: {n, imp} }
+function filasAX(h){
+  const m = h.m, g = (r, c) => m[c] ? r[m[c]] : null;
+  const R = XLSX.utils.sheet_to_json(h.ws, { defval:null, raw:true }).filter(r => S(g(r,"PROVEEDOR")) || S(g(r,"NOMBRE")));
+  const rows = [], errores = [], fuera = { n:0, imp:0 };
+  R.forEach((r, i) => {
+    const fila = i + 2, iv = g(r,"IMPORTE"), imp = N(iv), ff = D(g(r,"FECHA TRANSACCION"));
+    if (imp == null){ errores.push(`fila ${fila}: «IMPORTE» no es un número (${iv})`); return; }
+    let vto = D(g(r,"FECHA VENCIMIENTO")); if (!vto || vto < "1901-01-01") vto = ff;
+    if (!vto){ errores.push(`fila ${fila}: sin fecha de vencimiento ni de transacción válida`); return; }
+    if (vto < VTO_DESDE || vto >= VTO_HASTA){ fuera.n++; fuera.imp += imp; return; }
+    rows.push({ proveedor_cod:S(g(r,"PROVEEDOR")), proveedor:S(g(r,"NOMBRE")), asiento:S(g(r,"ASIENTO")), factura:S(g(r,"FACTURA")), concepto:S(g(r,"TEXTO TRANSACCION")),
+      pagada:false, fecha_factura: ff && ff >= "1901-01-01" ? ff : null, vencimiento:vto, importe_pendiente:imp, importe:null, forma_pago:S(g(r,"FORMA DE PAGO")),
+      vencimiento_tabla:null, subvencion:null, vencida_excel:false });
+  });
+  return { rows, errores, fuera };
+}
+
+// ---- Formato antiguo (se sigue aceptando): hoja «Proveedores» de Tesoreria.xlsx ----
 const COLS = [
   // [columna, obligatoria, descripción, ejemplo]
   ["Cod Proveedor", true,  "Código del proveedor en contabilidad", "151"],
@@ -195,21 +241,19 @@ function hojaValida(wb){
 }
 function descargarFormato(){
   const wb = XLSX.utils.book_new(), hoy = new Date();
-  const A = [COLS.map(c => c[0])];
+  const A = [COLS_AX.map(c => c[0])];
   for (const r of (T.rows || [])){
     const v = r.venc ? parseKey(r.venc) : null, f = r.fecha_factura ? parseKey(r.fecha_factura) : null;
-    const sem = v ? Math.ceil((((v - Date.UTC(v.getUTCFullYear(),0,1)) / 864e5) + new Date(Date.UTC(v.getUTCFullYear(),0,1)).getUTCDay() + 1) / 7) : "";
-    A.push([r.proveedor_cod, r.proveedor, r.asiento || "", r.factura || "", r.concepto || "", "", f ? xDate(f) : "", v ? xDate(v) : "", +r.importe_pendiente || 0, r.importe == null ? "" : +r.importe, r.forma_pago || "",
-      v ? v.getUTCMonth()+1 : "", v ? v.getUTCFullYear() : "", sem, v ? v.getUTCDay() || 7 : "", v ? v.getUTCDate() : "", "", r.subvencion == null ? 0 : +r.subvencion, v && r.venc < hoyKey ? "Vencida" : "", f ? f.getUTCMonth()+1 : "", f ? f.getUTCFullYear() : ""]);
+    A.push([r.proveedor_cod, r.proveedor, r.asiento || "", r.factura || "", r.concepto || "", f ? xDate(f) : "", v ? xDate(v) : "", +r.importe_pendiente || 0, r.forma_pago || "", "", "", "", "", ""]);
   }
-  XLSX.utils.book_append_sheet(wb, sheet(A, [12,34,12,16,28,8,12,12,12,12,10,8,8,9,6,8,12,11,9,8,8]), "Proveedores");
-  const I = [["Columna","Obligatoria","Qué contiene","Ejemplo"], ...COLS.map(([c,ob,d,e]) => [c, ob ? "Sí" : "No", d, e]), [],
-    ["Cómo subirlo"], ["1. La hoja debe llamarse «Proveedores» y la primera fila llevar estos títulos (el orden da igual)."],
-    ["2. Una fila por factura. Las pendientes de pago tienen «Riesgo» distinto de cero."],
+  XLSX.utils.book_append_sheet(wb, sheet(A, [10,34,12,16,30,12,12,12,12,10,10,10,8,8]), "VENDTRANSOPEN");
+  const I = [["Columna","Obligatoria","Qué contiene","Ejemplo"], ...COLS_AX.map(([c,ob,d,e]) => [c, ob ? "Sí" : "No", d, e]), [],
+    ["Cómo subirlo"], ["1. El fichero es b10_transacciones_proveedores_abiertas_v1.xlsx; la app lee la hoja «VENDTRANSOPEN» (primera fila con estos títulos; el orden da igual)."],
+    ["2. Solo se cargan las partidas con vencimiento entre el 01/01/2025 y el 31/12/2049; si el vencimiento es 01/01/1900, se usa la fecha de la transacción. Las demás se revisan en contabilidad."],
     ["3. En la app: Finanzas › Tesorería › Facturas de proveedores pendientes de pago › Actualizar con Excel. Se sustituyen todos los datos."],
-    [`Formato descargado el ${String(hoy.getDate()).padStart(2,"0")}/${String(hoy.getMonth()+1).padStart(2,"0")}/${hoy.getFullYear()} con ${(T.rows || []).length} facturas pendientes.`]];
-  XLSX.utils.book_append_sheet(wb, sheet(I, [16,11,70,16]), "Instrucciones");
-  saveXlsx(wb, `Tesoreria_formato_Proveedores_${stamp()}.xlsx`);
+    [`Formato descargado el ${String(hoy.getDate()).padStart(2,"0")}/${String(hoy.getMonth()+1).padStart(2,"0")}/${hoy.getFullYear()} con ${(T.rows || []).length} partidas pendientes.`]];
+  XLSX.utils.book_append_sheet(wb, sheet(I, [20,11,80,22]), "Instrucciones");
+  saveXlsx(wb, `Tesoreria_formato_VENDTRANSOPEN_${stamp()}.xlsx`);
 }
 async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; };
@@ -217,11 +261,21 @@ async function cargarFichero(file, msg, inp){
   try{
     inp.disabled = true; set("Comprobando el fichero…");
     const buf = await file.arrayBuffer();
-    let wb = XLSX.read(buf, { type:"array", cellDates:true, sheets:["Proveedores"] });   // rápido: solo la hoja habitual
+    // Formato actual: hoja VENDTRANSOPEN (se lee solo esa hoja: el fichero trae muchas más)
+    const wa = XLSX.read(buf, { type:"array", cellDates:true, sheets:["VENDTRANSOPEN","VendTransOpen","vendTransOpen","Vendtransopen"] });
+    const ha = hojaAX(wa);
+    if (ha){
+      if (ha.faltan.length) return rechazar(`En la hoja «${ha.nombre}» faltan las columnas ${ha.faltan.map(c => "«"+c+"»").join(", ")}. No se ha cargado nada.`);
+      const { rows, errores, fuera } = filasAX(ha);
+      if (errores.length) return rechazar(`El fichero tiene ${errores.length} error${errores.length === 1 ? "" : "es"} y no se ha cargado nada: ${errores.slice(0,5).join("; ")}${errores.length > 5 ? "…" : ""}`);
+      if (!rows.length) return rechazar(`La hoja «${ha.nombre}» no tiene ninguna partida con vencimiento entre 2025 y 2049. No se ha cargado nada.`);
+      return await guardar(rows, ha.nombre, fuera);
+    }
+    let wb = XLSX.read(buf, { type:"array", cellDates:true, sheets:["Proveedores"] });   // formato antiguo: hoja «Proveedores»
     if (!wb.SheetNames.some(n => wb.Sheets[n] && wb.Sheets[n]["!ref"])) wb = XLSX.read(buf, { type:"array", cellDates:true });
     const h = hojaValida(wb);
     if (!h) return rechazar("El fichero no tiene ninguna hoja con datos. No se ha cargado nada.");
-    if (h.faltan.length) return rechazar(`No es el fichero de facturas de proveedores: en la hoja «${h.nombre}» faltan las columnas ${h.faltan.map(c => "«"+c+"»").join(", ")}. No se ha cargado nada. Descarga el formato con «Descargar formato».`);
+    if (h.faltan.length) return rechazar(`No es el fichero de facturas de proveedores: en la hoja «${h.nombre}» faltan las columnas ${h.faltan.map(c => "«"+c+"»").join(", ")}. No se ha cargado nada. Sube b10_transacciones_proveedores_abiertas_v1.xlsx (hoja «VENDTRANSOPEN»).`);
     const m = h.m, g = (r, c) => m[c] ? r[m[c]] : null;
     const R = XLSX.utils.sheet_to_json(h.ws, { defval:null, raw:true }).filter(r => S(g(r,"Proveedor")) || S(g(r,"Cod Proveedor")));
     if (!R.length) return rechazar(`La hoja «${h.nombre}» tiene las columnas correctas pero ninguna factura. No se ha cargado nada.`);
@@ -236,15 +290,23 @@ async function cargarFichero(file, msg, inp){
         forma_pago:S(g(r,"Banco")), vencimiento_tabla:D(g(r,"Vto Tabla")), subvencion:N(g(r,"Subvención")), vencida_excel: String(g(r,"Vencida") || "").trim() === "Vencida" };
     });
     if (errores.length) return rechazar(`El fichero tiene ${errores.length} error${errores.length === 1 ? "" : "es"} y no se ha cargado nada: ${errores.slice(0,5).join("; ")}${errores.length > 5 ? "…" : ""}`);
+    return await guardar(rows, h.nombre, null);
+  } catch(e){ console.error(e); set("No se ha podido cargar: " + (e.message || "error")); }
+  inp.disabled = false; inp.value = "";
+
+  // Confirma y sustituye los datos (los dos formatos)
+  async function guardar(rows, hoja, fuera){
     const pend = rows.filter(r => r.importe_pendiente);
     const tot = pend.reduce((s,r) => s - r.importe_pendiente, 0), provs = new Set(pend.map(r => r.proveedor)).size;
-    if (!confirm(`Fichero correcto (hoja «${h.nombre}»): ${rows.length} facturas, ${pend.length} pendientes de pago de ${provs} proveedores por ${eur(tot) || "0 €"}.\n\nSe sustituirán los datos actuales. ¿Continuar?`)){ set(""); inp.disabled = false; inp.value = ""; return; }
-    const c = await sb.schema("core").from("cargas").insert({ tipo:"tesoreria_proveedores", fichero:file.name, filas:rows.length, importe_total: Math.round(pend.reduce((s,r) => s + r.importe_pendiente, 0)*100)/100, fecha_datos:new Date(file.lastModified || Date.now()).toISOString(), notas:`Carga desde la app (hoja ${h.nombre})` }).select("id").single();
+    const txtFuera = fuera && fuera.n ? `\n\nSe dejan fuera ${fuera.n} partidas con vencimiento anterior a 2025 o posterior a 2049 (${eur(-fuera.imp) || "0 €"}): se revisan en contabilidad.` : "";
+    if (!confirm(`Fichero correcto (hoja «${hoja}»): ${rows.length} partidas, ${pend.length} pendientes de ${provs} proveedores por ${eur(tot) || "0 €"}.${txtFuera}\n\nSe sustituirán los datos actuales. ¿Continuar?`)){ set(""); inp.disabled = false; inp.value = ""; return; }
+    const notas = `Carga desde la app (hoja ${hoja})` + (fuera ? `; fuera ${fuera.n} partidas con vencimiento anterior a 2025 o posterior a 2049` : "");
+    const c = await sb.schema("core").from("cargas").insert({ tipo:"tesoreria_proveedores", fichero:file.name, filas:rows.length, importe_total: Math.round(pend.reduce((s,r) => s + r.importe_pendiente, 0)*100)/100, fecha_datos:new Date(file.lastModified || Date.now()).toISOString(), notas }).select("id").single();
     if (c.error) throw c.error;
     set("Sustituyendo los datos…");
     const del = await sb.schema("tesoreria").from("facturas_proveedores").delete().gte("id", 0); if (del.error) throw del.error;
     for (let i = 0; i < rows.length; i += 1000){ const r = await sb.schema("tesoreria").from("facturas_proveedores").insert(rows.slice(i, i+1000).map(x => Object.assign({ carga_id:c.data.id }, x))); if (r.error) throw r.error; }
-    set(`Hecho: ${pend.length} facturas pendientes cargadas.`); toast("Facturas pendientes actualizadas"); T.rows = null; render();
-  } catch(e){ console.error(e); set("No se ha podido cargar: " + (e.message || "error")); }
-  inp.disabled = false; inp.value = "";
+    set(`Hecho: ${pend.length} partidas pendientes cargadas${fuera && fuera.n ? ` (${fuera.n} fuera por vencimiento)` : ""}.`); toast("Facturas pendientes actualizadas"); T.rows = null; render();
+    inp.disabled = false; inp.value = "";
+  }
 }
