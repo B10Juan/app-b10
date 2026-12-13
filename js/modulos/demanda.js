@@ -165,6 +165,7 @@ function tabInicio(box){
   box.append(el("p","dem-per", `${P.txt} frente a ${P.txtP}`));
   box.append(cont);
   if (!P.ok){ cont.append(el("div","card empty","La fecha «desde» es posterior a la fecha «hasta».")); return; }
+  if ((Date.parse(P.h1) - Date.parse(P.d1)) / 864e5 > 365){ cont.append(el("div","card empty","El periodo personalizado puede ser como máximo de un año, para poder compararlo con el mismo periodo del año anterior.")); return; }
 
   const p = params();
   const e = cached("ini|" + JSON.stringify([p, P.d1, P.h1, P.d0, P.h0]), () => rpc("demanda_inicio", { p, d1:P.d1, h1:P.h1, d0:P.d0, h0:P.h0 }));
