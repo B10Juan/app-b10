@@ -92,7 +92,7 @@ export const CARGAS = [
   { id:"cartera", area:"Comercial", datos:"Cartera de pedidos pendientes de servir",
     fichero:"Diario_Demanda_Cartera_v1 AAAA.xlsx", patron:/diario_demanda_cartera/i, hoja:"CarteraPendiente",
     carpeta:CARPETA_DATOS, sube:{ txt:"Comercial › Análisis de la demanda", ruta:"demanda", boton:"Actualizar con Excel" },
-    usan:["CRM › ficha del cliente (cartera)"], frecuencia:"semanal",
+    usan:["Comercial › Análisis de la demanda › Cartera","CRM › ficha del cliente (cartera)"], frecuencia:"semanal",
     fuente:{ t:"cargas", tipo:"cartera" }, control:"dias",
     nota:"Se carga a la vez que los pedidos, con el mismo fichero (solo si trae la hoja CarteraPendiente)." },
   { id:"facturas_venta", area:"Comercial", datos:"Líneas de facturas de venta",
