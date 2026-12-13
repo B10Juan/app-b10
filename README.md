@@ -84,7 +84,22 @@ el indicador «Acciones de cobro para hoy o atrasadas» filtra esos clientes. In
 Diario de pedidos de venta de AX (hoja «AC.Pedidos» del Excel Diario_Demanda_Cartera) en `ax.pedidos_venta_diario`
 y cartera pendiente («CarteraPendiente») en `ax.cartera_pendiente` (migraciones 15 y 16). Las agregaciones se calculan
 en la base de datos con las funciones `comercial.demanda_*`. Para actualizar un año: en el propio módulo,
-«Actualizar datos», eligiendo el Excel de ese año (sustituye ese año y la cartera).
+«Actualizar con Excel», eligiendo el Excel de ese año (sustituye ese año y la cartera).
+
+Rehecho el 13/12/2026 (v0.54.0). Pestaña «Inicio» (migración 62): `comercial.demanda_inicio(p, d1, h1, d0, h0)` devuelve
+los KPIs del periodo y del mismo periodo del año anterior y los repartos por agente, cliente, grupo de cliente y familia;
+`comercial.demanda_estado_clientes(p, ref)` clasifica cada cliente (en riesgo / inactivo / perdido) por su intervalo
+habitual de compra. La evolución mensual usa `comercial.demanda_serie` y los desplegables `comercial.demanda_opciones`.
+Migración 63: `demanda_inicio` en una sola pasada (la 62 superaba el tiempo máximo con los datos reales).
+v0.55.0 (migración 64): diseño del dashboard comercial de AKSIS; `demanda_inicio` añade el reparto por UEN y las listas
+de clientes nuevos y recuperados del periodo. Al pulsar una fila del ranking se abre su evolución mensual (formato Cierres).
+v0.56.0 (migración 65): la historia de nuevos/recuperados se consulta por índice (cliente, fecha) solo para los clientes
+del periodo (con filtros, la 64 superaba el tiempo máximo); reparto por producto dentro de cada familia.
+v0.57.0 (migración 66): ranking por país.
+v0.58.0 (migración 67): filtro de producto y selector importe / unidades (`demanda_inicio` devuelve también las unidades).
+v0.58.1: el selector de unidades solo aparece con el filtro de producto puesto y en el detalle de un producto.
+v0.59.0 (migración 68): pestaña «Cartera» (ax.cartera_pendiente, hoja CarteraPendiente). `comercial.cartera_lineas(p)` devuelve
+las líneas con los mismos filtros; grupo de cliente, delegado, zona, país y provincia se toman del último pedido del cliente.
 
 ## Plan de Acción del P.E.
 
