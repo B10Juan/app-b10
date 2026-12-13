@@ -103,7 +103,7 @@ export function renderTesoreria(app){
   const celda = (v, cls) => { const td = el("td","n "+(cls||"")); const s = el("span",null,eur(v)); if (v < 0) td.classList.add("abono"); td.append(s); return td; };
   for (const x of P){
     const open = T.abiertos.has(x.nombre);
-    const tr = el("tr","rsup"+(open?" open":"")); tr.title = open ? "Plegar" : "Ver sus facturas"; tr.addEventListener("click", () => { open ? T.abiertos.delete(x.nombre) : T.abiertos.add(x.nombre); render(); });
+    const tr = el("tr","rsup"+(open?" open":"")); tr.title = open ? "Agrupar" : "Ver sus facturas"; tr.addEventListener("click", () => { open ? T.abiertos.delete(x.nombre) : T.abiertos.add(x.nombre); render(); });
     const c0 = el("td","l fix f1 sup"); c0.append(el("span","chev", open ? "▾" : "▸"), el("b",null,x.nombre), el("small",null,` ${x.filas.length} fra.`));
     tr.append(c0, el("td"), el("td"), el("td"));
     mVv.forEach((m,i) => tr.append(celda(x.v[m], "venc"+(i===0?" gsl":"")))); tr.append(celda(x.tv, "tot venc"+(mVv.length?"":" gsl")));

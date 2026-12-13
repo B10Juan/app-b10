@@ -199,7 +199,7 @@ function vistaFacturas(box, sel, mon, useEur, imp, prov){
   const h = el("div","prow"); h.style.cssText = "margin:6px 0 10px;align-items:center";
   h.append(el("h2","sec","Facturas")); h.lastChild.style.margin = "0";
   const todas = facs.length && facs.every(f => A.openFac.has(f.k));
-  const bt = el("button","btn small", todas ? "Plegar todas" : "Desplegar todas"); bt.type = "button";
+  const bt = el("button","btn small", todas ? "Agrupar todas" : "Desplegar todas"); bt.type = "button";
   bt.addEventListener("click", () => { if (todas) A.openFac.clear(); else facs.forEach(f => A.openFac.add(f.k)); render(); });
   h.append(bt, el("span","cnt", `${facs.length} ${facs.length === 1 ? "factura" : "facturas"} · ${sel.length} ${sel.length === 1 ? "línea" : "líneas"}${A.refs.length ? " · solo las líneas de los artículos elegidos" : ""}`));
   box.append(h);
@@ -208,7 +208,7 @@ function vistaFacturas(box, sel, mon, useEur, imp, prov){
   const tb = el("tbody");
   for (const f of facs){
     const open = A.openFac.has(f.k);
-    const g = el("tr","grp"); g.title = open ? "Plegar la factura" : "Ver las líneas de la factura";
+    const g = el("tr","grp"); g.title = open ? "Agrupar la factura" : "Ver las líneas de la factura";
     const td = el("td"); td.colSpan = 7; td.append(`${open ? "▾" : "▸"} ${dLong(parseKey(f.fecha))}  ·  ${f.fac}${varios ? "  ·  " + f.nom : ""}`);
     td.append(el("small",null, `${f.peds.size ? "pedido " + [...f.peds].join(", ") + " · " : ""}${f.lineas.length} ${f.lineas.length === 1 ? "línea" : "líneas"}`));
     g.append(td, el("td","n"+(f.i < 0 ? " neg" : ""), fmtM(f.i, mon, 2)));

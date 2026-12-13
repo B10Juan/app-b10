@@ -123,7 +123,7 @@ export function renderCrmPlantillas(app){
   }
   // Plegar / desplegar todo
   const bar = el("div","crm-bar"); bar.append(el("span","hint",`${L.length} documentos de ${claves.length} grupos y clientes`));
-  const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Plegar todo"); ab.type = pl.type = "button";
+  const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Agrupar todo"); ab.type = pl.type = "button";
   ab.addEventListener("click", () => { C.todo = true; C.tog.clear(); rr(); }); pl.addEventListener("click", () => { C.todo = false; C.tog.clear(); rr(); });
   bar.append(ab, pl); box.append(bar);
 
@@ -136,7 +136,7 @@ export function renderCrmPlantillas(app){
   for (const kk of claves){
     const ds = porT.get(kk), d0 = ds[0], open = abierto(kk), g = esGrupo(d0), info = g ? {} : (cli(d0.cliente_cod) || {});
     const avisos = ds.map(estadoDoc);
-    const tr = el("tr","crm-cli" + (g ? " crm-grp" : "") + (open ? " open" : "")); tr.title = open ? "Plegar" : "Ver sus documentos";
+    const tr = el("tr","crm-cli" + (g ? " crm-grp" : "") + (open ? " open" : "")); tr.title = open ? "Agrupar" : "Ver sus documentos";
     tr.addEventListener("click", () => { C.tog.set(kk, !open); rr(); });
     const td = el("td","l"); td.colSpan = 6;
     td.append(el("span","chev", open ? "▾" : "▸"));
@@ -168,7 +168,7 @@ export function renderCrmPlantillas(app){
   }
   if (!claves.length){ const r = el("tr"); const c = el("td","empty","No hay documentos con estos filtros."); c.colSpan = 7; r.append(c); tb.append(r); }
   t.append(tb); w.append(t); box.append(w);
-  box.append(el("p","hint","Arriba, los acuerdos firmados con un grupo (central de compras, SHOPGROUPID de AX): aplican a todos sus clientes. Debajo, los firmados con un cliente concreto. Pulsa una fila para ver o plegar sus documentos. Con renovación tácita el acuerdo no caduca: se avisa 30 días antes de que acabe el plazo de preaviso para no renovarlo o renegociarlo."));
+  box.append(el("p","hint","Arriba, los acuerdos firmados con un grupo (central de compras, SHOPGROUPID de AX): aplican a todos sus clientes. Debajo, los firmados con un cliente concreto. Pulsa una fila para ver o agrupar sus documentos. Con renovación tácita el acuerdo no caduca: se avisa 30 días antes de que acabe el plazo de preaviso para no renovarlo o renegociarlo."));
 }
 
 // ---------------- Ver y descargar (enlace temporal de 5 minutos) ----------------

@@ -598,27 +598,40 @@ function pedidosCartera(box, L, hoy){
   if (s.mes) partes.push((S.cfecha === "entrega" ? "entrega en " : "pedidos de ") + mesLargo(s.mes));
   const PE = new Map(); for (const x of F){ let q = PE.get(x.pedido); if (!q){ q = { pedido:x.pedido, su:x.pedido_cliente, cli:x.cliente_id, nom:x.cliente_nombre, fp:x.fecha_pedido, fe:x.fecha_entrega, lin:[], imp:0, venc:false }; PE.set(x.pedido, q); }
     q.lin.push(x); q.imp += x.imp; if (x.venc) q.venc = true; if (x.fecha_entrega && (!q.fe || x.fecha_entrega < q.fe)) q.fe = x.fecha_entrega; }
-  const P = [...PE.values()].sort((a, b) => (a.fe || "9999") < (b.fe || "9999") ? -1 : (a.fe || "9999") > (b.fe || "9999") ? 1 : b.imp - a.imp);
+  // Orden: el que se elija pulsando la cabecera (por defecto, entrega solicitada de la más antigua a la más reciente)
+  const ret = q => q.fe && q.fe < hoy ? Math.round((Date.parse(hoy) - Date.parse(q.fe)) / 864e5) : null;
+  const CLAVE = { pedido:q => q.pedido || "", su:q => (q.su || "").toLowerCase(), cliente:q => (q.nom || q.cli || "").toLowerCase(), fp:q => q.fp || "",
+    fe:q => q.fe || "9999", retraso:q => ret(q) ?? -1, lineas:q => q.lin.length, imp:q => q.imp };
+  const o = S.cord || { k:"fe", dir:1 }, fk = CLAVE[o.k] || CLAVE.fe;
+  const cmp = (x, y) => typeof x === "string" && typeof y === "string" ? x.localeCompare(y, "es", { numeric:true, sensitivity:"base" }) : x < y ? -1 : x > y ? 1 : 0;
+  const P = [...PE.values()].sort((a, b) => cmp(fk(a), fk(b)) * o.dir || b.imp - a.imp);
   const card = el("div","card dem-card dem-cped"); box.append(card);
   const hd = el("div","dem-ch"), ht = el("div");
   ht.append(el("h3",null, "Pedidos" + (partes.length ? ": " + partes.join(" · ") : " en cartera")), el("p","dem-sub", `${nf(P.length) || 0} ${P.length === 1 ? "pedido" : "pedidos"} · ${nf(F.length) || 0} ${F.length === 1 ? "línea" : "líneas"} · ${eurT(F.reduce((a, x) => a + x.imp, 0))} pendientes`));
   const acc = el("div","dem-acc"), ab = el("button","btn small", "Desplegar todos"), ex = el("button","btn small","Exportar a Excel"), xb = el("button","btn small","Cerrar");
   for (const b of [ab, ex, xb]) b.type = "button";
   ab.addEventListener("click", () => { const todos = P.every(q => S.cabiertos.has(q.pedido)); for (const q of P) todos ? S.cabiertos.delete(q.pedido) : S.cabiertos.add(q.pedido); render(); });
-  if (P.length && P.every(q => S.cabiertos.has(q.pedido))) ab.textContent = "Plegar todos";
+  if (P.length && P.every(q => S.cabiertos.has(q.pedido))) ab.textContent = "Agrupar todos";
   xb.addEventListener("click", () => { S.csel = null; render(); });
   acc.append(ab, ex, xb); hd.append(ht, acc); card.append(hd);
   const t = el("table","tbl dem-tbl dem-ped"), hr = el("tr");
-  for (const [h, n] of [["Pedido"],["Su pedido"],["Cliente"],["Fecha pedido",1],["Entrega solicitada",1],["Días de retraso",1],["Líneas",1],["Importe pendiente",1]]) hr.append(el("th", n ? "n" : null, h));
+  for (const [h, n, k] of [["Pedido",0,"pedido"],["Su pedido",0,"su"],["Cliente",0,"cliente"],["Fecha pedido",1,"fp"],["Entrega solicitada",1,"fe"],["Días de retraso",1,"retraso"],["Líneas",1,"lineas"],["Importe pendiente",1,"imp"]]){
+    const th = el("th", (n ? "n " : "") + "dem-ord" + (o.k === k ? " on" : ""), h + (o.k === k ? (o.dir > 0 ? " ▲" : " ▼") : ""));
+    th.title = "Ordenar por " + h.toLowerCase(); th.setAttribute("role","button"); th.tabIndex = 0;
+    // primera pulsación: textos de la A a la Z y cifras de mayor a menor; la siguiente, al revés
+    const go = () => { S.cord = o.k === k ? { k, dir:-o.dir } : { k, dir: n && k !== "fp" && k !== "fe" ? -1 : 1 }; render(); };
+    th.addEventListener("click", go); th.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); go(); } });
+    hr.append(th);
+  }
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
   const max = 60, todo = S.verTodo.has("car-ped"), vis = todo ? P : P.slice(0, max);
   for (const q of vis){
     const ab2 = S.cabiertos.has(q.pedido), tr = el("tr","dem-fila dem-pcab" + (q.venc ? " dem-pvenc" : ""));
     const tg = el("button","pto-tog", ab2 ? "▾" : "▸"); tg.type = "button";
     const td0 = el("td","dem-nom"); td0.append(tg, document.createTextNode(q.pedido || "(sin pedido)"));
-    const ret = q.fe && q.fe < hoy ? Math.round((Date.parse(hoy) - Date.parse(q.fe)) / 864e5) : null;
+    const rq = ret(q);
     tr.append(td0, el("td",null, q.su || ""), el("td",null, `${q.nom || q.cli} (${q.cli})`), el("td","n", fec(q.fp)), el("td","n" + (q.venc ? " down" : ""), q.fe ? fec(q.fe) : "sin fecha"),
-      el("td","n" + (ret ? " down" : ""), ret ? nf(ret) : ""), el("td","n", nf(q.lin.length)), el("td","n dem-cur", eur(q.imp)));
+      el("td","n" + (rq ? " down" : ""), rq ? nf(rq) : ""), el("td","n", nf(q.lin.length)), el("td","n dem-cur", eur(q.imp)));
     tr.addEventListener("click", () => { ab2 ? S.cabiertos.delete(q.pedido) : S.cabiertos.add(q.pedido); render(); });
     tb.append(tr);
     if (ab2) for (const x of q.lin.sort((a, b) => (+a.linea || 0) - (+b.linea || 0))){

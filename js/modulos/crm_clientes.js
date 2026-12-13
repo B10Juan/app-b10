@@ -446,7 +446,7 @@ async function facturasCliente(r, box){
   sa.addEventListener("change", () => { FX.anio = +sa.value; FX.tog.clear(); FX.todas = null; pinta(); }); fa.append(el("span",null,"Año"), sa);
   const fq = el("div","fld"); const q = el("input"); q.type = "search"; q.placeholder = "Nº factura, artículo, descripción, familia…"; q.value = FX.q;
   q.addEventListener("input", () => { FX.q = q.value; pinta(); const n = box.querySelector("input[type=search]"); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); fq.append(el("span",null,"Buscar"), q);
-  const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Plegar todo"), ex = el("button","btn small","Exportar a Excel"); ab.type = pl.type = ex.type = "button";
+  const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Agrupar todo"), ex = el("button","btn small","Exportar a Excel"); ab.type = pl.type = ex.type = "button";
   ab.addEventListener("click", () => { FX.todas = true; FX.tog.clear(); pinta(); }); pl.addEventListener("click", () => { FX.todas = false; FX.tog.clear(); pinta(); });
   ctl.append(fa, fq, ab, pl, ex); box.append(ctl);
 
@@ -483,7 +483,7 @@ async function facturasCliente(r, box){
   th.append(hr); t.append(th); const tb = el("tbody");
   const abierta = f => FX.tog.has(f.factura) ? FX.tog.get(f.factura) : (FX.todas != null ? FX.todas : !!qq);
   for (const f of F){
-    const open = abierta(f), tr = el("tr","crmc-fcab" + (esAbono(f) ? " abono" : "")); tr.title = open ? "Plegar" : "Ver el detalle de la factura";
+    const open = abierta(f), tr = el("tr","crmc-fcab" + (esAbono(f) ? " abono" : "")); tr.title = open ? "Agrupar" : "Ver el detalle de la factura";
     tr.addEventListener("click", () => { FX.tog.set(f.factura, !open); pinta(); });
     const c1 = el("td","l"); c1.append(el("span","chev", open ? "▾" : "▸"), el("b",null,f.factura));
     tr.append(c1, el("td","l", fec(f.fecha)), el("td","l", esAbono(f) ? "Abono" : "Factura"), el("td","n", qq && f.lineas.length < f.total ? `${f.lineas.length} de ${f.total}` : String(f.lineas.length)), el("td"), el("td"),
@@ -503,7 +503,7 @@ async function facturasCliente(r, box){
   const tf = el("tfoot"), fr = el("tr"); const c0 = el("td","l"); c0.colSpan = 6; c0.append(el("b",null,`Total ${F.length} documentos` + (qq ? ` (${nVis.toLocaleString("es-ES")} líneas buscadas · ${cant(udsVis)} unidades)` : "")));
   fr.append(c0, el("td","n", imp2(sum(F,"bruto"))), el("td","n", imp2(sum(F,"dpp"))), el("td","n", imp2(sum(F,"neto")))); tf.append(fr); t.append(tf);
   w.append(t); box.append(w);
-  box.append(el("p","hint",`Líneas de factura de venta de AX (las que se cargan por año en Rappels de clientes; datos hasta el ${ult ? fec(ult) : "—"} para este cliente). Importes sin IVA: «Importe» es el de la línea y «Neto» descuenta el descuento por pronto pago (DPP). Pulsa una factura para ver o plegar su detalle. Al buscar un artículo, descripción, familia o producto solo se ven sus líneas y los importes son los de esas líneas (con el nº de factura se ve la factura completa).`));
+  box.append(el("p","hint",`Líneas de factura de venta de AX (las que se cargan por año en Rappels de clientes; datos hasta el ${ult ? fec(ult) : "—"} para este cliente). Importes sin IVA: «Importe» es el de la línea y «Neto» descuenta el descuento por pronto pago (DPP). Pulsa una factura para ver o agrupar su detalle. Al buscar un artículo, descripción, familia o producto solo se ven sus líneas y los importes son los de esas líneas (con el nº de factura se ve la factura completa).`));
 }
 function exportarFacturas(r, F){
   const wb = XLSX.utils.book_new();
@@ -533,7 +533,7 @@ const kpiF = (t, v, s, cl) => { const d = el("div","kpi" + (cl ? " " + cl : ""))
 // Fila de grupo plegable (cabecera) para las tablas de la ficha
 function filaGrupo(tb, clave, abiertoDef, celdas, pinta){
   const open = FC.tog.has(clave) ? FC.tog.get(clave) : abiertoDef;
-  const tr = el("tr","crmc-fcab"); tr.title = open ? "Plegar" : "Desplegar";
+  const tr = el("tr","crmc-fcab"); tr.title = open ? "Agrupar" : "Desplegar";
   tr.addEventListener("click", () => { FC.tog.set(clave, !open); pinta(); });
   celdas.forEach((c, i) => { const td = c instanceof Node ? c : el("td", c[1] || "l", c[0]); if (i === 0){ const ch = el("span","chev", open ? "▾" : "▸"); td.prepend(ch); } tr.append(td); });
   tb.append(tr); return open;
@@ -720,7 +720,7 @@ async function consumosCliente(r, box){
   const ctl2 = el("div","ctrl crmc-fctl");
   const seg = (opc, valAct, fn) => { const d = el("div","seg"); for (const [v, t] of opc){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String(v === valAct)); b.addEventListener("click", () => fn(v)); d.append(b); } return d; };
   ctl2.append(seg([["eur","Valor (€)"],["uds","Unidades"]], GV.medida, v => { GV.medida = v; pinta(); }));
-  const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Plegar todo"), ex = el("button","btn small","Exportar a Excel"); ab.type = pl.type = ex.type = "button";
+  const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Agrupar todo"), ex = el("button","btn small","Exportar a Excel"); ab.type = pl.type = ex.type = "button";
   ctl2.append(ab, pl, ex);
   box.append(ctl2, el("h3","cie-h3",`Comparativo en meses: ${A} frente a ${B}`));
 
@@ -746,7 +746,7 @@ async function consumosCliente(r, box){
   const fila = (tb, lab, vals, total, cls, fmt, nodoLab) => { const tr = el("tr", cls || ""); const td = el("td"); if (nodoLab) td.append(nodoLab); else td.append(document.createTextNode(lab)); tr.append(td);
     for (const m of meses) tr.append(celda(vals[m], fmt)); tr.append(celda(total, fmt, " cie-acu")); tb.append(tr); return tr; };
   const etq = (txt, pad, clave, abierto) => { const sp = el("span"); sp.style.paddingLeft = pad + "px";
-    if (clave){ const bt = el("button","pto-tog", abierto ? "▾" : "▸"); bt.type = "button"; bt.title = abierto ? "Plegar" : "Desplegar"; bt.addEventListener("click", () => { FC.tog.set(clave, !abierto); pinta(); }); sp.append(bt); }
+    if (clave){ const bt = el("button","pto-tog", abierto ? "▾" : "▸"); bt.type = "button"; bt.title = abierto ? "Agrupar" : "Desplegar"; bt.addEventListener("click", () => { FC.tog.set(clave, !abierto); pinta(); }); sp.append(bt); }
     sp.append(document.createTextNode(txt)); return sp; };
   const ordenar = nd => [...nd.hijos.values()].sort((x, y) => tot(y) - tot(x) || x.n.localeCompare(y.n, "es"));
   // Detalle de un año: UEN (desplegable) › familia (desplegable) › producto
@@ -975,7 +975,7 @@ async function cobroCliente(r, box){
       tr.append(el("td","l", fec(a.fecha)), el("td","l", a.tipo || ""), el("td","l", a.nota || ""), el("td","l", a.promesa_importe ? `${imp2(+a.promesa_importe)} € · ${fec(a.promesa_fecha)}` : ""), pr, el("td","l", a.usuario || "")); b.append(tr); }
     t.append(b); box.append(t);
   }
-  box.append(el("p","hint",`Datos de Finanzas › Cobros de clientes (fichero de AX del ${fechaCarga(carga)}). Las acciones de cobro se registran allí. En rojo, las facturas vencidas. Pulsa un estado para ver o plegar sus documentos, el título de una columna para ordenar y «Vencido» para ver solo las vencidas.`));
+  box.append(el("p","hint",`Datos de Finanzas › Cobros de clientes (fichero de AX del ${fechaCarga(carga)}). Las acciones de cobro se registran allí. En rojo, las facturas vencidas. Pulsa un estado para ver o agrupar sus documentos, el título de una columna para ordenar y «Vencido» para ver solo las vencidas.`));
 }
 
 // ---- Cartera: pedidos pendientes de servir (Análisis de la demanda: ax.cartera_pendiente) ----

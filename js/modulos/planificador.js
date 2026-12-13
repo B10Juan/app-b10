@@ -1064,7 +1064,7 @@ function resumenProveedores(app){
   const l0 = el("label"); l0.append("Stock ", sg([["disp","disponible"],["real","real"]], RS.tipo, v => { RS.tipo = v; render(); })); l0.title = "Disponible: en almacén menos los pedidos de clientes pendientes de servir. Real: lo que hay en almacén.";
   const l1 = el("label"); l1.append("Ver en ", sg([["uds","unidades"],["coste","coste"]], RS.medida, v => { RS.medida = v; render(); }));
   const l2 = el("label"); l2.append("Semanas ", sg([[8,"8"],[12,"12"],[26,"26"],[52,"52"]], RS.semanas, v => { RS.semanas = v; render(); }));
-  const allOpen = el("button","btn small", RS.abiertos.size ? "Plegar todo" : "Desplegar todo");
+  const allOpen = el("button","btn small", RS.abiertos.size ? "Agrupar todo" : "Desplegar todo");
   allOpen.addEventListener("click", () => { if (RS.abiertos.size) RS.abiertos.clear(); else for (const s of state.suppliers) if (prodsOf(s._id).length) RS.abiertos.add(s._id); render(); });
   const ex = el("button","btn small","Exportar a Excel"); ex.addEventListener("click", exportResumen);
   const leg = el("div","rleg"); leg.append(el("span","l-under","bajo stock de seguridad"), el("span","l-neg","rotura"), el("span","l-low","cubre menos de 4 semanas"));
@@ -1121,7 +1121,7 @@ function resumenProveedores(app){
     add(mon,"st",upr.reduce((a,p) => a + Math.max(0, stHoy(p)), 0)); add(mon,"stc",upr.reduce((a,p) => a + Math.max(0, stHoy(p)) * (p.price || 0), 0));
     add(mon,"w",W.map((_,i) => un.reduce((a,x) => a + (RS.medida === "coste" ? (x.prev[i] || 0) * (x.p.price || 0) : (x.prev[i] || 0)), 0)));
     const open = RS.abiertos.has(s._id) || words.length > 0 || RS.alertas.size > 0;   // con búsqueda o filtro se ven los artículos directamente
-    const tr = el("tr","rsup"+(open?" open":"")); tr.title = open ? "Plegar" : "Ver los artículos"; tr.addEventListener("click", () => { open ? RS.abiertos.delete(s._id) : RS.abiertos.add(s._id); render(); });
+    const tr = el("tr","rsup"+(open?" open":"")); tr.title = open ? "Agrupar" : "Ver los artículos"; tr.addEventListener("click", () => { open ? RS.abiertos.delete(s._id) : RS.abiertos.add(s._id); render(); });
     const c0 = el("td","l fix f1 sup"); c0.colSpan = 2; c0.append(el("span","chev", open ? "▾" : "▸"), el("b",null,s.name), el("small",null,` ${ps.length} art. · ${mon}`));
     tr.append(c0, cel(""), cel(""), cel(fmtN(ssU,0),"gsl"), cel(fmtC(ssC,mon)), cel(""), cel(fmtN(stU,0),"gsl"), cel(fmtC(stC,mon)));
     wk.forEach((v,i) => { const c2 = cel(RS.medida === "coste" ? fmtC(v,mon) : fmtN(v,0), "wk"+(i===0?" gsl":"")); if (rot[i]){ c2.classList.add("rot"); c2.title = "Algún artículo de este proveedor está en rotura esta semana"; } tr.append(c2); });

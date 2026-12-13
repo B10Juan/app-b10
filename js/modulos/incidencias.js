@@ -600,7 +600,7 @@ export function listaExpedientes(box, E, opts = {}){
     tb.textContent = ""; pie.textContent = "";
     for (const e of vis){
       const x = e.x, key = pre + e.exp, ab = tog.get(key) === true;
-      const tr = el("tr","inc-ecab" + (x.abierto ? " inc-abierto" : "")); tr.title = ab ? "Plegar" : "Ver órdenes de trabajo y artículos";
+      const tr = el("tr","inc-ecab" + (x.abierto ? " inc-abierto" : "")); tr.title = ab ? "Agrupar" : "Ver órdenes de trabajo y artículos";
       tr.addEventListener("click", () => { tog.set(key, !ab); cuerpo(); });
       const cells = [];
       for (const c of cols){

@@ -291,7 +291,7 @@ function tabSeccion(box){
   const tot = n => sum(M, m => n.v[m]);
   const ordenar = (arr, nivel) => arr.sort((a,b) => nivel === 0 ? ((ORDEN_CLAS.indexOf(a.k) + 99) % 99) - ((ORDEN_CLAS.indexOf(b.k) + 99) % 99) : tot(b) - tot(a));
   const c = el("div","ctrl"); const ab = el("button","btn small","Desplegar todo"); ab.addEventListener("click", () => { const marca = n => { for (const h of n.hijos.values()){ R.abiertos.add(h.id); marca(h); } }; marca(raiz); render(); });
-  const cb = el("button","btn small","Plegar todo"); cb.addEventListener("click", () => { R.abiertos.clear(); render(); }); c.append(ab, cb); box.append(c);
+  const cb = el("button","btn small","Agrupar todo"); cb.addEventListener("click", () => { R.abiertos.clear(); render(); }); c.append(ab, cb); box.append(c);
   const tw = el("div","tblwrap"); const t = el("table","tbl"); const hr = el("tr"); hr.append(el("th",null,"Sección › departamento › puesto › persona")); for (const m of M) hr.append(el("th","n",mesLab(m))); for (const h of ["Total","Media mes","% s/total"]) hr.append(el("th","n",h)); t.append(el("thead")); t.tHead.append(hr);
   const tb = el("tbody"), TT = tot(raiz);
   const fila = (lab, v, nivel, opts) => { const tr = el("tr", opts.cls || null); const td = el("td"); td.style.paddingLeft = (10 + nivel * 18) + "px"; td.style.whiteSpace = "nowrap";
@@ -1725,11 +1725,11 @@ function tabTrabajador(box){
   for (const f of filas) for (const g of [gD(f), gP(f)]){ if (!GR.has(g)) GR.set(g, []); GR.get(g).push(f); }
   { const cc = el("div"); cc.style.cssText = "display:flex;gap:8px;margin:0 0 8px;flex-wrap:wrap";
     const ab = el("button","btn small","Desplegar todo"); ab.type = "button"; ab.addEventListener("click", () => { R.plegT.clear(); render(); });
-    const cb = el("button","btn small","Plegar departamentos"); cb.type = "button"; cb.addEventListener("click", () => { for (const f of filas) R.plegT.add(gD(f)); render(); });
-    const cp = el("button","btn small","Plegar puestos"); cp.type = "button"; cp.addEventListener("click", () => { R.plegT.clear(); for (const f of filas) R.plegT.add(gP(f)); render(); });
+    const cb = el("button","btn small","Agrupar departamentos"); cb.type = "button"; cb.addEventListener("click", () => { for (const f of filas) R.plegT.add(gD(f)); render(); });
+    const cp = el("button","btn small","Agrupar puestos"); cp.type = "button"; cp.addEventListener("click", () => { R.plegT.clear(); for (const f of filas) R.plegT.add(gP(f)); render(); });
     const lim = el("button","btn small","Desmarcar todos"); lim.type = "button"; lim.title = "Quita la marca a todos los trabajadores"; lim.addEventListener("click", () => { guardaSelTrab(new Set()); render(); });
     cc.append(ab, cb, cp); if (selT.size) cc.append(lim); cc.append(el("span","hint","Marca la casilla de cada trabajador (o la de un grupo) y elige «Solo los marcados» para quedarte con tu vista; se guarda en este navegador.")); box.append(cc); }
-  const cabGrupo = (g, G, nivelG, lab) => { const cerrado = R.plegT.has(g); const tr = el("tr", nivelG === 0 ? "wk" : null); tr.style.cursor = "pointer"; tr.title = cerrado ? "Pulsa para desplegar" : "Pulsa para plegar";
+  const cabGrupo = (g, G, nivelG, lab) => { const cerrado = R.plegT.has(g); const tr = el("tr", nivelG === 0 ? "wk" : null); tr.style.cursor = "pointer"; tr.title = cerrado ? "Pulsa para desplegar" : "Pulsa para agrupar";
     tr.addEventListener("click", () => { cerrado ? R.plegT.delete(g) : R.plegT.add(g); render(); });
     const td = el("td"); td.style.cssText = `font-weight:700;white-space:nowrap;padding-left:${8 + nivelG * 16}px`;
     const ck = el("input"); ck.type = "checkbox"; ck.title = "Marcar o desmarcar todo el grupo"; const nSel = G.filter(f => selT.has(f.p.id)).length; ck.checked = nSel === G.length; ck.indeterminate = nSel > 0 && nSel < G.length;

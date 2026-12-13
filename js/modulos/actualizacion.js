@@ -229,7 +229,7 @@ export function renderActualizacion(app){
     const abierta = !S.plegadas.has(a), malas = filas.filter(r => ["rev","atr","sin"].includes(r.estado)).length;
     const gr = el("tr","act-grp" + (abierta ? " open" : "")); const gtd = el("td"); gtd.colSpan = NC;
     gtd.append(el("span","chev", abierta ? "▾" : "▸"), el("b",null,a), el("small",null, ` ${filas.length} ${filas.length === 1 ? "carga" : "cargas"}${malas ? ` · ${malas} por actualizar` : ""}`));
-    gr.title = abierta ? "Plegar" : "Desplegar"; gr.addEventListener("click", () => { if (abierta) S.plegadas.add(a); else S.plegadas.delete(a); render(); });
+    gr.title = abierta ? "Agrupar" : "Desplegar"; gr.addEventListener("click", () => { if (abierta) S.plegadas.add(a); else S.plegadas.delete(a); render(); });
     gr.append(gtd); tb.append(gr);
     if (!abierta) continue;
     for (const r of filas){

@@ -489,7 +489,7 @@ function tabResumen(box, D){
   const filas = [], fila = (lab, anual, o = {}) => filas.push({ lab, anual, o });
   const pintaFila = (lab, anual, o, clave) => {
     const tr = el("tr", o.cls || null); const td = el("td"); td.style.paddingLeft = (10 + 18 * (o.niv || 0)) + "px";
-    if (clave){ const pl = P.plegRes.has(clave), b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar" : "Plegar"; b.setAttribute("aria-expanded", String(!pl));
+    if (clave){ const pl = P.plegRes.has(clave), b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar" : "Agrupar"; b.setAttribute("aria-expanded", String(!pl));
       b.addEventListener("click", () => { if (P.plegRes.has(clave)) P.plegRes.delete(clave); else P.plegRes.add(clave); render(); }); td.append(b); tr.classList.add("pto-plegable"); }
     else td.style.paddingLeft = (10 + 18 * (o.niv || 0) + 24) + "px";
     td.append(o.link ? Object.assign(el("a",null,lab), { href:"#", onclick:e => { e.preventDefault(); P.tab = o.link; render(); } }) : document.createTextNode(lab)); if (o.nota) td.append(el("small","pto-desc", o.nota));
@@ -558,7 +558,7 @@ function tabVariables(box, D){
   if (!V.v || !CV.anual) box.append(el("p","pto-aviso","Primero indica las ventas del año en la pestaña Ventas: los consumos, la M.O.D y los costes de ventas se calculan como % de las ventas."));
   for (const [k, lab] of VARIABLES){
     const C = calcVariable(V, k), sec = el("div","card pto-var"); box.append(sec);
-    const cab = el("div","pto-dbar"), plg = P.plegVar.has(k), tg = el("button","pto-tog", plg ? "▸" : "▾"); tg.type = "button"; tg.title = plg ? "Desplegar" : "Plegar";
+    const cab = el("div","pto-dbar"), plg = P.plegVar.has(k), tg = el("button","pto-tog", plg ? "▸" : "▾"); tg.type = "button"; tg.title = plg ? "Desplegar" : "Agrupar";
     tg.addEventListener("click", () => { if (P.plegVar.has(k)) P.plegVar.delete(k); else P.plegVar.add(k); render(); });
     const h = el("h3","pto-h3"); h.append(tg, document.createTextNode(lab)); cab.append(h);
     const fp = el("div","fld"), ip = el("input","pin pin-s"); ip.value = C.pct == null ? "" : eur(C.pct, 2).replace(/,00$/, ""); ip.placeholder = "%"; ip.disabled = !ed; ip.dataset.k = "vp-" + k;
@@ -651,7 +651,7 @@ function tabVentas(box, D){
     if (ocultoV != null && n.niv > ocultoV) return; ocultoV = null;
     const u = n.u, tr = el("tr", n.niv ? null : "pto-sub"), tn = el("td"), conHijos = C.nodos[k + 1] && C.nodos[k + 1].niv > n.niv;
     tn.style.paddingLeft = (10 + 20 * n.niv + (conHijos ? 0 : 24)) + "px"; tn.style.whiteSpace = "nowrap";
-    if (conHijos){ const pl = P.plegVen.has(u.id), b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar" : "Plegar"; b.setAttribute("aria-expanded", String(!pl));
+    if (conHijos){ const pl = P.plegVen.has(u.id), b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar" : "Agrupar"; b.setAttribute("aria-expanded", String(!pl));
       b.addEventListener("click", () => { if (P.plegVen.has(u.id)) P.plegVen.delete(u.id); else P.plegVen.add(u.id); render(); }); tn.append(b); tr.classList.add("pto-plegable");
       if (pl) ocultoV = n.niv; }
     if (ed){ const i = el("input","pin-t"); i.value = u.nombre; i.dataset.k = "vn" + u.id; i.style.minWidth = "0"; i.style.width = n.niv ? "130px" : "150px";
@@ -748,7 +748,7 @@ function tabEstructura(box, D){
   if (!D.personas.length){ box.append(el("div","card empty", edPersonas() ? "Sin personas. Pulsa «Cargar personas de las nóminas» o «＋ Añadir persona»." : "Sin personas.")); return; }
   // Plegar / desplegar por sección y departamento
   const todos = []; for (const c of CLASIF){ todos.push(c); for (const d of new Set(D.personas.filter(l => l.clasificacion === c).map(l => l.departamento || "Sin departamento"))) todos.push(c + "|" + d); }
-  const bp = el("button","btn", P.plegEst.size ? "Desplegar todo" : "Plegar por secciones");
+  const bp = el("button","btn", P.plegEst.size ? "Desplegar todo" : "Agrupar por secciones");
   bp.addEventListener("click", () => { if (P.plegEst.size) P.plegEst.clear(); else for (const k of todos) if (k.includes("|")) P.plegEst.add(k); render(); }); ctl.append(bp);
   const w = el("div","tblwrap pto-scroll"), t = el("table","tbl pto-pers"); w.append(t);
   const hr = el("tr"); for (const [h, n] of [["Persona",0],["Nómina ref.",0],["Bruto ref./mes",1],["% incr.",1],["Bruto pto./mes",1],["SS empresa/mes",1],["Coste empresa/mes",1],["Meses",1],["Coste anual",1]]) hr.append(el("th", n ? "n" : null, h));
@@ -756,7 +756,7 @@ function tabEstructura(box, D){
   // Fila de subtotal (sección, departamento o total): suma de brutos, SS y costes
   const filaSuma = (cls, lab, niv, L, C, clave) => {
     const tr = el("tr", cls); const td = el("td"); td.colSpan = 2; td.style.paddingLeft = (10 + 16 * niv) + "px";
-    if (clave){ const pl = P.plegEst.has(clave); const b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar" : "Plegar"; b.setAttribute("aria-expanded", String(!pl));
+    if (clave){ const pl = P.plegEst.has(clave); const b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar" : "Agrupar"; b.setAttribute("aria-expanded", String(!pl));
       b.addEventListener("click", () => { if (P.plegEst.has(clave)) P.plegEst.delete(clave); else P.plegEst.add(clave); render(); }); td.append(b); tr.classList.add("pto-plegable"); }
     td.append(document.createTextNode(lab), el("small","pto-cnt", ` · ${L.length} ${L.length === 1 ? "persona" : "personas"}`));
     tr.append(td, el("td","n",eur(sum(L, l => l.bruto_ref), 2)), el("td"), el("td","n",eur(sum(C, x => x.bruto), 2)), el("td","n",eur(sum(C, x => x.ss), 2)), el("td","n",eur(sum(C, x => x.mes), 2)), el("td"), el("td","n",eur(sum(C, x => x.anual))));
@@ -1165,7 +1165,7 @@ function tabGastos(box, D){
     const FG = [...fuera.keys()].filter(c => c.slice(0,3) === gr).sort();
     tot += sG; totB += bG;
     const trg = el("tr","wk pto-plegable"); const tdg = el("td"); tdg.colSpan = 2;
-    { const pl = P.plegGas.has(gr); const b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar las cuentas" : "Plegar las cuentas"; b.setAttribute("aria-expanded", String(!pl));
+    { const pl = P.plegGas.has(gr); const b = el("button","pto-tog", pl ? "▸" : "▾"); b.type = "button"; b.title = pl ? "Desplegar las cuentas" : "Agrupar las cuentas"; b.setAttribute("aria-expanded", String(!pl));
       b.addEventListener("click", () => { if (P.plegGas.has(gr)) P.plegGas.delete(gr); else P.plegGas.add(gr); render(); }); tdg.append(b, document.createTextNode(`${gr} · ${GRUPOS[gr] || ""}`)); }
     const tdp = el("td","n"); tdp.colSpan = 3;
     if (ed && G.length){ const bp = el("button","btn small","% a todo el grupo"); bp.title = "Pone el mismo % a todas las cuentas del grupo";

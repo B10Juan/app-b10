@@ -191,7 +191,7 @@ export function renderTesoreriaClientes(app){
   let filas = 0;
   const pinta = x => {
     const open = abierto(x), cliente = x.d === 3;
-    const tr = el("tr","rsup lv"+x.d+(open?" open":"")); tr.title = cliente ? "Ver el detalle de sus facturas" : (open ? "Plegar" : "Desplegar");
+    const tr = el("tr","rsup lv"+x.d+(open?" open":"")); tr.title = cliente ? "Ver el detalle de sus facturas" : (open ? "Agrupar" : "Desplegar");
     tr.addEventListener("click", () => { if (cliente) fichaCliente(x); else { T.tog.set(x.path, !open); rr(); } });
     for (let c = 1; c <= 3; c++){
       const td = el("td","l fix c"+c);
