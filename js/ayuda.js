@@ -165,13 +165,13 @@ export const AREAS = [
     modulos:[
       { id:"demanda", titulo:"Análisis de la demanda", rutas:["demanda"],
         origen:"Fichero Diario_Demanda_Cartera de AX de cada año (hojas «AC.Pedidos» y «CarteraPendiente»).",
-        resumen:"Cuadro de mando comercial de los pedidos de venta (desde 2023) frente al mismo periodo del año anterior. Módulo rehecho en diciembre de 2026; de momento tiene la pestaña «Inicio».",
+        resumen:"Cuadro de mando comercial de los pedidos de venta (desde 2023) frente al mismo periodo del año anterior, con el diseño del dashboard comercial de AKSIS. De momento tiene la pestaña «Inicio»; la de objetivos llegará más adelante.",
         apartados:[
-          { t:"Periodo y filtros", d:"Acumulado del año, mes, trimestre, últimos 12 meses, año completo o fechas a medida, siempre frente al mismo periodo del año anterior (el mes en curso, hasta el mismo día). Filtros por agente, delegado, grupo de cliente, zona, provincia, UEN, familia y cliente; pulsando cualquier agente, cliente, grupo o familia de las tablas también se filtra." },
+          { t:"Periodo y filtros", d:"Acumulado del año, mes en curso, trimestre en curso, últimos 12 meses, años anteriores completos o fechas a medida (máximo un año), siempre frente al mismo periodo del año anterior; el mes en curso, hasta el mismo día. Filtros de agente, grupo de cliente y provincia en la cabecera; delegado, zona, UEN, familia y cliente en «Más filtros»." },
           { t:"KPIs", d:"Importe de pedidos, diferencia con el año anterior, ticket medio y nº de pedidos, clientes con compra, clientes nuevos (primer pedido de su historia) y recuperados (vuelven tras más de un año sin comprar)." },
           { t:"Estado de la cartera de clientes", d:"Clientes en riesgo, inactivos y perdidos según cuánto llevan sin comprar comparado con su intervalo habitual de compra (2, 4 y 6 veces; perdido, mínimo un año), con lo que compraban al año. Pulsando cada estado se ve la lista de clientes." },
-          { t:"Evolución mensual", d:"Mes a mes y acumulado desde enero frente al año anterior, con la variación en euros y en %, con el mismo formato que los cierres contables." },
-          { t:"Rankings", d:"Agentes y clientes con más pedidos, los que más crecen y más caen, grupos de cliente y familias de producto (sin portes, si los hay)." },
+          { t:"Evolución mensual y Para revisar", d:"Barras mes a mes del año frente al anterior con la variación, y accesos directos a los agentes, familias y grupos que caen y a los clientes en riesgo o perdidos." },
+          { t:"Ranking", d:"Por agentes, grupos de cliente, clientes (los 15 primeros, con su estado), UEN y familias de producto (sin portes, si los hay), con barra del periodo y marca del año anterior, diferencia y variación, y los que más crecen y más caen. Al pulsar una fila se abre su evolución mensual y acumulada frente al año anterior con el formato de los cierres contables, con opción de filtrar todo el cuadro por ella." },
           { t:"Actualizar datos", d:"Subiendo el Excel Diario_Demanda_Cartera de un año se sustituyen sus pedidos y la cartera pendiente que se ve en la ficha del cliente del CRM." },
         ]},
       { id:"rappels", titulo:"Rappels de clientes", rutas:["rappels"],
