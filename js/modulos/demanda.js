@@ -1,8 +1,9 @@
 // APP B10 · Comercial: análisis de la demanda (diario de pedidos de venta de AX, 2023 en adelante)
-// Módulo rehecho el 13/12/2026. Primera pestaña: «Inicio», cuadro de mando comercial de un vistazo
-// (inspirado en el dashboard comercial de AKSIS): filtros, KPIs frente al mismo periodo del año anterior,
-// estado de la cartera de clientes, evolución mensual (diseño de Cierres), rankings de agentes y clientes,
-// grupos de cliente y familias. Los cálculos se hacen en la base de datos (migración 62); aquí solo se pintan.
+// Módulo rehecho el 13/12/2026 copiando el dashboard comercial de AKSIS. Pestaña «Inicio»: cabecera compacta con
+// periodo y filtros, KPIs frente al mismo periodo del año anterior, estado de la cartera de clientes, evolución
+// mensual con barras, panel «Para revisar» y ranking por agentes, grupos de cliente, clientes, UEN y familias.
+// Al pulsar una fila del ranking se abre su evolución mensual con el diseño de Cierres (mensual y acumulado).
+// Los cálculos se hacen en la base de datos (migraciones 62-64); aquí solo se pintan.
 // La carga del Excel Diario_Demanda_Cartera (pedidos y cartera pendiente) es la misma de siempre.
 import { sb, ctx, render, cabecera, nivel } from "../app.js";
 import { el, toast, ddMulti, exportarVista, dLong, parseKey, fmtM } from "../util.js";
@@ -10,18 +11,21 @@ import { el, toast, ddMulti, exportarVista, dLong, parseKey, fmtM } from "../uti
 const MOD = "demanda";
 const puedeEd = () => nivel(MOD) === "editar";
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
-const MESES_L = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 // Filtros: clave = la de comercial._where (agente = SALESGROUP, grupo de cliente = SHOPGROUPID)
-const FILTROS = [["grupo","Agente"],["delegado","Delegado"],["tipo_cliente","Grupo de cliente"],["zona","Zona"],["provincia","Provincia de envío"],
-  ["uen","UEN"],["familia","Familia"],["cliente","Cliente"]];
-const PERIODOS = [["acum","Acumulado del año"],["mes","Mes"],["trim","Trimestre"],["12m","Últimos 12 meses"],["anio","Año completo"],["pers","Personalizado…"]];
+const FILTROS = [["grupo","Agente"],["tipo_cliente","Grupo de cliente"],["provincia","Zona (provincia)"],
+  ["delegado","Delegado"],["zona","Zona"],["uen","UEN"],["familia","Familia"],["cliente","Cliente"]];
+const PRINCIPALES = 3;   // los tres primeros filtros van en la cabecera; el resto, en «Más filtros»
+// Grupos del ranking: clave en el resultado de demanda_inicio → filtro equivalente
+const GRUPOS = [["agente","Agentes","grupo","Agente"],["grupo","Grupos de cliente","tipo_cliente","Grupo de cliente"],["cliente","Clientes","cliente","Cliente"],
+  ["uen","UEN","uen","UEN"],["familia","Familias de producto","familia","Familia"]];
 const ESTADOS = [["riesgo","En riesgo","Lleva más del doble de su intervalo habitual sin comprar"],
   ["inactivo","Inactivo","Lleva más de 4 veces su intervalo habitual sin comprar"],
-  ["perdido","Perdido","Más de 6 veces su intervalo (mínimo un año) sin comprar"]];
-const PORTES = /\bportes?\b/i;   // familias de portes: fuera del bloque de familias (si existen en los datos)
+  ["perdido","Perdido","Más de 6 veces su intervalo (mín. 1 año) sin comprar"]];
+const ETQ = { activo:["Activo","ok"], un_pedido:["Activo","ok"], riesgo:["En riesgo","riesgo"], inactivo:["Inactivo","inactivo"], perdido:["Perdido","perdido"], nuevo:["Nuevo","nuevo"], recuperado:["Recuperado","nuevo"] };
+const PORTES = /\bportes?\b/i;   // familias de portes: fuera del ranking de familias (si existen en los datos)
 
-const S = { tab:"inicio", anio:null, mes:null, per:"acum", desde:"", hasta:"", f:Object.fromEntries(FILTROS.map(([k]) => [k, []])),
-  estado:null, verTodo:new Set(), msg:null };
+const S = { tab:"inicio", per:"acum", desde:"", hasta:"", f:Object.fromEntries(FILTROS.map(([k]) => [k, []])),
+  mas:false, grp:"agente", estado:null, verTodo:new Set(), msg:null };
 const C = new Map();   // caché de consultas
 let INFO = null, infoLoading = false;
 
@@ -32,16 +36,20 @@ const nf = v => v == null || !isFinite(v) ? "" : eur(v);
 const pctf = v => v == null || !isFinite(v) ? "" : (v * 100).toLocaleString("es-ES", { minimumFractionDigits:1, maximumFractionDigits:1 }) + " %";
 const varf = (a, b) => b ? (a - b) / Math.abs(b) : null;
 const fec = k => k ? `${k.slice(8,10)}/${k.slice(5,7)}/${k.slice(0,4)}` : "";
-const deltaTxt = (a, b, txt) => { const v = varf(a, b); return v == null ? (txt ? { t:txt } : null) : { t:`${v > 0 ? "+" : ""}${pctf(v)} ${txt || ""}`.trim(), c: Math.abs(v) < 0.0005 ? "" : v > 0 ? "up" : "down" }; };
-const kpi = (t, v, s, cl) => { const d = el("div","kpi" + (cl ? " " + cl : "")); d.append(el("small",null,t), el("b",null,v)); if (s){ const x = typeof s === "string" ? { t:s } : s; d.append(el("span","delta" + (x.c ? " " + x.c : ""), x.t)); } return d; };
-const fld = (lab, node) => { const d = el("div","fld"); d.append(el("span",null,lab), node); return d; };
+const flecha = v => v == null ? "" : v > 0.01 ? "↗ " : v < -0.01 ? "↘ " : "— ";
+const clsV = v => v == null ? "" : v > 0.0005 ? "up" : v < -0.0005 ? "down" : "";
+const varTxt = v => v == null ? "—" : flecha(v) + (v > 0 ? "+" : "") + pctf(v);
 const errTxt = e => !e ? "error desconocido" : [e.message, e.details, e.hint].filter(Boolean).join(" · ") + (e.code ? ` (código ${e.code})` : "");
+const kpi = (t, v, sub, cl, vcls) => { const d = el("div","kpi dem-kpi" + (cl ? " " + cl : "")); d.append(el("small",null,t)); const b = el("b", vcls || null, v); d.append(b); if (sub) d.append(sub); return d; };
+const delta = (v, txt) => { const s = el("span","delta"); if (v != null){ s.append(el("span", clsV(v), varTxt(v))); } if (txt) s.append(document.createTextNode((v != null ? "  " : "") + txt)); return s; };
+const nota = txt => el("span","delta", txt);
 
 // ---------- Fechas (aaaa-mm-dd) ----------
 const pad = n => String(n).padStart(2, "0");
 const diasMes = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 const kd = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
 const menos1 = k => { const y = +k.slice(0,4) - 1, m = +k.slice(5,7); return kd(y, m, Math.min(+k.slice(8,10), diasMes(y, m))); };
+const masDia = k => kd(+k.slice(0,4), +k.slice(5,7), +k.slice(8,10) + 1);
 
 // ---------- Datos ----------
 function rpc(fn, args){ return sb.schema("comercial").rpc(fn, args).then(r => { if (r.error) throw r.error; return r.data; }); }
@@ -61,7 +69,6 @@ async function cargarInfo(){
     ]);
     INFO = { anios:i.map(x => x.anio), cargas:c.data || [] };
     INFO.hasta = i.length ? i[i.length - 1].hasta : null; INFO.desde = i.length ? i[0].desde : null;
-    if (INFO.hasta && (!S.anio || !INFO.anios.includes(S.anio))){ S.anio = +INFO.hasta.slice(0,4); S.mes = +INFO.hasta.slice(5,7); }
   } catch(e){ console.error(e); toast("No se han podido leer los datos de la demanda."); INFO = { anios:[], cargas:[], error:errTxt(e) }; }
   infoLoading = false; render();
 }
@@ -70,284 +77,343 @@ const params = () => { const p = {}; for (const [k] of FILTROS) if (S.f[k].lengt
 function opcionesDim(dim){
   const e = cached("opt|" + dim, () => rpc("demanda_opciones", { dim }));
   if (!e.data) return e.loading ? [{ v:"__", l:"Cargando…", sub:"" }] : [];
-  return e.data.filter(x => x.clave != null).map(x => ({ v:x.clave, l: dim === "cliente" ? (x.nombre || x.clave) : (x.nombre || x.clave), sub: (dim === "cliente" || dim === "grupo" ? x.clave + " · " : "") + nf(+x.importe) + " €" }));
+  return e.data.filter(x => x.clave != null).map(x => ({ v:x.clave, l:x.nombre || x.clave, sub:(dim === "cliente" || dim === "grupo" ? x.clave + " · " : "") + nf(+x.importe) + " €" }));
 }
 const etiqueta = (k, v, nombre) => {
-  if (v === "" || v == null) return k === "grupo" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : "(sin dato)";
+  if (v === "" || v == null) return k === "grupo" || k === "agente" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : k === "uen" ? "(sin UEN)" : "(sin dato)";
   return nombre || v;
 };
-function toggleFiltro(k, v){ const s = S.f[k]; S.f[k] = s.includes(v) ? s.filter(x => x !== v) : [...s, v]; render(); }
+const NOMBRES = new Map();
+function guardarNombres(dim){ for (const x of dim || []) if (x.nombre && (x.d === "agente" || x.d === "cliente")) NOMBRES.set((x.d === "agente" ? "grupo" : "cliente") + "|" + x.clave, x.nombre); }
+const nombreDe = (k, v) => NOMBRES.get(k + "|" + v) || null;
 
-// ---------- Periodo ----------
-// Periodo elegido y el mismo periodo del año anterior. El último día nunca pasa del último pedido cargado,
-// así el mes en curso se compara con el mismo tramo de días del año anterior.
+// ---------- Periodo (como en AKSIS, relativo al último pedido cargado) ----------
+function periodos(){
+  const U = INFO.hasta, Uy = +U.slice(0,4), o = [["acum",`Acumulado ${Uy}`],["mes","Mes en curso"],["trim","Trimestre en curso"],["12m","Últimos 12 meses"]];
+  for (const a of [Uy - 1, Uy - 2]) if (INFO.anios.includes(a)) o.push(["a" + a, `Año ${a} completo`]);
+  o.push(["pers","Personalizado…"]); return o;
+}
+// Periodo elegido y el mismo periodo del año anterior (el mes en curso, hasta el mismo día)
 function periodo(){
-  const U = INFO.hasta, Uy = +U.slice(0,4), Um = +U.slice(5,7);
-  const Y = S.anio, Hmax = Y === Uy ? Um : 12; if (!S.mes || S.mes > Hmax) S.mes = Hmax;
-  const H = S.mes; let d1, h1;
-  if (S.per === "acum"){ d1 = kd(Y, 1, 1); h1 = kd(Y, H, diasMes(Y, H)); }
-  else if (S.per === "mes"){ d1 = kd(Y, H, 1); h1 = kd(Y, H, diasMes(Y, H)); }
-  else if (S.per === "trim"){ const q = Math.ceil(H / 3); d1 = kd(Y, 3*q - 2, 1); h1 = kd(Y, 3*q, diasMes(Y, 3*q)); }
-  else if (S.per === "12m"){ h1 = kd(Y, H, diasMes(Y, H)); d1 = kd(Y - 1, H + 1, 1); }
-  else if (S.per === "anio"){ d1 = kd(Y, 1, 1); h1 = kd(Y, 12, 31); }
-  else { d1 = S.desde || kd(Y, 1, 1); h1 = S.hasta || U; }
+  const U = INFO.hasta, Uy = +U.slice(0,4), Um = +U.slice(5,7); let d1, h1 = U;
+  if (S.per === "acum") d1 = kd(Uy, 1, 1);
+  else if (S.per === "mes") d1 = kd(Uy, Um, 1);
+  else if (S.per === "trim") d1 = kd(Uy, 3 * Math.ceil(Um / 3) - 2, 1);
+  else if (S.per === "12m") d1 = masDia(menos1(U));
+  else if (/^a\d{4}$/.test(S.per)){ const a = +S.per.slice(1); d1 = kd(a, 1, 1); h1 = kd(a, 12, 31); }
+  else { d1 = S.desde || kd(Uy, 1, 1); h1 = S.hasta || U; }
   if (h1 > U) h1 = U;
-  const ok = d1 <= h1;
-  return { Y, H, Hmax, d1, h1, d0:menos1(d1), h0:menos1(h1), ok, txt:`${fec(d1)} – ${fec(h1)}`, txtP:`${fec(menos1(d1))} – ${fec(menos1(h1))}` };
+  const ok = d1 <= h1, largo = (Date.parse(h1) - Date.parse(d1)) / 864e5 > 365;
+  return { d1, h1, d0:menos1(d1), h0:menos1(h1), ok, largo, Y:+h1.slice(0,4), txt:`${fec(d1)} – ${fec(h1)}`, txtP:`${fec(menos1(d1))} – ${fec(menos1(h1))}` };
 }
 
 // ================= Pantalla =================
 export function renderDemanda(app){
   document.title = "Comercial: análisis de la demanda";
-  cabecera(app, "Análisis de la demanda", "Pedidos de venta desde 2023 a partir del diario de pedidos de AX: cuadro de mando comercial frente al mismo periodo del año anterior.", { txt:"Comercial" }, MOD);
+  cabecera(app, "Análisis de la demanda", null, { txt:"Comercial" }, MOD);
   const box = el("div","pad cie inc dem2"); box.style.paddingBottom = "32px"; app.append(box);
   if (!INFO){ if (!infoLoading) cargarInfo(); box.append(el("div","card empty","Cargando datos…")); return; }
   if (INFO.error){ box.append(el("p","err-msg","No se han podido leer los pedidos: " + INFO.error)); cargaBox(box, true); return; }
   if (!INFO.anios.length){ box.append(el("div","card empty","Todavía no hay pedidos cargados. Sube el Excel Diario_Demanda_Cartera de un año.")); cargaBox(box, true); return; }
 
-  // Pestañas
+  // Pestañas (Objetivos llegará más adelante) y acciones
   const nav = el("nav","tabs");
   for (const [k, t] of [["inicio","Inicio"]]){
     const a = el("a",null,t); a.href = "#demanda"; if (S.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); S.tab = k; ctx.ui.dd = null; render(); }); nav.append(a);
   }
+  const cont = el("div","inc-cont");
+  const ex = el("button","btn small","Exportar a Excel"); ex.type = "button"; ex.style.marginLeft = "auto";
+  ex.addEventListener("click", () => exportarVista(cont, `Demanda ${periodo().txt.replace(/\//g, "-")}`)); nav.append(ex);
   if (puedeEd()){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
-    const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.title = "Subir el fichero Diario_Demanda_Cartera de un año (pedidos y cartera pendiente)"; up.style.marginLeft = "auto"; up.addEventListener("click", () => inp.click());
+    const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.title = "Subir el fichero Diario_Demanda_Cartera de un año (pedidos y cartera pendiente)"; up.addEventListener("click", () => inp.click());
     inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], S.msg, inp); });
     nav.append(up, inp);
   }
   box.append(nav);
   if (!S.msg) S.msg = el("p","hint upmsg");
   box.append(S.msg);
-  tabInicio(box);
+  tabInicio(box, cont);
   box.append(el("p","hint", `Datos del ${fec(INFO.desde)} al ${fec(INFO.hasta)} (último pedido cargado). Importes en euros sin IVA, por fecha de creación de la línea de pedido; las líneas negativas (anulaciones y modificaciones) restan.`));
   cargaBox(box);
 }
 
 // ================= Inicio =================
-function tabInicio(box){
+function tabInicio(box, cont){
   const P = periodo();
-  // Controles: periodo, año y mes (o fechas), exportación
-  const ctl = el("div","ctrl"); ctl.style.marginTop = "12px";
-  const sp = el("select"); for (const [v, t] of PERIODOS) sp.append(new Option(t, v)); sp.value = S.per; sp.dataset.k = "dem-per";
+  // Cabecera compacta: título y fechas a la izquierda; periodo y filtros principales a la derecha
+  const top = el("div","dem-top");
+  const tit = el("div","dem-tit"); tit.append(el("h2",null,"Dashboard comercial · B10"));
+  const fx = el("p"); fx.append(el("b",null,P.txt), document.createTextNode(" frente a "), el("b",null,P.txtP)); tit.append(fx); top.append(tit);
+  const fl = el("div","dem-fil");
+  const fld = (lab, node) => { const d = el("div","fld"); d.append(el("span",null,lab), node); return d; };
+  const sp = el("select"); for (const [v, t] of periodos()) sp.append(new Option(t, v)); sp.value = S.per; sp.dataset.k = "dem-per";
   sp.addEventListener("change", () => { S.per = sp.value; if (S.per === "pers" && !S.desde){ S.desde = P.d1; S.hasta = P.h1; } render(); });
-  ctl.append(fld("Periodo", sp));
-  if (S.per === "pers"){
-    for (const [k, lab] of [["desde","Desde"],["hasta","Hasta"]]){
-      const i = el("input"); i.type = "date"; i.value = S[k]; i.min = INFO.desde; i.max = INFO.hasta; i.dataset.k = "dem-" + k;
-      i.addEventListener("change", () => { S[k] = i.value; render(); }); ctl.append(fld(lab, i));
-    }
-  } else {
-    const sa = el("select"); for (const a of [...INFO.anios].reverse()) sa.append(new Option(String(a), a)); sa.value = S.anio; sa.dataset.k = "dem-anio";
-    sa.addEventListener("change", () => { S.anio = +sa.value; S.mes = 12; render(); }); ctl.append(fld("Año", sa));
-    if (S.per !== "anio"){
-      const sm = el("select"); for (let m = 1; m <= P.Hmax; m++) sm.append(new Option(MESES_L[m - 1], m)); sm.value = S.mes; sm.dataset.k = "dem-mes";
-      sm.addEventListener("change", () => { S.mes = +sm.value; render(); });
-      ctl.append(fld(S.per === "mes" ? "Mes" : S.per === "trim" ? "Trimestre del mes" : "Hasta el mes de", sm));
-    }
-  }
-  const acc = el("div","acc"), ex = el("button","btn","Exportar a Excel"); ex.type = "button";
-  const cont = el("div","inc-cont");
-  ex.addEventListener("click", () => exportarVista(cont, `Demanda ${P.txt.replace(/\//g, "-")}`));
-  acc.append(ex); ctl.append(acc); box.append(ctl);
-
-  // Filtros (desplegables con buscador)
-  const fil = el("div","ctrl fil inc-fil");
-  for (const [k, lab] of FILTROS){
-    const abierto = ctx.ui.dd === "dem-" + k;
+  fl.append(fld("Periodo", sp));
+  if (S.per === "pers") for (const [k, lab] of [["desde","Desde"],["hasta","Hasta"]]){
+    const i = el("input"); i.type = "date"; i.value = S[k]; i.min = INFO.desde; i.max = INFO.hasta; i.dataset.k = "dem-" + k;
+    i.addEventListener("change", () => { S[k] = i.value; render(); }); fl.append(fld(lab, i)); }
+  const dd = (k, lab) => { const abierto = ctx.ui.dd === "dem-" + k;
     const opts = abierto ? opcionesDim(k) : S.f[k].map(v => ({ v, l: etiqueta(k, v, nombreDe(k, v)) }));
-    fil.append(ddMulti(ctx.ui, "dem-" + k, lab, opts, S.f[k], sel => { S.f[k] = sel; render(); }, render));
-  }
-  if (FILTROS.some(([k]) => S.f[k].length)){ const q = el("button","btn small","Quitar filtros"); q.type = "button"; q.addEventListener("click", () => { for (const [k] of FILTROS) S.f[k] = []; render(); }); fil.append(q); }
-  box.append(fil);
+    return ddMulti(ctx.ui, "dem-" + k, lab, opts, S.f[k], sel => { S.f[k] = sel; render(); }, render); };
+  for (const [k, lab] of FILTROS.slice(0, PRINCIPALES)) fl.append(dd(k, lab));
+  const nMas = FILTROS.slice(PRINCIPALES).filter(([k]) => S.f[k].length).length;
+  const bm = el("button","btn small dem-mas" + (S.mas ? " on" : ""), (S.mas ? "Menos filtros" : "Más filtros") + (nMas ? ` (${nMas})` : "")); bm.type = "button";
+  bm.addEventListener("click", () => { S.mas = !S.mas; render(); }); fl.append(bm);
+  if (FILTROS.some(([k]) => S.f[k].length)){ const q = el("button","btn small","Quitar filtros"); q.type = "button"; q.addEventListener("click", () => { for (const [k] of FILTROS) S.f[k] = []; render(); }); fl.append(q); }
+  top.append(fl); box.append(top);
+  if (S.mas){ const m = el("div","dem-fil dem-fil2"); for (const [k, lab] of FILTROS.slice(PRINCIPALES)) m.append(dd(k, lab)); box.append(m); }
 
-  box.append(el("p","dem-per", `${P.txt} frente a ${P.txtP}`));
   box.append(cont);
   if (!P.ok){ cont.append(el("div","card empty","La fecha «desde» es posterior a la fecha «hasta».")); return; }
-  if ((Date.parse(P.h1) - Date.parse(P.d1)) / 864e5 > 365){ cont.append(el("div","card empty","El periodo personalizado puede ser como máximo de un año, para poder compararlo con el mismo periodo del año anterior.")); return; }
+  if (P.largo){ cont.append(el("div","card empty","El periodo personalizado puede ser como máximo de un año, para poder compararlo con el mismo periodo del año anterior.")); return; }
 
   const p = params();
   const e = cached("ini|" + JSON.stringify([p, P.d1, P.h1, P.d0, P.h0]), () => rpc("demanda_inicio", { p, d1:P.d1, h1:P.h1, d0:P.d0, h0:P.h0 }));
-  if (e.error){ cont.append(el("p","err-msg","No se ha podido calcular: " + errTxt(e.error) + (/function|does not exist/i.test(errTxt(e.error)) ? ". ¿Está ejecutada la migración 62 en Supabase?" : ""))); return; }
+  if (e.error){ cont.append(el("p","err-msg","No se ha podido calcular: " + errTxt(e.error))); return; }
   if (!e.data){ cont.append(el("div","card empty","Calculando…")); return; }
   const R = e.data, A = R.kpi["1"] || {}, B = R.kpi["0"] || {};
   guardarNombres(R.dim);
+  const est = estadoClientes(p);   // estado actual de cada cliente (para las tarjetas y las etiquetas del ranking)
 
   kpis(cont, A, B, P, R.desde_datos);
-  estadoCartera(cont, p);
-  evolucionMensual(cont, p, P);
+  tarjetasEstado(cont, est);
 
   const dim = d => R.dim.filter(x => x.d === d).map(x => ({ clave:x.clave, nombre:x.nombre, a:+x.a, b:+x.b }));
-  const ag = dim("agente"), cl = dim("cliente"), gr = dim("grupo"), fa = dim("familia");
+  const D = Object.fromEntries(GRUPOS.map(([g]) => [g, dim(g)]));
+  D.cliente = D.cliente.filter(x => x.clave !== "");
+  const portes = D.familia.filter(x => PORTES.test(x.clave)); D.familia = D.familia.filter(x => !PORTES.test(x.clave));
 
-  cont.append(el("h3","cie-h3","Agentes"));
-  const g1 = el("div","inc-grid"); cont.append(g1);
-  tablaRank(g1, "Ranking de agentes", ag, "grupo", { max:10, total:true });
-  tablaDif(g1, "Agentes que más crecen", ag, "grupo", 1);
-  tablaDif(g1, "Agentes que más caen", ag, "grupo", -1);
+  const g = el("div","dem-g2"); cont.append(g);
+  evolucion(g, p, P);
+  paraRevisar(g, D, est);
 
-  cont.append(el("h3","cie-h3","Clientes"));
-  const g2 = el("div","inc-grid"); cont.append(g2);
-  tablaRank(g2, "Los 15 clientes con más pedidos", cl.filter(x => x.clave !== ""), "cliente", { max:15, sinVer:true, conCodigo:true });
-  tablaDif(g2, "Clientes que más suben", cl.filter(x => x.clave !== ""), "cliente", 1, 8, true);
-  tablaDif(g2, "Clientes que más bajan", cl.filter(x => x.clave !== ""), "cliente", -1, 8, true);
-  const tc = cl.reduce((s, x) => s + x.a, 0), ord = cl.filter(x => x.a > 0).sort((x, y) => y.a - x.a), sh = n => tc ? ord.slice(0, n).reduce((s, x) => s + x.a, 0) / tc : null;
-  if (ord.length) cont.append(el("p","hint", `Concentración del periodo: los 10 primeros clientes suman el ${pctf(sh(10))} de los pedidos, los 20 primeros el ${pctf(sh(20))} y los 50 primeros el ${pctf(sh(50))}.`));
-
-  cont.append(el("h3","cie-h3","Grupos de cliente y familias de producto"));
-  const g3 = el("div","inc-grid"); cont.append(g3);
-  tablaRank(g3, "Grupos de cliente", gr, "tipo_cliente", { max:12, total:true });
-  const fp = fa.filter(x => PORTES.test(x.clave)), fs = fa.filter(x => !PORTES.test(x.clave));
-  const caen = fs.filter(x => x.a < x.b).length;
-  tablaRank(g3, `Familias de producto${fp.length ? " sin portes" : ""} · ${caen} ${caen === 1 ? "cae" : "caen"} frente al año anterior`, fs, "familia", { max:12, total:true });
-  if (fp.length) cont.append(el("p","hint", `Fuera del reparto por familias: ${fp.map(x => `«${x.clave}» (${eurT(x.a)} en el periodo; ${eurT(x.b)} el año anterior)`).join(", ")}. Sí cuentan en los KPIs y en el resto de bloques.`));
-
-  cont.append(el("p","hint", "Pulsa un agente, cliente, grupo o familia para filtrar todo el cuadro por él (vuelve a pulsarlo para quitar el filtro). " +
+  ranking(cont, D, P, est, R);
+  if (S.grp === "familia" && portes.length) cont.append(el("p","hint", `Fuera del ranking de familias: ${portes.map(x => `«${x.clave}» (${eurT(x.a)} en el periodo; ${eurT(x.b)} el año anterior)`).join(", ")}. Sí cuentan en los KPIs y en el resto de bloques.`));
+  cont.append(el("p","hint", "Pulsa una fila del ranking para ver su evolución mensual frente al año anterior. " +
     "Pedido con compra: importe neto positivo. Ticket medio: importe del periodo / nº de pedidos. Cliente con compra: importe neto positivo en el periodo. " +
     "Nuevo: su primer pedido con compra (desde 2023) cae en el periodo. Recuperado: compra en el periodo, ya había comprado antes y no tenía pedidos con compra en los 365 días anteriores al inicio del periodo. " +
-    "Para nuevos y recuperados se mira la historia completa del cliente, sin filtros."));
+    "Estado de los clientes: intervalo habitual = mediana de los días entre sus pedidos con compra (mínimo 7); en riesgo, más del doble sin comprar; inactivo, más de 4 veces; perdido, más de 6 veces y como mínimo un año. €/año: lo que compraron en los 12 meses anteriores a su último pedido. El estado es el de hoy (no depende del periodo), pero sí de los filtros."));
 }
-
-// Nombres de agentes y clientes que ya han salido (para la etiqueta de los filtros cerrados)
-const NOMBRES = new Map();
-function guardarNombres(dim){ for (const x of dim || []) if (x.nombre && (x.d === "agente" || x.d === "cliente")) NOMBRES.set((x.d === "agente" ? "grupo" : "cliente") + "|" + x.clave, x.nombre); }
-const nombreDe = (k, v) => NOMBRES.get(k + "|" + v) || null;
 
 // ---------- KPIs ----------
 function kpis(box, A, B, P, desdeDatos){
-  const k = el("div","kpis"), vs = "vs año ant.";
+  const k = el("div","dem-kpis");
   const dif = (A.importe || 0) - (B.importe || 0);
   const tA = A.pedidos ? A.importe / A.pedidos : null, tB = B.pedidos ? B.importe / B.pedidos : null;
   // Nuevos y recuperados necesitan al menos un año de historia antes del inicio del periodo
   const fiable = d => desdeDatos && d >= kd(+desdeDatos.slice(0,4) + 1, +desdeDatos.slice(5,7), +desdeDatos.slice(8,10));
   const cuenta = (t, a, b) => {
-    if (!fiable(P.d1)) return kpi(t, "—", { t:`sin historia suficiente (datos desde ${fec(desdeDatos)})` });
-    if (!fiable(P.d0)) return kpi(t, nf(a) || "0", { t:"año anterior sin historia suficiente" });
-    return kpi(t, nf(a) || "0", { t:`año anterior ${nf(b) || "0"}`, c: a > b ? "up" : a < b ? "down" : "" });
+    if (!fiable(P.d1)) return kpi(t, "—", nota(`sin historia suficiente (datos desde ${fec(desdeDatos)})`));
+    return kpi(t, nf(a) || "0", nota(fiable(P.d0) ? `año anterior ${nf(b) || "0"}` : "año anterior sin historia suficiente"));
   };
   k.append(
-    kpi("Pedidos del periodo", eurT(A.importe), deltaTxt(A.importe, B.importe, `vs ${eurT(B.importe)}`)),
-    kpi("Diferencia", (dif > 0 ? "+" : "") + eurT(dif), { t:"frente al mismo periodo del año anterior" }, dif < 0 ? "bad" : dif > 0 ? "dem-good" : ""),
-    kpi("Ticket medio", tA == null ? "—" : eurT(tA), (() => { const d = deltaTxt(tA, tB, vs); return { t:`${d && d.t !== vs ? d.t + " · " : ""}${nf(A.pedidos) || "0"} pedidos`, c: d ? d.c : "" }; })()),
-    kpi("Clientes con compra", nf(A.clientes) || "0", deltaTxt(A.clientes, B.clientes, `vs ${nf(B.clientes) || "0"}`)),
+    kpi("Pedidos del periodo", eurT(A.importe), delta(varf(A.importe, B.importe), `vs ${eurT(B.importe)}`), "dem-k1"),
+    kpi("Diferencia", (dif > 0 ? "+" : "") + eurT(dif), nota("frente al mismo periodo año anterior"), null, dif > 0 ? "up" : dif < 0 ? "down" : ""),
+    kpi("Ticket medio", tA == null ? "—" : eurT(tA), delta(varf(tA, tB), `${nf(A.pedidos) || "0"} pedidos`)),
+    kpi("Clientes con compra", nf(A.clientes) || "0", delta(varf(A.clientes, B.clientes), `vs ${nf(B.clientes) || "0"}`)),
     cuenta("Clientes nuevos", A.nuevos, B.nuevos),
     cuenta("Recuperados", A.recuperados, B.recuperados),
   );
   box.append(k);
 }
 
-// ---------- Estado de la cartera de clientes (hoy, según su intervalo habitual de compra) ----------
-function estadoCartera(box, p){
-  const ref = INFO.hasta;
-  const e = cached("est|" + JSON.stringify([p, ref]), () => rpc("demanda_estado_clientes", { p, ref }));
-  box.append(el("h3","cie-h3", `Estado de la cartera de clientes a ${fec(ref)}`));
-  if (e.error){ box.append(el("p","err-msg","No se ha podido calcular el estado de los clientes: " + errTxt(e.error))); return; }
-  if (!e.data){ box.append(el("div","card empty","Calculando…")); return; }
+// ---------- Estado de la cartera de clientes (hoy) ----------
+function estadoClientes(p){
+  const ref = INFO.hasta, e = cached("est|" + JSON.stringify([p, ref]), () => rpc("demanda_estado_clientes", { p, ref }));
+  if (!e.data) return { loading:e.loading, error:e.error, L:[], map:new Map() };
   const L = e.data.map(x => ({ ...x, importe_12m: x.importe_12m == null ? 0 : +x.importe_12m, intervalo: x.intervalo == null ? null : +x.intervalo }));
-  const k = el("div","kpis dem-est");
+  return { L, map:new Map(L.map(x => [x.cliente_id, x])) };
+}
+function tarjetasEstado(box, est){
+  const k = el("div","dem-est"); box.append(k);
+  if (est.error){ box.append(el("p","err-msg","No se ha podido calcular el estado de los clientes: " + errTxt(est.error))); return; }
   for (const [id, t, d] of ESTADOS){
-    const arr = L.filter(x => x.estado === id), imp = arr.reduce((s, x) => s + x.importe_12m, 0);
-    const c = kpi(t, nf(arr.length) || "0", { t:`${eurT(imp)} /año · ${d.toLowerCase()}` }, "dem-e-" + id + (S.estado === id ? " sel" : ""));
-    c.tabIndex = 0; c.setAttribute("role","button"); c.title = S.estado === id ? "Ocultar la lista" : "Ver los clientes";
+    const arr = est.L.filter(x => x.estado === id), imp = arr.reduce((s, x) => s + x.importe_12m, 0);
+    const c = el("div","card dem-e" + (S.estado === id ? " sel" : "")); c.tabIndex = 0; c.setAttribute("role","button"); c.title = S.estado === id ? "Ocultar la lista" : "Ver los clientes";
+    const iz = el("div"); const h = el("div"); h.append(el("span","dem-badge " + ETQ[id][1], t), el("small",null," estado actual")); iz.append(h, el("p",null,d));
+    const de = el("div","dem-en"); de.append(el("b",null, est.loading ? "…" : (nf(arr.length) || "0")), el("small",null, est.loading ? "" : `${eur(imp) || 0} €/año`));
+    c.append(iz, de);
     const go = () => { S.estado = S.estado === id ? null : id; render(); };
     c.addEventListener("click", go); c.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); go(); } });
     k.append(c);
   }
-  box.append(k);
-  if (S.estado){
-    const [id, t] = ESTADOS.find(x => x[0] === S.estado);
-    const arr = L.filter(x => x.estado === id).sort((a, b) => b.importe_12m - a.importe_12m);
-    const card = el("div","card inc-dim dem-estlist"); card.append(el("h3","cie-h3", `Clientes ${({ riesgo:"en riesgo", inactivo:"inactivos", perdido:"perdidos" })[id]} (${nf(arr.length) || 0})`));
-    const max = 25, todo = S.verTodo.has("est"), vis = todo ? arr : arr.slice(0, max);
-    const w = el("div","tblwrap inc-miniwrap"), tb = el("table","tbl inc-mini"); w.append(tb);
-    const hr = el("tr"); for (const [h, n] of [["Cliente"],["Agente"],["Último pedido",1],["Pedidos",1],["Intervalo habitual (días)",1],["Días sin comprar",1],["Compra de sus últimos 12 meses (€)",1]]) hr.append(el("th", n ? "n" : null, h));
-    tb.createTHead().append(hr); const tbody = el("tbody"); tb.append(tbody);
-    for (const x of vis){
-      const tr = el("tr"), td = el("td"), a = el("a","cie-lnk" + (S.f.cliente.includes(x.cliente_id) ? " inc-on" : ""), `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`);
-      a.href = "#"; a.title = "Filtrar por este cliente"; a.addEventListener("click", ev => { ev.preventDefault(); toggleFiltro("cliente", x.cliente_id); }); td.append(a);
-      tr.append(td, el("td",null, x.agente || "(sin agente)"), el("td","n", fec(x.ultimo)), el("td","n", nf(x.pedidos)), el("td","n", x.intervalo == null ? "" : x.intervalo.toLocaleString("es-ES", { maximumFractionDigits:1 })), el("td","n", nf(x.dias)), el("td","n", eur(x.importe_12m)));
-      tbody.append(tr);
-    }
-    card.append(w);
-    if (arr.length > max){ const b = el("button","btn small", todo ? "Ver menos" : `Ver todos (${arr.length})`); b.type = "button"; b.addEventListener("click", () => { todo ? S.verTodo.delete("est") : S.verTodo.add("est"); render(); }); card.append(b); }
-    box.append(card);
+  if (!S.estado || est.loading) return;
+  const [id, t] = ESTADOS.find(x => x[0] === S.estado);
+  const arr = est.L.filter(x => x.estado === id).sort((a, b) => b.importe_12m - a.importe_12m);
+  const card = el("div","card dem-card dem-estlist"); box.append(card);
+  const hd = el("div","dem-ch"); hd.append(el("h3",null, `Clientes ${({ riesgo:"en riesgo", inactivo:"inactivos", perdido:"perdidos" })[id]} (${nf(arr.length) || 0})`));
+  const xb = el("button","btn small","Cerrar"); xb.type = "button"; xb.addEventListener("click", () => { S.estado = null; render(); }); hd.append(xb); card.append(hd);
+  const max = 25, todo = S.verTodo.has("est"), vis = todo ? arr : arr.slice(0, max);
+  const w = el("div","tblwrap inc-miniwrap"), tb = el("table","tbl dem-tbl"); w.append(tb);
+  const hr = el("tr"); for (const [h, n] of [["Cliente"],["Agente"],["Último pedido",1],["Pedidos",1],["Intervalo habitual (días)",1],["Días sin comprar",1],["€/año",1]]) hr.append(el("th", n ? "n" : null, h));
+  tb.createTHead().append(hr); const tbody = el("tbody"); tb.append(tbody);
+  for (const x of vis){
+    const tr = el("tr","dem-fila"); tr.title = "Ver su evolución mensual";
+    tr.append(el("td",null, `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`), el("td",null, x.agente || "(sin agente)"), el("td","n", fec(x.ultimo)), el("td","n", nf(x.pedidos)),
+      el("td","n", x.intervalo == null ? "" : x.intervalo.toLocaleString("es-ES", { maximumFractionDigits:1 })), el("td","n", nf(x.dias)), el("td","n", eur(x.importe_12m)));
+    tr.addEventListener("click", () => detalle("cliente", x.cliente_id, `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`));
+    tbody.append(tr);
   }
-  const unico = L.filter(x => x.estado === "un_pedido").length;
-  box.append(el("p","hint", "Intervalo habitual: mediana de los días entre los pedidos con compra del cliente (mínimo 7 días). €/año: lo que compraron en los 12 meses anteriores a su último pedido. " +
-    "No depende del periodo elegido (es el estado de hoy), pero sí de los filtros. Pulsa un estado para ver sus clientes." + (unico ? ` ${nf(unico)} clientes con un solo pedido en el último año no tienen intervalo todavía y no se clasifican.` : "")));
+  card.append(w);
+  if (arr.length > max){ const b = el("button","btn small", todo ? "Ver menos" : `Ver todos (${arr.length})`); b.type = "button"; b.addEventListener("click", () => { todo ? S.verTodo.delete("est") : S.verTodo.add("est"); render(); }); card.append(b); }
 }
 
-// ---------- Evolución mensual (diseño de Cierres: meses en columnas, año actual, anterior y variaciones) ----------
-function evolucionMensual(box, p, P){
-  const Y = P.Y, Yp = Y - 1, U = INFO.hasta, actual = Y === +U.slice(0,4), H = actual ? +U.slice(5,7) : 12;
-  const q = { ...p, anios:[Y, Yp], hasta: actual ? U.slice(5) : "" };
+// ---------- Evolución mensual con barras (año del final del periodo frente al anterior) ----------
+function serieMensual(p, Y){
+  const U = INFO.hasta, actual = Y === +U.slice(0,4), H = actual ? +U.slice(5,7) : 12;
+  const q = { ...p, anios:[Y, Y - 1], hasta: actual ? U.slice(5) : "" };
   const e = cached("serie|" + JSON.stringify(q), () => rpc("demanda_serie", { p:q, gran:"mes" }));
-  box.append(el("h3","cie-h3", `Evolución mensual: ${Y} frente a ${Yp}${actual ? ` (hasta el ${fec(U).slice(0,5)})` : ""}`));
-  if (e.error){ box.append(el("p","err-msg","No se ha podido calcular la evolución mensual: " + errTxt(e.error))); return; }
-  if (!e.data){ box.append(el("div","card empty","Calculando…")); return; }
   const a = Array(13).fill(0), b = Array(13).fill(0);
-  for (const r of e.data){ if (+r.anio === Y) a[+r.periodo] = +r.importe; else if (+r.anio === Yp) b[+r.periodo] = +r.importe; }
+  if (e.data) for (const r of e.data){ if (+r.anio === Y) a[+r.periodo] = +r.importe; else if (+r.anio === Y - 1) b[+r.periodo] = +r.importe; }
+  return { e, a, b, H, parcial: actual && +U.slice(8,10) < diasMes(Y, H), dia:+U.slice(8,10) };
+}
+function evolucion(box, p, P){
+  const Y = P.Y, Yp = Y - 1, card = el("div","card dem-card dem-evo"); box.append(card);
+  card.append(el("h3",null,"Evolución mensual"), el("p","dem-sub",`${Y} en azul · ${Yp} en gris`));
+  const s = serieMensual(p, Y);
+  if (s.e.error){ card.append(el("p","err-msg","No se ha podido calcular: " + errTxt(s.e.error))); return; }
+  if (!s.e.data){ card.append(el("div","empty","Calculando…")); return; }
+  const meses = Array.from({ length:s.H }, (_, i) => i + 1), max = Math.max(1, ...meses.map(m => Math.max(s.a[m], s.b[m])));
+  const t = el("table","tbl dem-tbl dem-evot"), hr = el("tr");
+  const lg = el("th","dem-ley"); lg.append(el("span","dem-l1",String(Y)), el("span","dem-l0",String(Yp)));
+  hr.append(el("th",null,"Mes"), lg, el("th","n dem-cur",String(Y)), el("th","n",String(Yp)), el("th","n","Var.")); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  for (const m of meses){
+    const tr = el("tr"), v = varf(s.a[m], s.b[m]);
+    const bc = el("td","dem-bars"); const b0 = el("i","b0"), b1 = el("i","b1" + (s.parcial && m === s.H ? " parc" : ""));
+    b0.style.width = Math.max(0, s.b[m] / max * 100) + "%"; b1.style.width = Math.max(0, s.a[m] / max * 100) + "%"; bc.append(b0, b1);
+    tr.append(el("td","dem-mes", MESES[m - 1] + (s.parcial && m === s.H ? "*" : "")), bc, el("td","n dem-cur", eurT(s.a[m])), el("td","n dem-ant", eurT(s.b[m])), el("td","n " + clsV(v), v == null ? "—" : (v > 0 ? "+" : "") + pctf(v)));
+    tb.append(tr);
+  }
+  const ta = meses.reduce((x, m) => x + s.a[m], 0), tb0 = meses.reduce((x, m) => x + s.b[m], 0), vt = varf(ta, tb0), tr = el("tr","dem-tot");
+  tr.append(el("td",null,"Total"), el("td"), el("td","n dem-cur", eurT(ta)), el("td","n dem-ant", eurT(tb0)), el("td","n " + clsV(vt), vt == null ? "—" : (vt > 0 ? "+" : "") + pctf(vt))); tb.append(tr);
+  const w = el("div","dem-evow"); w.append(t); card.append(w);
+  if (s.parcial) card.append(el("p","dem-sub","* Mes en curso: comparado con el mismo tramo de días del año anterior."));
+  if (!["acum","a" + Y].includes(S.per)) card.append(el("p","dem-sub",`Año ${Y} completo por meses (no depende del periodo elegido; sí de los filtros).`));
+}
+
+// ---------- Para revisar (accesos rápidos) ----------
+function paraRevisar(box, D, est){
+  const card = el("div","card dem-card dem-rev"); box.append(card);
+  card.append(el("h3",null,"Para revisar"), el("p","dem-sub","Frente al mismo periodo del año anterior · estado de los clientes a " + fec(INFO.hasta)));
+  const n = arr => arr.filter(x => x.a < x.b - 0.5).length;
+  const items = [
+    ["▾", n(D.agente), "agentes", "caen frente al año anterior", () => { S.grp = "agente"; render(); irA(".dem-rank"); }],
+    ["⚠", est.L.filter(x => x.estado === "riesgo").length, "clientes en riesgo", "para llamar", () => { S.estado = "riesgo"; render(); irA(".dem-est"); }],
+    ["✕", est.L.filter(x => x.estado === "perdido").length, "clientes perdidos", "para revisar", () => { S.estado = "perdido"; render(); irA(".dem-est"); }],
+    ["▾", n(D.familia), "familias caen", "frente al año anterior", () => { S.grp = "familia"; render(); irA(".dem-rank"); }],
+    ["▾", n(D.grupo), "grupos de cliente caen", "frente al año anterior", () => { S.grp = "grupo"; render(); irA(".dem-rank"); }],
+  ];
+  for (const [ic, num, b, txt, go] of items){
+    const a = el("button","dem-revi"); a.type = "button";
+    a.append(el("span","dem-ic", ic), el("span",null), el("span","dem-go","›"));
+    a.children[1].append(el("b",null, `${est.loading && /clientes/.test(b) ? "…" : nf(num) || "0"} ${b}`), document.createTextNode(" " + txt));
+    a.addEventListener("click", go); card.append(a);
+  }
+  card.append(el("p","dem-sub dem-obj","Objetivo y previsión: llegarán con la pestaña de objetivos."));
+}
+const irA = sel => setTimeout(() => { const n = document.querySelector(sel); if (n) n.scrollIntoView({ behavior:"smooth", block:"start" }); }, 80);
+
+// ---------- Ranking (agentes, grupos de cliente, clientes, UEN, familias) ----------
+function ranking(box, D, P, est, R){
+  const [g, , fk, col] = GRUPOS.find(x => x[0] === S.grp);
+  const L = D[g].filter(x => x.a || x.b).sort((x, y) => y.a - x.a || y.b - x.b);
+  const card = el("div","card dem-card dem-rank"); box.append(card);
+  const hd = el("div","dem-ch"), ht = el("div");
+  ht.append(el("h3",null,"Ranking"), el("p","dem-sub", g === "cliente" ? "Los 15 clientes con más pedidos en el periodo" : `Pedidos por ${col.toLowerCase()} · ${L.length} registros`));
+  const sg = el("div","seg dem-seg"); for (const [k, t] of GRUPOS){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String(k === S.grp)); b.addEventListener("click", () => { S.grp = k; render(); }); sg.append(b); }
+  const ex = el("button","btn small","Exportar a Excel"); ex.type = "button";
+  hd.append(ht, sg, ex); card.append(hd);
+  const max = g === "cliente" ? 15 : 10, id = "rk|" + g, todo = g !== "cliente" && S.verTodo.has(id), vis = todo ? L : L.slice(0, max);
+  const tope = Math.max(1, ...vis.map(x => Math.max(x.a, x.b)));
+  const nuevos = new Set(R.nuevos || []), recup = new Set(R.recuperados || []);
+  const t = el("table","tbl dem-tbl dem-rk"), hr = el("tr"); hr.append(el("th",null,col));
+  if (g === "cliente") hr.append(el("th",null,"Estado"));
+  hr.append(el("th","dem-barh"), el("th","n","Pedidos"), el("th","n","Año ant."), el("th","n","Dif. €"), el("th","n","Var. %")); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  for (const x of vis){
+    const lab = etiqueta(g, x.clave, x.nombre) + (g === "cliente" ? ` (${x.clave})` : ""), d = x.a - x.b, v = varf(x.a, x.b);
+    const tr = el("tr","dem-fila"); tr.title = "Ver su evolución mensual";
+    tr.append(el("td","dem-nom", lab));
+    if (g === "cliente"){ const s = nuevos.has(x.clave) ? "nuevo" : recup.has(x.clave) ? "recuperado" : (est.map.get(x.clave) || {}).estado; const td = el("td"); if (s && ETQ[s]) td.append(el("span","dem-badge " + ETQ[s][1], ETQ[s][0])); tr.append(td); }
+    const bc = el("td","dem-bar"), tr0 = el("span","trk"), f = el("i"); f.style.width = Math.max(0, x.a / tope * 100) + "%"; tr0.append(f);
+    if (x.b > 0){ const mk = el("b"); mk.style.left = Math.min(100, x.b / tope * 100) + "%"; mk.title = "Año anterior"; tr0.append(mk); }
+    bc.append(tr0);
+    tr.append(bc, el("td","n dem-cur", eurT(x.a)), el("td","n dem-ant", eurT(x.b)), el("td","n " + clsV(d), (d > 0 ? "+" : "") + eurT(d)), el("td","n " + clsV(v), v == null ? "—" : varTxt(v)));
+    tr.addEventListener("click", () => detalle(fk, x.clave, lab));
+    tb.append(tr);
+  }
+  const w = el("div","tblwrap dem-rkw"); w.append(t); card.append(w);
+  ex.addEventListener("click", () => exportarVista(w, `Ranking ${col} ${P.txt.replace(/\//g, "-")}`));
+  if (!L.length) card.append(el("p","hint","Sin pedidos en el periodo."));
+  if (g !== "cliente" && L.length > max){ const b = el("button","btn small dem-vermas", todo ? "Ver menos" : `Ver más (${L.length - max} restantes)`); b.type = "button"; b.addEventListener("click", () => { todo ? S.verTodo.delete(id) : S.verTodo.add(id); render(); }); card.append(b); }
+  if (g === "cliente"){ const tc = L.reduce((s, x) => s + x.a, 0), ord = L.filter(x => x.a > 0), sh = n => tc ? ord.slice(0, n).reduce((s, x) => s + x.a, 0) / tc : null;
+    if (ord.length) card.append(el("p","dem-sub", `Concentración: los 10 primeros clientes suman el ${pctf(sh(10))} de los pedidos, los 20 primeros el ${pctf(sh(20))} y los 50 primeros el ${pctf(sh(50))}.`)); }
+  // Los que más crecen y más caen
+  const g2 = el("div","dem-g2 dem-g2b"); box.append(g2);
+  for (const [sg2, tt] of [[1, "que más crecen"], [-1, "que más caen"]]){
+    const c = el("div","card dem-card"); g2.append(c);
+    c.append(el("h3",null, `${GRUPOS.find(x => x[0] === g)[1]} ${tt}`));
+    const M = L.map(x => ({ ...x, d:x.a - x.b })).filter(x => sg2 > 0 ? x.d > 0.5 : x.d < -0.5).sort((x, y) => sg2 * (y.d - x.d)).slice(0, 6);
+    for (const x of M){
+      const lab = etiqueta(g, x.clave, x.nombre) + (g === "cliente" ? ` (${x.clave})` : "");
+      const r = el("button","dem-mov"); r.type = "button"; r.title = "Ver su evolución mensual";
+      const iz = el("span"); iz.append(el("span","dem-movn", lab), el("small",null, `${eurT(x.b)} → ${eurT(x.a)}`));
+      r.append(iz, el("b", x.d > 0 ? "up" : "down", (x.d > 0 ? "+" : "") + eurT(x.d)));
+      r.addEventListener("click", () => detalle(fk, x.clave, lab)); c.append(r);
+    }
+    if (!M.length) c.append(el("p","dem-sub", sg2 > 0 ? "Ninguno crece." : "Ninguno cae."));
+  }
+}
+
+// ---------- Detalle: evolución mensual de un agente, grupo, cliente, UEN o familia (diseño de Cierres) ----------
+async function detalle(fk, clave, lab){
+  const P = periodo(), Y = P.Y, Yp = Y - 1, U = INFO.hasta, actual = Y === +U.slice(0,4), H = actual ? +U.slice(5,7) : 12;
+  const parcial = actual && +U.slice(8,10) < diasMes(Y, H), tipo = (FILTROS.find(f => f[0] === fk) || [0, ""])[1];
+  let dlg = document.getElementById("dlgDemDet"); if (dlg) dlg.remove();
+  dlg = el("dialog","cie-dlg dem-dlg"); dlg.id = "dlgDemDet"; dlg.style.maxWidth = "1400px"; document.body.append(dlg);
+  const h = el("div","cie-dlgh"); h.append(el("h2",null, `${tipo}: ${lab}`)); const x = el("button","btn small","Cerrar"); x.type = "button"; x.addEventListener("click", () => dlg.close()); h.append(x);
+  const otros = Object.entries(params()).filter(([k]) => k !== fk);
+  dlg.append(h, el("p","sub", `Pedidos de ${Y} frente a ${Yp}${actual ? ` (hasta el ${fec(U).slice(0,5)})` : ""}` + (otros.length ? " · con los filtros del cuadro" : "")));
+  const bar = el("div","cie-dlgbar"), cuerpo = el("div");
+  const fb = el("button","btn small", S.f[fk].length === 1 && S.f[fk][0] === clave ? "Quitar el filtro del cuadro" : "Filtrar el cuadro por " + tipo.toLowerCase()); fb.type = "button";
+  fb.addEventListener("click", () => { S.f[fk] = S.f[fk].length === 1 && S.f[fk][0] === clave ? [] : [clave]; dlg.close(); render(); });
+  const eb = el("button","btn small","Exportar a Excel"); eb.type = "button"; eb.addEventListener("click", () => exportarVista(cuerpo, `${tipo} ${lab} ${Y} frente a ${Yp}`));
+  bar.append(fb, eb); dlg.append(bar, cuerpo);
+  dlg.addEventListener("close", () => dlg.remove());
+  cuerpo.append(el("div","card empty","Calculando…")); dlg.showModal();
+  let rows;
+  try { rows = await rpc("demanda_serie", { p:{ ...params(), [fk]:[clave], anios:[Y, Yp], hasta: actual ? U.slice(5) : "" }, gran:"mes" }); }
+  catch(e){ cuerpo.textContent = ""; cuerpo.append(el("p","err-msg","No se ha podido calcular: " + errTxt(e))); return; }
+  const a = Array(13).fill(0), b = Array(13).fill(0);
+  for (const r of rows){ if (+r.anio === Y) a[+r.periodo] = +r.importe; else if (+r.anio === Yp) b[+r.periodo] = +r.importe; }
+  cuerpo.textContent = "";
+  cuerpo.append(tablaCierres(a, b, Y, Yp, H, parcial, false), el("h3","cie-h3", `Acumulado desde enero: ${Y} frente a ${Yp}`), tablaCierres(a, b, Y, Yp, H, parcial, true));
+  if (parcial) cuerpo.append(el("p","hint", `* Mes en curso: comparado con el mismo tramo de días de ${Yp} (hasta el día ${+U.slice(8,10)}).`));
+}
+// Tabla con el formato de Cierres: meses en columnas; año, año anterior y variaciones en € y %
+function tablaCierres(a, b, Y, Yp, H, parcial, acum){
   const meses = Array.from({ length:H }, (_, i) => i + 1);
-  const parcial = actual && +U.slice(8,10) < diasMes(Y, H);
   const celda = (v, fmt, extra) => { let txt = "", c = "n" + (extra || "");
     if (v == null || !isFinite(v)) txt = "";
     else if (fmt === "var"){ txt = (v > 0 ? "+" : "") + pctf(v); if (Math.abs(v) >= 0.0005) c += v > 0 ? " up" : " down"; }
     else if (fmt === "dif"){ txt = Math.abs(v) >= 0.5 ? (v > 0 ? "+" : "") + eur(v) : ""; if (Math.abs(v) >= 0.5) c += v > 0 ? " up" : " down"; }
     else txt = eur(v);
     return el("td", c, txt); };
-  const tabla = acum => {
-    const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-estrecha"); w.append(t);
-    const hr = el("tr"); hr.append(el("th",null, acum ? "Acumulado a fin de" : "Pedidos (€)"));
-    for (const m of meses) hr.append(el("th","n", MESES[m - 1] + (parcial && m === H ? "*" : "")));
-    hr.append(el("th","n cie-acu","Total")); t.createTHead().append(hr);
-    const tb = el("tbody"); t.append(tb);
-    const serie = v => { const o = Array(13).fill(null); let s = 0; for (const m of meses){ s += v[m]; o[m] = acum ? s : v[m]; } return o; };
-    const sa = serie(a), sb_ = serie(b), ta = meses.reduce((s, m) => s + a[m], 0), tb_ = meses.reduce((s, m) => s + b[m], 0);
-    const fila = (lab, vals, tot, cls, fmt) => { const tr = el("tr", cls); tr.append(el("td",null,lab)); for (const m of meses) tr.append(celda(vals[m], fmt)); tr.append(celda(tot, fmt, " cie-acu")); tb.append(tr); };
-    fila(String(Y), sa, ta, "wk"); fila(String(Yp), sb_, tb_, "wk");
-    fila("Variación (€)", sa.map((v, i) => v == null ? null : v - sb_[i]), ta - tb_, null, "dif");
-    fila("Variación (%)", sa.map((v, i) => v == null ? null : varf(v, sb_[i])), varf(ta, tb_), null, "var");
-    return w;
-  };
-  box.append(tabla(false));
-  box.append(el("h3","cie-h3", `Acumulado desde enero: ${Y} frente a ${Yp}`), tabla(true));
-  box.append(el("p","hint", `Año ${Y} completo por meses (no depende del periodo elegido arriba, sí de los filtros).` + (parcial ? ` * Mes en curso: comparado con el mismo tramo de días de ${Yp} (hasta el día ${+U.slice(8,10)}).` : "")));
-}
-
-// ---------- Rankings ----------
-const verMas = (card, id, n, max) => { if (n <= max) return; const todo = S.verTodo.has(id); const b = el("button","btn small", todo ? "Ver menos" : `Ver todos (${n})`); b.type = "button"; b.addEventListener("click", () => { todo ? S.verTodo.delete(id) : S.verTodo.add(id); render(); }); card.append(b); };
-function lnk(k, x, conCodigo){
-  const lab = etiqueta(k, x.clave, x.nombre) + (conCodigo && x.clave ? ` (${x.clave})` : "");
-  const on = S.f[k].includes(x.clave), a = el("a","cie-lnk" + (on ? " inc-on" : ""), lab); a.href = "#";
-  a.title = on ? "Quitar este filtro" : "Filtrar por este valor"; a.addEventListener("click", ev => { ev.preventDefault(); toggleFiltro(k, x.clave); });
-  const td = el("td"); td.append(a); return td;
-}
-// Ranking: importe del periodo, del año anterior y variación
-function tablaRank(box, titulo, filas, k, opts = {}){
-  const card = el("div","card inc-dim"); card.append(el("h3","cie-h3", titulo));
-  const L = filas.filter(x => x.a || x.b).sort((x, y) => y.a - x.a || y.b - x.b);
-  const id = "rk|" + titulo, max = opts.max || 10, todo = !opts.sinVer && S.verTodo.has(id), vis = todo ? L : L.slice(0, max);
-  const tb = el("table","tbl inc-mini"), hr = el("tr"); hr.append(el("th",null, (FILTROS.find(f => f[0] === k) || [0, ""])[1]), el("th","n","Periodo"), el("th","n","Año ant."), el("th","n","Var. %"));
-  tb.createTHead().append(hr); const tbody = el("tbody"); tb.append(tbody);
-  for (const x of vis){ const v = varf(x.a, x.b), tr = el("tr"); tr.append(lnk(k, x, opts.conCodigo), el("td","n", eur(x.a)), el("td","n", eur(x.b)), el("td","n" + (v == null ? "" : v > 0.0005 ? " up" : v < -0.0005 ? " down" : ""), v == null ? (x.a && !x.b ? "nuevo" : "") : (v > 0 ? "+" : "") + pctf(v))); tbody.append(tr); }
-  if (opts.total){ const ta = L.reduce((s, x) => s + x.a, 0), tb2 = L.reduce((s, x) => s + x.b, 0), v = varf(ta, tb2), tr = el("tr","cie-calc");
-    tr.append(el("td",null,"Total"), el("td","n", eur(ta)), el("td","n", eur(tb2)), el("td","n", v == null ? "" : (v > 0 ? "+" : "") + pctf(v))); tbody.append(tr); }
-  const w = el("div","tblwrap inc-miniwrap"); w.append(tb); card.append(w);
-  if (!opts.sinVer) verMas(card, id, L.length, max);
-  if (!L.length) card.append(el("p","hint","Sin pedidos en el periodo."));
-  box.append(card);
-}
-// Los que más crecen (signo 1) o más caen (signo −1) en importe
-function tablaDif(box, titulo, filas, k, signo, max = 6, conCodigo = false){
-  const card = el("div","card inc-dim"); card.append(el("h3","cie-h3", titulo));
-  const L = filas.map(x => ({ ...x, d:x.a - x.b })).filter(x => signo > 0 ? x.d > 0.5 : x.d < -0.5).sort((x, y) => signo * (y.d - x.d)).slice(0, max);
-  const tb = el("table","tbl inc-mini"), hr = el("tr"); hr.append(el("th",null, k === "cliente" ? "Cliente" : "Agente"), el("th","n","Año ant."), el("th","n","Periodo"), el("th","n","Diferencia"));
-  tb.createTHead().append(hr); const tbody = el("tbody"); tb.append(tbody);
-  for (const x of L){ const tr = el("tr"); tr.append(lnk(k, x, conCodigo), el("td","n", eur(x.b)), el("td","n", eur(x.a)), el("td","n " + (x.d > 0 ? "up" : "down"), (x.d > 0 ? "+" : "") + eur(x.d))); tbody.append(tr); }
-  const w = el("div","tblwrap inc-miniwrap"); w.append(tb); card.append(w);
-  if (!L.length) card.append(el("p","hint", signo > 0 ? "Ninguno crece." : "Ninguno cae."));
-  box.append(card);
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-estrecha"); w.append(t);
+  const hr = el("tr"); hr.append(el("th",null, acum ? "Acumulado a fin de" : "Pedidos (€)"));
+  for (const m of meses) hr.append(el("th","n", MESES[m - 1] + (parcial && m === H ? "*" : "")));
+  hr.append(el("th","n cie-acu","Total")); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  const serie = v => { const o = Array(13).fill(null); let s = 0; for (const m of meses){ s += v[m]; o[m] = acum ? s : v[m]; } return o; };
+  const sa = serie(a), sb_ = serie(b), ta = meses.reduce((s, m) => s + a[m], 0), tb_ = meses.reduce((s, m) => s + b[m], 0);
+  const fila = (lab, vals, tot, cls, fmt) => { const tr = el("tr", cls); tr.append(el("td",null,lab)); for (const m of meses) tr.append(celda(vals[m], fmt)); tr.append(celda(tot, fmt, " cie-acu")); tb.append(tr); };
+  fila(String(Y), sa, ta, "wk"); fila(String(Yp), sb_, tb_, "wk");
+  fila("Variación (€)", sa.map((v, i) => v == null ? null : v - sb_[i]), ta - tb_, null, "dif");
+  fila("Variación (%)", sa.map((v, i) => v == null ? null : varf(v, sb_[i])), varf(ta, tb_), null, "var");
+  return w;
 }
 
 /* ---------------- Carga del Excel (la misma de siempre: pedidos del año y cartera pendiente) ---------------- */
