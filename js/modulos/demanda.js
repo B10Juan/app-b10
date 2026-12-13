@@ -79,7 +79,9 @@ const params = () => { const p = {}; for (const [k] of FILTROS) if (S.f[k].lengt
 function opcionesDim(dim){
   const e = cached("opt|" + dim, () => rpc("demanda_opciones", { dim }));
   if (!e.data) return e.loading ? [{ v:"__", l:"Cargando…", sub:"" }] : [];
-  return e.data.filter(x => x.clave != null).map(x => ({ v:x.clave, l:x.nombre || x.clave, sub:(dim === "cliente" || dim === "grupo" ? x.clave + " · " : "") + nf(+x.importe) + " €" }));
+  // En orden alfabético (antes iban por importe), para encontrar cada valor sin buscar
+  return e.data.filter(x => x.clave != null).map(x => ({ v:x.clave, l:x.nombre || x.clave, sub:(dim === "cliente" || dim === "grupo" ? x.clave + " · " : "") + nf(+x.importe) + " €" }))
+    .sort((a, b) => a.l.localeCompare(b.l, "es", { numeric:true, sensitivity:"base" }));
 }
 const etiqueta = (k, v, nombre) => {
   if (v === "" || v == null) return k === "grupo" || k === "agente" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : k === "uen" ? "(sin UEN)" : "(sin dato)";
@@ -91,7 +93,13 @@ const nombreDe = (k, v) => NOMBRES.get(k + "|" + v) || null;
 
 // ---------- Periodo (como en AKSIS, relativo al último pedido cargado) ----------
 function periodos(){
-  const U = INFO.hasta, Uy = +U.slice(0,4), o = [["acum",`Acumulado ${Uy}`],["mes","Mes en curso"],["trim","Trimestre en curso"],["12m","Últimos 12 meses"]];
+  // Primero, el mismo periodo del año anterior (SamePeriodLastYear): del 1 de enero al último pedido, frente a las mismas fechas del año anterior
+  const U = INFO.hasta, Uy = +U.slice(0,4), Um = +U.slice(5,7), dm = d => `${d.slice(8,10)}/${d.slice(5,7)}`;
+  const o = [["acum",`Mismo periodo año anterior (01/01–${dm(U)})`]];
+  if (Um > 1) o.push(["cerr",`Meses cerrados (ene–${MESES[Um - 2].toLowerCase()} ${Uy})`]);
+  o.push(["mes","Mes en curso"]);
+  if (Um > 1 || INFO.anios.includes(Uy - 1)) o.push(["mesc","Último mes cerrado"]);
+  o.push(["trim","Trimestre en curso"],["12m","Últimos 12 meses"]);
   for (const a of [Uy - 1, Uy - 2]) if (INFO.anios.includes(a)) o.push(["a" + a, `Año ${a} completo`]);
   o.push(["pers","Personalizado…"]); return o;
 }
@@ -99,6 +107,8 @@ function periodos(){
 function periodo(){
   const U = INFO.hasta, Uy = +U.slice(0,4), Um = +U.slice(5,7); let d1, h1 = U;
   if (S.per === "acum") d1 = kd(Uy, 1, 1);
+  else if (S.per === "cerr"){ d1 = kd(Uy, 1, 1); h1 = kd(Uy, Um, 0); }
+  else if (S.per === "mesc"){ d1 = kd(Uy, Um - 1, 1); h1 = kd(Uy, Um, 0); }
   else if (S.per === "mes") d1 = kd(Uy, Um, 1);
   else if (S.per === "trim") d1 = kd(Uy, 3 * Math.ceil(Um / 3) - 2, 1);
   else if (S.per === "12m") d1 = masDia(menos1(U));
@@ -294,7 +304,7 @@ function evolucion(box, p, P, acum){
   tr.append(el("td",null,"Total"), el("td"), el("td","n dem-cur", eurT(ta)), el("td","n dem-ant", eurT(tb0)), el("td","n " + clsV(vt), vt == null ? "—" : (vt > 0 ? "+" : "") + pctf(vt))); tb.append(tr);
   const w = el("div","dem-evow"); w.append(t); card.append(w);
   if (s.parcial) card.append(el("p","dem-sub","* Mes en curso: comparado con el mismo tramo de días del año anterior."));
-  if (!acum && !["acum","a" + Y].includes(S.per)) card.append(el("p","dem-sub",`Año ${Y} completo por meses (no depende del periodo elegido; sí de los filtros).`));
+  if (!acum && !["acum","cerr","a" + Y].includes(S.per)) card.append(el("p","dem-sub",`Año ${Y} completo por meses (no depende del periodo elegido; sí de los filtros).`));
 }
 
 const irA = sel => setTimeout(() => { const n = document.querySelector(sel); if (n) n.scrollIntoView({ behavior:"smooth", block:"start" }); }, 80);
