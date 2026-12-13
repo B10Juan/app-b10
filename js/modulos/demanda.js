@@ -13,8 +13,8 @@ const puedeEd = () => nivel(MOD) === "editar";
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
 // Filtros: clave = la de comercial._where (agente = SALESGROUP, grupo de cliente = SHOPGROUPID)
 const FILTROS = [["grupo","Agente"],["tipo_cliente","Grupo de cliente"],["pais","País"],
-  ["delegado","Delegado"],["zona","Zona"],["provincia","Provincia de envío"],["uen","UEN"],["familia","Familia"],["cliente","Cliente"]];
-const ETIQ_F = Object.fromEntries([...FILTROS, ["producto","Producto"]]);
+  ["delegado","Delegado"],["zona","Zona"],["provincia","Provincia de envío"],["uen","UEN"],["familia","Familia"],["producto","Producto"],["cliente","Cliente"]];
+const ETIQ_F = Object.fromEntries(FILTROS);
 const NINGUNO = "__ninguno__";   // en un desplegable: todo desmarcado
 const PRINCIPALES = 3;   // los tres primeros filtros van en la cabecera; el resto, en «Más filtros»
 // Grupos del ranking: clave en el resultado de demanda_inicio → filtro equivalente
@@ -27,7 +27,7 @@ const ETQ = { activo:["Activo","ok"], un_pedido:["Activo","ok"], riesgo:["En rie
 const PORTES = /\bportes?\b/i;   // familias de portes: fuera del ranking de familias (si existen en los datos)
 
 const S = { tab:"inicio", per:"acum", desde:"", hasta:"", f:Object.fromEntries(FILTROS.map(([k]) => [k, []])),
-  mas:false, grp:"agente", abiertas:new Set(), estado:null, verTodo:new Set(), msg:null };
+  med:"imp", cfecha:"entrega", csel:null, cabiertos:new Set(), mas:false, grp:"agente", abiertas:new Set(), estado:null, verTodo:new Set(), msg:null };
 const C = new Map();   // caché de consultas
 let INFO = null, infoLoading = false;
 
@@ -35,6 +35,14 @@ let INFO = null, infoLoading = false;
 const eur = v => { if (v == null || !isFinite(v)) return ""; const n = Math.round(v); return (n < 0 ? "-" : "") + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "."); };
 const eurT = v => (eur(v) || "0") + " €";
 const nf = v => v == null || !isFinite(v) ? "" : eur(v);
+// Valor en la medida elegida: importe (€) o unidades (QTYORDERED)
+// Las unidades solo tienen sentido analizando productos: el selector aparece con el filtro de producto puesto
+// (y en el detalle de un producto); sin él, todo va en importe.
+const prodSel = () => S.f.producto.length > 0 && !(S.f.producto.length === 1 && S.f.producto[0] === NINGUNO);
+let DLG_UDS = null;   // medida del detalle abierto (null = la del cuadro)
+const UDS = () => DLG_UDS != null ? DLG_UDS : S.med === "uds" && prodSel();
+const vT = v => UDS() ? (nf(v) || "0") + " uds" : eurT(v);
+const valSerie = r => UDS() ? +(r.unidades || 0) : +r.importe;
 const pctf = v => v == null || !isFinite(v) ? "" : (v * 100).toLocaleString("es-ES", { minimumFractionDigits:1, maximumFractionDigits:1 }) + " %";
 const varf = (a, b) => b ? (a - b) / Math.abs(b) : null;
 const fec = k => k ? `${k.slice(8,10)}/${k.slice(5,7)}/${k.slice(0,4)}` : "";
@@ -130,13 +138,18 @@ export function renderDemanda(app){
 
   // Pestañas (Objetivos llegará más adelante) y acciones
   const nav = el("nav","tabs");
-  for (const [k, t] of [["inicio","Inicio"]]){
+  for (const [k, t] of [["inicio","Inicio"],["cartera","Cartera"]]){
     const a = el("a",null,t); a.href = "#demanda"; if (S.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); S.tab = k; ctx.ui.dd = null; render(); }); nav.append(a);
   }
   const cont = el("div","inc-cont");
   const ex = el("button","btn small","Exportar a Excel"); ex.type = "button"; ex.style.marginLeft = "auto";
-  ex.addEventListener("click", () => exportarVista(cont, `Demanda ${periodo().txt.replace(/\//g, "-")}`)); nav.append(ex);
+  if (prodSel() && S.tab === "inicio"){
+    const md = el("div","seg dem-med"); md.title = "Ver el cuadro de los productos filtrados en importe o en unidades";
+    for (const [k, t] of [["imp","Importe (€)"],["uds","Unidades"]]){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String((S.med === "uds") === (k === "uds"))); b.addEventListener("click", () => { S.med = k; render(); }); md.append(b); }
+    ex.style.marginLeft = ""; md.style.marginLeft = "auto"; nav.append(md);
+  }
+  ex.addEventListener("click", () => exportarVista(cont, S.tab === "cartera" ? `Cartera ${fec(hoyK())}` : `Demanda ${periodo().txt.replace(/\//g, "-")}`)); nav.append(ex);
   if (puedeEd()){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
     const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.title = "Subir el fichero Diario_Demanda_Cartera de un año (pedidos y cartera pendiente)"; up.addEventListener("click", () => inp.click());
@@ -146,6 +159,7 @@ export function renderDemanda(app){
   box.append(nav);
   if (!S.msg) S.msg = el("p","hint upmsg");
   box.append(S.msg);
+  if (S.tab === "cartera"){ tabCartera(box, cont); cargaBox(box); return; }
   tabInicio(box, cont);
   box.append(el("p","hint", `Datos del ${fec(INFO.desde)} al ${fec(INFO.hasta)} (último pedido cargado). Importes en euros sin IVA, por fecha de creación de la línea de pedido; las líneas negativas (anulaciones y modificaciones) restan.`));
   cargaBox(box);
@@ -155,27 +169,17 @@ export function renderDemanda(app){
 function tabInicio(box, cont){
   const P = periodo();
   // Cabecera compacta: título y fechas a la izquierda; periodo y filtros principales a la derecha
-  const top = el("div","dem-top");
   const tit = el("div","dem-tit"); tit.append(el("h2",null,"Dashboard comercial · B10"));
-  const fx = el("p"); fx.append(el("b",null,P.txt), document.createTextNode(" frente a "), el("b",null,P.txtP)); tit.append(fx); top.append(tit);
+  const fx = el("p"); fx.append(el("b",null,P.txt), document.createTextNode(" frente a "), el("b",null,P.txtP)); tit.append(fx);
   const fl = el("div","dem-fil");
-  const fld = (lab, node) => { const d = el("div","fld"); d.append(el("span",null,lab), node); return d; };
   const sp = el("select"); for (const [v, t] of periodos()) sp.append(new Option(t, v)); sp.value = S.per; sp.dataset.k = "dem-per";
   sp.addEventListener("change", () => { S.per = sp.value; if (S.per === "pers" && !S.desde){ S.desde = P.d1; S.hasta = P.h1; } render(); });
   fl.append(fld("Periodo", sp));
+
   if (S.per === "pers") for (const [k, lab] of [["desde","Desde"],["hasta","Hasta"]]){
     const i = el("input"); i.type = "date"; i.value = S[k]; i.min = INFO.desde; i.max = INFO.hasta; i.dataset.k = "dem-" + k;
     i.addEventListener("change", () => { S[k] = i.value; render(); }); fl.append(fld(lab, i)); }
-  const dd = (k, lab) => { const abierto = ctx.ui.dd === "dem-" + k;
-    const opts = abierto ? opcionesDim(k) : S.f[k].map(v => ({ v, l: etiqueta(k, v, nombreDe(k, v)) }));
-    return ddTodos(k, lab, opts, abierto); };
-  for (const [k, lab] of FILTROS.slice(0, PRINCIPALES)) fl.append(dd(k, lab));
-  const nMas = FILTROS.slice(PRINCIPALES).filter(([k]) => S.f[k].length).length;
-  const bm = el("button","btn small dem-mas" + (S.mas ? " on" : ""), (S.mas ? "Menos filtros" : "Más filtros") + (nMas ? ` (${nMas})` : "")); bm.type = "button";
-  bm.addEventListener("click", () => { S.mas = !S.mas; render(); }); fl.append(bm);
-  if (FILTROS.some(([k]) => S.f[k].length)){ const q = el("button","btn small","Quitar filtros"); q.type = "button"; q.addEventListener("click", () => { for (const [k] of FILTROS) S.f[k] = []; render(); }); fl.append(q); }
-  top.append(fl); box.append(top);
-  if (S.mas){ const m = el("div","dem-fil dem-fil2"); for (const [k, lab] of FILTROS.slice(PRINCIPALES)) m.append(dd(k, lab)); box.append(m); }
+  cabeceraFiltros(box, tit, fl);
 
   box.append(cont);
   if (!P.ok){ cont.append(el("div","card empty","La fecha «desde» es posterior a la fecha «hasta».")); return; }
@@ -192,7 +196,7 @@ function tabInicio(box, cont){
   kpis(cont, A, B, P, R.desde_datos);
   tarjetasEstado(cont, est);
 
-  const dim = d => R.dim.filter(x => x.d === d).map(x => ({ clave:x.clave, nombre:x.nombre, padre:x.padre, a:+x.a, b:+x.b }));
+  const dim = d => R.dim.filter(x => x.d === d).map(x => ({ clave:x.clave, nombre:x.nombre, padre:x.padre, a: UDS() ? +(x.ua || 0) : +x.a, b: UDS() ? +(x.ub || 0) : +x.b }));
   const D = Object.fromEntries(GRUPOS.map(([g]) => [g, dim(g)]));
   D.cliente = D.cliente.filter(x => x.clave !== "");
   const portes = D.familia.filter(x => PORTES.test(x.clave)); D.familia = D.familia.filter(x => !PORTES.test(x.clave));
@@ -203,18 +207,34 @@ function tabInicio(box, cont){
 
   D.producto = dim("producto");
   ranking(cont, D, P, est, R);
-  if (S.grp === "familia" && portes.length) cont.append(el("p","hint", `Fuera del ranking de familias: ${portes.map(x => `«${x.clave}» (${eurT(x.a)} en el periodo; ${eurT(x.b)} el año anterior)`).join(", ")}. Sí cuentan en los KPIs y en el resto de bloques.`));
+  if (S.grp === "familia" && portes.length) cont.append(el("p","hint", `Fuera del ranking de familias: ${portes.map(x => `«${x.clave}» (${vT(x.a)} en el periodo; ${vT(x.b)} el año anterior)`).join(", ")}. Sí cuentan en los KPIs y en el resto de bloques.`));
   cont.append(el("p","hint", "Pulsa una fila del ranking para ver su evolución mensual frente al año anterior. " +
     "Pedido con compra: importe neto positivo. Ticket medio: importe del periodo / nº de pedidos. Cliente con compra: importe neto positivo en el periodo. " +
     "Nuevo: su primer pedido con compra (desde 2023) cae en el periodo. Recuperado: compra en el periodo, ya había comprado antes y no tenía pedidos con compra en los 365 días anteriores al inicio del periodo. " +
     "Estado de los clientes: intervalo habitual = mediana de los días entre sus pedidos con compra (mínimo 7); en riesgo, más del doble sin comprar; inactivo, más de 4 veces; perdido, más de 6 veces y como mínimo un año. €/año: lo que compraron en los 12 meses anteriores a su último pedido. El estado es el de hoy (no depende del periodo), pero sí de los filtros."));
 }
 
+// Cabecera compacta común a las pestañas: título a la izquierda; controles propios de la pestaña y filtros a la derecha
+const fld = (lab, node) => { const d = el("div","fld"); d.append(el("span",null,lab), node); return d; };
+function cabeceraFiltros(box, tit, fl){
+  const top = el("div","dem-top"); top.append(tit);
+  const dd = (k, lab) => { const abierto = ctx.ui.dd === "dem-" + k;
+    const opts = abierto ? opcionesDim(k) : S.f[k].map(v => ({ v, l: etiqueta(k, v, nombreDe(k, v)) }));
+    return ddTodos(k, lab, opts, abierto); };
+  for (const [k, lab] of FILTROS.slice(0, PRINCIPALES)) fl.append(dd(k, lab));
+  const nMas = FILTROS.slice(PRINCIPALES).filter(([k]) => S.f[k].length).length;
+  const bm = el("button","btn small dem-mas" + (S.mas ? " on" : ""), (S.mas ? "Menos filtros" : "Más filtros") + (nMas ? ` (${nMas})` : "")); bm.type = "button";
+  bm.addEventListener("click", () => { S.mas = !S.mas; render(); }); fl.append(bm);
+  if (FILTROS.some(([k]) => S.f[k].length)){ const q = el("button","btn small","Quitar filtros"); q.type = "button"; q.addEventListener("click", () => { for (const [k] of FILTROS) S.f[k] = []; render(); }); fl.append(q); }
+  top.append(fl); box.append(top);
+  if (S.mas){ const m = el("div","dem-fil dem-fil2"); for (const [k, lab] of FILTROS.slice(PRINCIPALES)) m.append(dd(k, lab)); box.append(m); }
+}
+
 // ---------- KPIs ----------
 function kpis(box, A, B, P, desdeDatos){
   const k = el("div","dem-kpis");
-  const dif = (A.importe || 0) - (B.importe || 0);
-  const tA = A.pedidos ? A.importe / A.pedidos : null, tB = B.pedidos ? B.importe / B.pedidos : null;
+  const vA = UDS() ? +(A.unidades || 0) : +(A.importe || 0), vB = UDS() ? +(B.unidades || 0) : +(B.importe || 0), dif = vA - vB;
+  const tA = A.pedidos ? vA / A.pedidos : null, tB = B.pedidos ? vB / B.pedidos : null;
   // Nuevos y recuperados necesitan al menos un año de historia antes del inicio del periodo
   const fiable = d => desdeDatos && d >= kd(+desdeDatos.slice(0,4) + 1, +desdeDatos.slice(5,7), +desdeDatos.slice(8,10));
   const cuenta = (t, a, b) => {
@@ -222,9 +242,9 @@ function kpis(box, A, B, P, desdeDatos){
     return kpi(t, nf(a) || "0", nota(fiable(P.d0) ? `año anterior ${nf(b) || "0"}` : "año anterior sin historia suficiente"));
   };
   k.append(
-    kpi("Pedidos del periodo", eurT(A.importe), delta(varf(A.importe, B.importe), `vs ${eurT(B.importe)}`), "dem-k1"),
-    kpi("Diferencia", (dif > 0 ? "+" : "") + eurT(dif), nota("frente al mismo periodo año anterior"), null, dif > 0 ? "up" : dif < 0 ? "down" : ""),
-    kpi("Ticket medio", tA == null ? "—" : eurT(tA), delta(varf(tA, tB), `${nf(A.pedidos) || "0"} pedidos`)),
+    kpi(UDS() ? "Unidades del periodo" : "Pedidos del periodo", vT(vA), delta(varf(vA, vB), `vs ${vT(vB)}`), "dem-k1"),
+    kpi("Diferencia", (dif > 0 ? "+" : "") + vT(dif), nota("frente al mismo periodo año anterior"), null, dif > 0 ? "up" : dif < 0 ? "down" : ""),
+    kpi(UDS() ? "Unidades por pedido" : "Ticket medio", tA == null ? "—" : UDS() ? tA.toLocaleString("es-ES", { maximumFractionDigits:1 }) + " uds" : eurT(tA), delta(varf(tA, tB), `${nf(A.pedidos) || "0"} pedidos`)),
     kpi("Clientes con compra", nf(A.clientes) || "0", delta(varf(A.clientes, B.clientes), `vs ${nf(B.clientes) || "0"}`)),
     cuenta("Clientes nuevos", A.nuevos, B.nuevos),
     cuenta("Recuperados", A.recuperados, B.recuperados),
@@ -279,7 +299,7 @@ function serieMensual(p, Y){
   const q = { ...p, anios:[Y, Y - 1], hasta: actual ? U.slice(5) : "" };
   const e = cached("serie|" + JSON.stringify(q), () => rpc("demanda_serie", { p:q, gran:"mes" }));
   const a = Array(13).fill(0), b = Array(13).fill(0);
-  if (e.data) for (const r of e.data){ if (+r.anio === Y) a[+r.periodo] = +r.importe; else if (+r.anio === Y - 1) b[+r.periodo] = +r.importe; }
+  if (e.data) for (const r of e.data){ if (+r.anio === Y) a[+r.periodo] = valSerie(r); else if (+r.anio === Y - 1) b[+r.periodo] = valSerie(r); }
   return { e, a, b, H, parcial: actual && +U.slice(8,10) < diasMes(Y, H), dia:+U.slice(8,10) };
 }
 function evolucion(box, p, P, acum){
@@ -297,11 +317,11 @@ function evolucion(box, p, P, acum){
     const tr = el("tr"), v = varf(s.a[m], s.b[m]);
     const bc = el("td","dem-bars"); const b0 = el("i","b0"), b1 = el("i","b1" + (s.parcial && m === s.H ? " parc" : ""));
     b0.style.width = Math.max(0, s.b[m] / max * 100) + "%"; b1.style.width = Math.max(0, s.a[m] / max * 100) + "%"; bc.append(b0, b1);
-    tr.append(el("td","dem-mes", MESES[m - 1] + (s.parcial && m === s.H ? "*" : "")), bc, el("td","n dem-cur", eurT(s.a[m])), el("td","n dem-ant", eurT(s.b[m])), el("td","n " + clsV(v), v == null ? "—" : (v > 0 ? "+" : "") + pctf(v)));
+    tr.append(el("td","dem-mes", MESES[m - 1] + (s.parcial && m === s.H ? "*" : "")), bc, el("td","n dem-cur", vT(s.a[m])), el("td","n dem-ant", vT(s.b[m])), el("td","n " + clsV(v), v == null ? "—" : (v > 0 ? "+" : "") + pctf(v)));
     tb.append(tr);
   }
   const ta = acum ? s.a[s.H] : meses.reduce((x, m) => x + s.a[m], 0), tb0 = acum ? s.b[s.H] : meses.reduce((x, m) => x + s.b[m], 0), vt = varf(ta, tb0), tr = el("tr","dem-tot");
-  tr.append(el("td",null,"Total"), el("td"), el("td","n dem-cur", eurT(ta)), el("td","n dem-ant", eurT(tb0)), el("td","n " + clsV(vt), vt == null ? "—" : (vt > 0 ? "+" : "") + pctf(vt))); tb.append(tr);
+  tr.append(el("td",null,"Total"), el("td"), el("td","n dem-cur", vT(ta)), el("td","n dem-ant", vT(tb0)), el("td","n " + clsV(vt), vt == null ? "—" : (vt > 0 ? "+" : "") + pctf(vt))); tb.append(tr);
   const w = el("div","dem-evow"); w.append(t); card.append(w);
   if (s.parcial) card.append(el("p","dem-sub","* Mes en curso: comparado con el mismo tramo de días del año anterior."));
   if (!acum && !["acum","cerr","a" + Y].includes(S.per)) card.append(el("p","dem-sub",`Año ${Y} completo por meses (no depende del periodo elegido; sí de los filtros).`));
@@ -360,7 +380,7 @@ function ranking(box, D, P, est, R){
   const L = D[g].filter(x => x.a || x.b).sort((x, y) => y.a - x.a || y.b - x.b);
   const card = el("div","card dem-card dem-rank"); box.append(card);
   const hd = el("div","dem-ch"), ht = el("div");
-  ht.append(el("h3",null,"Ranking"), el("p","dem-sub", g === "cliente" ? "Los 15 clientes con más pedidos en el periodo" : `Pedidos por ${col.toLowerCase()} · ${L.length} registros`));
+  ht.append(el("h3",null,"Ranking"), el("p","dem-sub", (g === "cliente" ? `Los 15 clientes con más ${UDS() ? "unidades" : "pedidos"} en el periodo` : `${UDS() ? "Unidades" : "Pedidos"} por ${col.toLowerCase()} · ${L.length} registros`)));
   const sg = el("div","seg dem-seg"); for (const [k, t] of GRUPOS){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String(k === S.grp)); b.addEventListener("click", () => { S.grp = k; render(); }); sg.append(b); }
   const ex = el("button","btn small","Exportar a Excel"); ex.type = "button";
   hd.append(ht, sg, ex); card.append(hd);
@@ -369,7 +389,7 @@ function ranking(box, D, P, est, R){
   const nuevos = new Set(R.nuevos || []), recup = new Set(R.recuperados || []);
   const t = el("table","tbl dem-tbl dem-rk"), hr = el("tr"); hr.append(el("th",null, g === "familia" ? "Familia / producto" : col));
   if (g === "cliente") hr.append(el("th",null,"Estado"));
-  hr.append(el("th","dem-barh"), el("th","n","Pedidos"), el("th","n","Año ant."), el("th","n","Dif. €"), el("th","n","Var. %")); t.createTHead().append(hr);
+  hr.append(el("th","dem-barh"), el("th","n", UDS() ? "Unidades" : "Pedidos"), el("th","n","Año ant."), el("th","n", UDS() ? "Dif." : "Dif. €"), el("th","n","Var. %")); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
   for (const x of vis){
     const lab = etiqueta(g, x.clave, x.nombre) + (g === "cliente" ? ` (${x.clave})` : ""), d = x.a - x.b, v = varf(x.a, x.b);
@@ -382,7 +402,7 @@ function ranking(box, D, P, est, R){
     const bc = el("td","dem-bar"), tr0 = el("span","trk"), f = el("i"); f.style.width = Math.max(0, x.a / tope * 100) + "%"; tr0.append(f);
     if (x.b > 0){ const mk = el("b"); mk.style.left = Math.min(100, x.b / tope * 100) + "%"; mk.title = "Año anterior"; tr0.append(mk); }
     bc.append(tr0);
-    tr.append(bc, el("td","n dem-cur", eurT(x.a)), el("td","n dem-ant", eurT(x.b)), el("td","n " + clsV(d), (d > 0 ? "+" : "") + eurT(d)), el("td","n " + clsV(v), v == null ? "—" : varTxt(v)));
+    tr.append(bc, el("td","n dem-cur", vT(x.a)), el("td","n dem-ant", vT(x.b)), el("td","n " + clsV(d), (d > 0 ? "+" : "") + vT(d)), el("td","n " + clsV(v), v == null ? "—" : varTxt(v)));
     tr.addEventListener("click", () => detalle(fk, x.clave, lab));
     tb.append(tr);
     // productos de la familia (desplegados)
@@ -393,7 +413,7 @@ function ranking(box, D, P, est, R){
         const bcp = el("td","dem-bar"), tp = el("span","trk"), fp = el("i"); fp.style.width = Math.max(0, y.a / tope * 100) + "%"; tp.append(fp);
         if (y.b > 0){ const mk = el("b"); mk.style.left = Math.min(100, y.b / tope * 100) + "%"; tp.append(mk); }
         bcp.append(tp);
-        trp.append(el("td","dem-nom", ly), bcp, el("td","n dem-cur", eurT(y.a)), el("td","n dem-ant", eurT(y.b)), el("td","n " + clsV(dy), (dy > 0 ? "+" : "") + eurT(dy)), el("td","n " + clsV(vy), vy == null ? "—" : varTxt(vy)));
+        trp.append(el("td","dem-nom", ly), bcp, el("td","n dem-cur", vT(y.a)), el("td","n dem-ant", vT(y.b)), el("td","n " + clsV(dy), (dy > 0 ? "+" : "") + vT(dy)), el("td","n " + clsV(vy), vy == null ? "—" : varTxt(vy)));
         trp.addEventListener("click", () => detalle("producto", y.clave, `${ly} (${lab})`, { familia:[x.clave] }));
         tb.append(trp);
       }
@@ -404,48 +424,255 @@ function ranking(box, D, P, est, R){
   if (!L.length) card.append(el("p","hint","Sin pedidos en el periodo."));
   if (g !== "cliente" && L.length > max){ const b = el("button","btn small dem-vermas", todo ? "Ver menos" : `Ver más (${L.length - max} restantes)`); b.type = "button"; b.addEventListener("click", () => { todo ? S.verTodo.delete(id) : S.verTodo.add(id); render(); }); card.append(b); }
   if (g === "cliente"){ const tc = L.reduce((s, x) => s + x.a, 0), ord = L.filter(x => x.a > 0), sh = n => tc ? ord.slice(0, n).reduce((s, x) => s + x.a, 0) / tc : null;
-    if (ord.length) card.append(el("p","dem-sub", `Concentración: los 10 primeros clientes suman el ${pctf(sh(10))} de los pedidos, los 20 primeros el ${pctf(sh(20))} y los 50 primeros el ${pctf(sh(50))}.`)); }
+    if (ord.length) card.append(el("p","dem-sub", `Concentración: los 10 primeros clientes suman el ${pctf(sh(10))} de los pedidos, los 20 primeros el ${pctf(sh(20))} y los 50 primeros el ${pctf(sh(50))}${UDS() ? " (en unidades)" : ""}.`)); }
   // Los que más crecen y más caen
   const g2 = el("div","dem-g2 dem-g2b"); box.append(g2);
   for (const [sg2, tt] of [[1, "que más crecen"], [-1, "que más caen"]]){
     const c = el("div","card dem-card"); g2.append(c);
     c.append(el("h3",null, `${GRUPOS.find(x => x[0] === g)[1]} ${tt}`));
-    const M = L.map(x => ({ ...x, d:x.a - x.b })).filter(x => sg2 > 0 ? x.d > 0.5 : x.d < -0.5).sort((x, y) => sg2 * (y.d - x.d)).slice(0, g === "cliente" ? 12 : 6);
+    const M = L.map(x => ({ ...x, d:x.a - x.b })).filter(x => sg2 > 0 ? x.d > 0.5 : x.d < -0.5).sort((x, y) => sg2 * (y.d - x.d)).slice(0, 12);
     for (const x of M){
       const lab = etiqueta(g, x.clave, x.nombre) + (g === "cliente" ? ` (${x.clave})` : "");
       const r = el("button","dem-mov"); r.type = "button"; r.title = "Ver su evolución mensual";
-      const iz = el("span"); iz.append(el("span","dem-movn", lab), el("small",null, `${eurT(x.b)} → ${eurT(x.a)}`));
-      r.append(iz, el("b", x.d > 0 ? "up" : "down", (x.d > 0 ? "+" : "") + eurT(x.d)));
+      const iz = el("span"); iz.append(el("span","dem-movn", lab), el("small",null, `${vT(x.b)} → ${vT(x.a)}`));
+      r.append(iz, el("b", x.d > 0 ? "up" : "down", (x.d > 0 ? "+" : "") + vT(x.d)));
       r.addEventListener("click", () => detalle(fk, x.clave, lab)); c.append(r);
     }
     if (!M.length) c.append(el("p","dem-sub", sg2 > 0 ? "Ninguno crece." : "Ninguno cae."));
   }
 }
 
+// ================= Cartera =================
+// Cartera de pedidos pendientes de servir (hoja CarteraPendiente del mismo Excel; tabla ax.cartera_pendiente).
+// Importe = importe pendiente. Vencida = líneas con la fecha de entrega solicitada por el cliente anterior a hoy.
+const hoyK = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const mesLab = k => k === "sin" ? "Sin fecha" : `${MESES[+k.slice(5,7) - 1]} ${k.slice(2,4)}`;
+const mesLargo = k => k === "sin" ? "sin fecha" : `${MESES[+k.slice(5,7) - 1].toLowerCase()} ${k.slice(0,4)}`;
+function tabCartera(box, cont){
+  const hoy = hoyK(), carga = (INFO.cargas || []).find(c => c.tipo === "cartera");
+  const tit = el("div","dem-tit"); tit.append(el("h2",null,"Cartera pendiente · B10"));
+  const fx = el("p"); fx.append(document.createTextNode("Vencida respecto a hoy, "), el("b",null,fec(hoy)), document.createTextNode(carga ? ` · cartera cargada el ${fec(carga.cargado_en.slice(0,10))}` : "")); tit.append(fx);
+  const fl = el("div","dem-fil");
+  const sf = el("div","seg dem-med"); sf.title = "Fecha con la que se reparten los importes por meses";
+  for (const [k, t] of [["entrega","Entrega solicitada"],["pedido","Fecha de pedido"]]){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String(S.cfecha === k)); b.addEventListener("click", () => { S.cfecha = k; S.csel = null; render(); }); sf.append(b); }
+  fl.append(fld("Meses según", sf));
+  cabeceraFiltros(box, tit, fl);
+  box.append(cont);
+
+  const p = params();
+  const e = cached("car|" + JSON.stringify(p), () => rpc("cartera_lineas", { p }));
+  if (e.error){ cont.append(el("p","err-msg","No se ha podido leer la cartera: " + errTxt(e.error) + (/function|does not exist/i.test(errTxt(e.error)) ? ". ¿Está ejecutada la migración 68 en Supabase?" : ""))); return; }
+  if (!e.data){ cont.append(el("div","card empty","Cargando la cartera…")); return; }
+  const L = e.data.map(x => { const f = S.cfecha === "entrega" ? x.fecha_entrega : x.fecha_pedido;
+    return { ...x, imp:+x.importe_pendiente || 0, uds:+x.pendiente || 0, mes: f ? f.slice(0,7) : "sin", venc: !!x.fecha_entrega && x.fecha_entrega < hoy }; });
+  for (const x of L) if (x.agente_nombre) NOMBRES.set("grupo|" + x.agente, x.agente_nombre);
+  for (const x of L) if (x.cliente_nombre) NOMBRES.set("cliente|" + x.cliente_id, x.cliente_nombre);
+  if (!L.length){ cont.append(el("div","card empty","No hay cartera pendiente con estos filtros.")); return; }
+
+  // ----- Etiquetas
+  const suma = arr => arr.reduce((s, x) => s + x.imp, 0), ped = arr => new Set(arr.map(x => x.pedido)).size;
+  const tot = suma(L), V = L.filter(x => x.venc), PV = L.filter(x => x.fecha_entrega && !x.venc), SF = L.filter(x => !x.fecha_entrega);
+  const cli = new Set(L.map(x => x.cliente_id)).size, viejo = L.reduce((m, x) => x.fecha_pedido && (!m || x.fecha_pedido < m) ? x.fecha_pedido : m, null);
+  const k = el("div","dem-kpis");
+  const kc = (t, v, sub, sel, cls, vcls) => { const c = kpi(t, v, nota(sub), cls, vcls); if (sel){ c.classList.add("dem-kclic"); c.title = "Ver los pedidos"; c.tabIndex = 0; c.addEventListener("click", () => { S.csel = sel; render(); irA(".dem-cped"); }); } return c; };
+  k.append(
+    kc("Total cartera", eurT(tot), `${nf(ped(L))} pedidos · ${nf(cli)} clientes`, { todo:true }, "dem-k1"),
+    kc("Cartera vencida", eurT(suma(V)), `${pctf(tot ? suma(V) / tot : null)} del total · ${nf(ped(V)) || 0} pedidos`, V.length ? { venc:true } : null, null, V.length ? "down" : ""),
+    kc("Por vencer", eurT(suma(PV)), `${pctf(tot ? suma(PV) / tot : null)} del total · ${nf(ped(PV)) || 0} pedidos`, PV.length ? { porvencer:true } : null),
+    kc("Sin fecha de entrega", eurT(suma(SF)), `${nf(ped(SF)) || 0} pedidos`, SF.length ? { sinfecha:true } : null),
+    kc("Pedido más antiguo", viejo ? fec(viejo) : "—", viejo ? `hace ${nf(Math.round((Date.parse(hoy) - Date.parse(viejo)) / 864e5))} días` : ""),
+    kc("Retraso medio vencida", V.length ? `${nf(Math.round(V.reduce((s, x) => s + x.imp * (Date.parse(hoy) - Date.parse(x.fecha_entrega)) / 864e5, 0) / (suma(V) || 1)))} días` : "—", "ponderado por importe"),
+  );
+  cont.append(k);
+
+  // ----- Meses (columnas) presentes en la cartera
+  // todos los meses entre el primero y el último con cartera (sin huecos), y «Sin fecha» al final si la hay
+  const conF = [...new Set(L.map(x => x.mes).filter(m => m !== "sin"))].sort(), meses = [];
+  if (conF.length){ let [y, mm] = conF[0].split("-").map(Number); const fin = conF[conF.length - 1];
+    for (let m = `${y}-${pad(mm)}`; m <= fin; mm === 12 ? (y++, mm = 1) : mm++, m = `${y}-${pad(mm)}`) meses.push(m); }
+  if (L.some(x => x.mes === "sin")) meses.push("sin");
+  const mesHoy = hoy.slice(0,7), vencM = m => S.cfecha === "entrega" && m !== "sin" && m < mesHoy;
+  const porMes = new Map(meses.map(m => [m, 0])); for (const x of L) porMes.set(x.mes, porMes.get(x.mes) + x.imp);
+
+  // Gráfico por meses (como la evolución mensual de Inicio)
+  const g = el("div","dem-g2 dem-g2eq"); cont.append(g);
+  const c1 = el("div","card dem-card"); g.append(c1);
+  c1.append(el("h3",null,"Cartera por meses"), el("p","dem-sub", S.cfecha === "entrega" ? "Según la fecha de entrega solicitada por el cliente · en rojo, meses ya vencidos" : "Según la fecha en que se hizo el pedido"));
+  const max = Math.max(1, ...porMes.values());
+  const t1 = el("table","tbl dem-tbl dem-evot"), h1 = el("tr"); h1.append(el("th",null,"Mes"), el("th"), el("th","n","Cartera"), el("th","n","% total"), el("th","n","Pedidos")); t1.createTHead().append(h1);
+  const b1 = el("tbody"); t1.append(b1);
+  for (const m of meses){
+    const v = porMes.get(m), tr = el("tr","dem-fila" + (S.csel && S.csel.mes === m && !S.csel.cli ? " dem-on" : "")); tr.title = "Ver los pedidos de " + mesLargo(m);
+    const bc = el("td","dem-bars"), bi = el("i","b1" + (vencM(m) ? " venc" : ""));
+    if (!v) bi.style.display = "none"; bi.style.width = Math.max(0, v / max * 100) + "%"; bc.append(bi);
+    tr.append(el("td","dem-mes" + (vencM(m) ? " down" : ""), mesLab(m)), bc, el("td","n dem-cur", eurT(v)), el("td","n dem-ant", pctf(tot ? v / tot : null)), el("td","n dem-ant", nf(ped(L.filter(x => x.mes === m)))));
+    tr.addEventListener("click", () => { S.csel = { mes:m }; render(); irA(".dem-cped"); }); b1.append(tr);
+  }
+  const trt = el("tr","dem-tot"); trt.append(el("td",null,"Total"), el("td"), el("td","n dem-cur", eurT(tot)), el("td","n", "100,0 %"), el("td","n", nf(ped(L)))); b1.append(trt);
+  const w1 = el("div","dem-evow"); w1.append(t1); c1.append(w1);
+  // Al lado: reparto por grupo de cliente (SHOPGROUPID), con % sobre el total y % acumulado
+  const c2 = el("div","card dem-card"); g.append(c2);
+  c2.append(el("h3",null,"Cartera por grupo de cliente"), el("p","dem-sub","Distribución de la cartera · en rojo, la parte vencida · pulsa para ver sus pedidos"));
+  const gm = new Map(); for (const x of L){ const k2 = x.tipo_cliente || ""; const a = gm.get(k2) || { clave:k2, imp:0, venc:0 }; a.imp += x.imp; if (x.venc) a.venc += x.imp; gm.set(k2, a); }
+  const GR = [...gm.values()].sort((a, b) => b.imp - a.imp);
+  c2.append(tablaGruposCartera(GR, tot, 12));
+  if (GR.length > 12){ const bt = el("button","btn small dem-vermas", `Ver todos (${GR.length} grupos)`); bt.type = "button";
+    bt.addEventListener("click", () => ventanaGruposCartera(GR, tot)); c2.append(bt); }
+
+  // ----- Matriz: clientes (filas, por cartera descendente) × meses (columnas). Cada cifra se puede pulsar.
+  const cm = el("div","card dem-card dem-cmat"); cont.append(cm);
+  const hd = el("div","dem-ch"), ht = el("div"); ht.append(el("h3",null,"Cartera por cliente y mes"), el("p","dem-sub",`Clientes ordenados por cartera · ${S.cfecha === "entrega" ? "meses de entrega solicitada" : "meses de pedido"} · pulsa una cifra para ver sus pedidos`));
+  const exm = el("button","btn small","Exportar a Excel"); exm.type = "button"; hd.append(ht, exm); cm.append(hd);
+  const pc = new Map(); for (const x of L){ let c = pc.get(x.cliente_id); if (!c){ c = { id:x.cliente_id, nombre:x.cliente_nombre, tot:0, venc:0, m:new Map() }; pc.set(x.cliente_id, c); } c.tot += x.imp; if (x.venc) c.venc += x.imp; c.m.set(x.mes, (c.m.get(x.mes) || 0) + x.imp); }
+  const CL = [...pc.values()].sort((a, b) => b.tot - a.tot), verC = S.verTodo.has("car-cli"), CLv = verC ? CL : CL.slice(0, 25);
+  const tm = el("table","tbl fija dem-tbl dem-mat"), hm = el("tr"); hm.append(el("th",null,"Cliente"));
+  for (const m of meses){ const th = el("th","n dem-clic" + (vencM(m) ? " down" : ""), mesLab(m)); th.title = "Ver los pedidos de " + mesLargo(m); th.addEventListener("click", () => { S.csel = { mes:m }; render(); irA(".dem-cped"); }); hm.append(th); }
+  hm.append(el("th","n cie-acu","Total"), el("th","n","Vencida"), el("th","n","% total"), el("th","n","% acum.")); tm.createTHead().append(hm);
+  const bm = el("tbody"); tm.append(bm);
+  const esSel = (cid, m) => S.csel && S.csel.cli === cid && S.csel.mes === m;
+  let acumC = 0;
+  for (const c of CLv){
+    acumC += c.tot;
+    const tr = el("tr"), tn = el("td","dem-nom dem-clic" + (S.csel && S.csel.cli === c.id && !S.csel.mes ? " dem-on" : ""), `${c.nombre || c.id} (${c.id})`);
+    tn.title = "Ver todos sus pedidos"; tn.addEventListener("click", () => { S.csel = { cli:c.id }; render(); irA(".dem-cped"); }); tr.append(tn);
+    for (const m of meses){ const v = c.m.get(m); const td = el("td","n" + (v ? " dem-clic" : "") + (esSel(c.id, m) ? " dem-on" : "") + (v && vencM(m) ? " dem-vencc" : ""), v ? eur(v) : "");
+      if (v){ td.title = `Ver los pedidos de ${c.nombre || c.id} en ${mesLargo(m)}`; td.addEventListener("click", () => { S.csel = { cli:c.id, mes:m }; render(); irA(".dem-cped"); }); } tr.append(td); }
+    tr.append(el("td","n cie-acu", eur(c.tot)), el("td","n" + (c.venc > 0.5 ? " down" : ""), c.venc > 0.5 ? eur(c.venc) : ""),
+      el("td","n dem-ant", pctf(tot ? c.tot / tot : null)), el("td","n dem-ant", pctf(tot ? acumC / tot : null)));
+    bm.append(tr);
+  }
+  const tt = el("tr","cie-calc"); tt.append(el("td",null,"Total"));
+  for (const m of meses){ const td = el("td","n dem-clic", eur(porMes.get(m))); td.addEventListener("click", () => { S.csel = { mes:m }; render(); irA(".dem-cped"); }); tt.append(td); }
+  tt.append(el("td","n cie-acu", eur(tot)), el("td","n" + (suma(V) > 0.5 ? " down" : ""), eur(suma(V))), el("td","n","100,0 %"), el("td","n")); bm.append(tt);
+  const wm = el("div","tblwrap cie-wrap dem-matw"); wm.append(tm); cm.append(wm);
+  exm.addEventListener("click", () => exportarVista(wm, `Cartera por cliente y mes ${fec(hoy).replace(/\//g, "-")}`));
+  if (CL.length > 25){ const bt = el("button","btn small dem-vermas", verC ? "Ver menos" : `Ver todos (${CL.length} clientes)`); bt.type = "button"; bt.addEventListener("click", () => { verC ? S.verTodo.delete("car-cli") : S.verTodo.add("car-cli"); render(); }); cm.append(bt); }
+
+  // ----- Pedidos de lo que se ha pulsado
+  if (S.csel) pedidosCartera(cont, L, hoy);
+  cont.append(el("p","hint", "Datos de la hoja CarteraPendiente del Excel Diario_Demanda_Cartera (la misma cartera de la ficha del cliente del CRM). Importe = importe pendiente de servir. " +
+    "Vencida: líneas cuya fecha de entrega solicitada por el cliente es anterior a hoy. «Meses según» reparte la cartera por la fecha de entrega solicitada o por la fecha del pedido. " +
+    "Agente, UEN, familia, producto y cliente salen de la línea de cartera; grupo de cliente, delegado, zona, país y provincia, del último pedido del cliente en el diario de pedidos."));
+}
+
+// Tabla de grupos de cliente de la cartera: barra (vencida en rojo), cartera, % del total, % acumulado y vencida
+function tablaGruposCartera(GR, tot, n){
+  const vis = n ? GR.slice(0, n) : GR, maxG = Math.max(1, ...GR.map(a => a.imp));
+  const t = el("table","tbl dem-tbl dem-rk dem-gcar"), h = el("tr");
+  h.append(el("th",null,"Grupo de cliente"), el("th","dem-barh"), el("th","n","Cartera"), el("th","n","% total"), el("th","n","% acum."), el("th","n","Vencida")); t.createTHead().append(h);
+  const b = el("tbody"); t.append(b); let ac = 0;
+  // el % acumulado cuenta desde el primero aunque solo se vean los n primeros
+  for (const a of vis){
+    ac += a.imp;
+    const tr = el("tr","dem-fila" + (S.csel && S.csel.gr === a.clave ? " dem-on" : "")); tr.title = "Ver sus pedidos";
+    const bc = el("td","dem-bar"), tk = el("span","trk"), f = el("i"); f.style.width = (a.imp / maxG * 100) + "%"; tk.append(f);
+    if (a.venc > 0){ const fv = el("i","venc"); fv.style.width = (a.venc / maxG * 100) + "%"; tk.append(fv); }
+    bc.append(tk);
+    tr.append(el("td","dem-nom", etiqueta("tipo_cliente", a.clave)), bc, el("td","n dem-cur", eurT(a.imp)), el("td","n dem-ant", pctf(tot ? a.imp / tot : null)),
+      el("td","n dem-ant", pctf(tot ? ac / tot : null)), el("td","n" + (a.venc > 0.5 ? " down" : ""), a.venc > 0.5 ? eurT(a.venc) : "—"));
+    tr.addEventListener("click", () => { const d = document.getElementById("dlgDemGr"); if (d) d.close(); S.csel = { gr:a.clave }; render(); irA(".dem-cped"); });
+    b.append(tr);
+  }
+  const w = el("div","tblwrap dem-rkw"); w.append(t); return w;
+}
+function ventanaGruposCartera(GR, tot){
+  let dlg = document.getElementById("dlgDemGr"); if (dlg) dlg.remove();
+  dlg = el("dialog","cie-dlg dem-dlg dem2"); dlg.id = "dlgDemGr"; dlg.style.maxWidth = "1000px"; document.body.append(dlg);
+  const h = el("div","cie-dlgh"); h.append(el("h2",null,`Cartera por grupo de cliente (${GR.length} grupos)`));
+  const x = el("button","btn small","Cerrar"); x.type = "button"; x.addEventListener("click", () => dlg.close()); h.append(x);
+  const cuerpo = tablaGruposCartera(GR, tot, 0);
+  const bar = el("div","cie-dlgbar"), eb = el("button","btn small","Exportar a Excel"); eb.type = "button"; eb.addEventListener("click", () => exportarVista(cuerpo, "Cartera por grupo de cliente")); bar.append(eb);
+  dlg.append(h, el("p","sub","Ordenados por cartera, de mayor a menor · pulsa un grupo para ver sus pedidos"), bar, cuerpo);
+  dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
+}
+
+// Pedidos de la selección (mes, cliente, cliente y mes, agente, vencida…), agrupados por pedido y desplegables
+function pedidosCartera(box, L, hoy){
+  const s = S.csel;
+  const F = L.filter(x => (s.todo || true) && (s.mes == null || x.mes === s.mes) && (s.cli == null || x.cliente_id === s.cli) && (s.ag == null || (x.agente || "") === s.ag) && (s.gr == null || (x.tipo_cliente || "") === s.gr)
+    && (!s.venc || x.venc) && (!s.porvencer || (x.fecha_entrega && !x.venc)) && (!s.sinfecha || !x.fecha_entrega));
+  const nomCli = s.cli ? (L.find(x => x.cliente_id === s.cli) || {}).cliente_nombre || s.cli : null;
+  const partes = [];
+  if (s.venc) partes.push("cartera vencida"); if (s.porvencer) partes.push("cartera por vencer"); if (s.sinfecha) partes.push("sin fecha de entrega");
+  if (s.ag != null) partes.push("agente " + etiqueta("grupo", s.ag, nombreDe("grupo", s.ag)));
+  if (s.gr != null) partes.push("grupo " + etiqueta("tipo_cliente", s.gr));
+  if (nomCli) partes.push(`${nomCli} (${s.cli})`);
+  if (s.mes) partes.push((S.cfecha === "entrega" ? "entrega en " : "pedidos de ") + mesLargo(s.mes));
+  const PE = new Map(); for (const x of F){ let q = PE.get(x.pedido); if (!q){ q = { pedido:x.pedido, su:x.pedido_cliente, cli:x.cliente_id, nom:x.cliente_nombre, fp:x.fecha_pedido, fe:x.fecha_entrega, lin:[], imp:0, venc:false }; PE.set(x.pedido, q); }
+    q.lin.push(x); q.imp += x.imp; if (x.venc) q.venc = true; if (x.fecha_entrega && (!q.fe || x.fecha_entrega < q.fe)) q.fe = x.fecha_entrega; }
+  const P = [...PE.values()].sort((a, b) => (a.fe || "9999") < (b.fe || "9999") ? -1 : (a.fe || "9999") > (b.fe || "9999") ? 1 : b.imp - a.imp);
+  const card = el("div","card dem-card dem-cped"); box.append(card);
+  const hd = el("div","dem-ch"), ht = el("div");
+  ht.append(el("h3",null, "Pedidos" + (partes.length ? ": " + partes.join(" · ") : " en cartera")), el("p","dem-sub", `${nf(P.length) || 0} ${P.length === 1 ? "pedido" : "pedidos"} · ${nf(F.length) || 0} ${F.length === 1 ? "línea" : "líneas"} · ${eurT(F.reduce((a, x) => a + x.imp, 0))} pendientes`));
+  const acc = el("div","dem-acc"), ab = el("button","btn small", "Desplegar todos"), ex = el("button","btn small","Exportar a Excel"), xb = el("button","btn small","Cerrar");
+  for (const b of [ab, ex, xb]) b.type = "button";
+  ab.addEventListener("click", () => { const todos = P.every(q => S.cabiertos.has(q.pedido)); for (const q of P) todos ? S.cabiertos.delete(q.pedido) : S.cabiertos.add(q.pedido); render(); });
+  if (P.length && P.every(q => S.cabiertos.has(q.pedido))) ab.textContent = "Plegar todos";
+  xb.addEventListener("click", () => { S.csel = null; render(); });
+  acc.append(ab, ex, xb); hd.append(ht, acc); card.append(hd);
+  const t = el("table","tbl dem-tbl dem-ped"), hr = el("tr");
+  for (const [h, n] of [["Pedido"],["Su pedido"],["Cliente"],["Fecha pedido",1],["Entrega solicitada",1],["Días de retraso",1],["Líneas",1],["Importe pendiente",1]]) hr.append(el("th", n ? "n" : null, h));
+  t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+  const max = 60, todo = S.verTodo.has("car-ped"), vis = todo ? P : P.slice(0, max);
+  for (const q of vis){
+    const ab2 = S.cabiertos.has(q.pedido), tr = el("tr","dem-fila dem-pcab" + (q.venc ? " dem-pvenc" : ""));
+    const tg = el("button","pto-tog", ab2 ? "▾" : "▸"); tg.type = "button";
+    const td0 = el("td","dem-nom"); td0.append(tg, document.createTextNode(q.pedido || "(sin pedido)"));
+    const ret = q.fe && q.fe < hoy ? Math.round((Date.parse(hoy) - Date.parse(q.fe)) / 864e5) : null;
+    tr.append(td0, el("td",null, q.su || ""), el("td",null, `${q.nom || q.cli} (${q.cli})`), el("td","n", fec(q.fp)), el("td","n" + (q.venc ? " down" : ""), q.fe ? fec(q.fe) : "sin fecha"),
+      el("td","n" + (ret ? " down" : ""), ret ? nf(ret) : ""), el("td","n", nf(q.lin.length)), el("td","n dem-cur", eur(q.imp)));
+    tr.addEventListener("click", () => { ab2 ? S.cabiertos.delete(q.pedido) : S.cabiertos.add(q.pedido); render(); });
+    tb.append(tr);
+    if (ab2) for (const x of q.lin.sort((a, b) => (+a.linea || 0) - (+b.linea || 0))){
+      const tl = el("tr","dem-plin");
+      tl.append(el("td","dem-nom", `${x.articulo_id || ""}`), el("td",null, x.descripcion || ""), el("td",null, [x.familia, x.producto].filter(Boolean).join(" · ")), el("td","n", ""),
+        el("td","n" + (x.venc ? " down" : ""), x.fecha_entrega ? fec(x.fecha_entrega) : "sin fecha"), el("td","n", ""), el("td","n", `${nf(x.uds) || 0} uds`), el("td","n", eur(x.imp)));
+      tb.append(tl);
+    }
+  }
+  const w = el("div","tblwrap dem-rkw"); w.append(t); card.append(w);
+  ex.addEventListener("click", () => exportarVista(w, `Pedidos en cartera ${partes.join(" ").slice(0, 60)}`));
+  if (P.length > max){ const b = el("button","btn small dem-vermas", todo ? "Ver menos" : `Ver todos (${P.length} pedidos)`); b.type = "button"; b.addEventListener("click", () => { todo ? S.verTodo.delete("car-ped") : S.verTodo.add("car-ped"); render(); }); card.append(b); }
+  if (!P.length) card.append(el("p","hint","No hay pedidos en esta selección."));
+}
+
 // ---------- Detalle: evolución mensual de un agente, grupo, cliente, UEN o familia (diseño de Cierres) ----------
 async function detalle(fk, clave, lab, extra){
+  const conUds = fk === "producto" || prodSel();
+  DLG_UDS = conUds ? S.med === "uds" : false;
   const P = periodo(), Y = P.Y, Yp = Y - 1, U = INFO.hasta, actual = Y === +U.slice(0,4), H = actual ? +U.slice(5,7) : 12;
   const parcial = actual && +U.slice(8,10) < diasMes(Y, H), tipo = ETIQ_F[fk] || "";
   let dlg = document.getElementById("dlgDemDet"); if (dlg) dlg.remove();
   dlg = el("dialog","cie-dlg dem-dlg"); dlg.id = "dlgDemDet"; dlg.style.maxWidth = "1400px"; document.body.append(dlg);
   const h = el("div","cie-dlgh"); h.append(el("h2",null, `${tipo}: ${lab}`)); const x = el("button","btn small","Cerrar"); x.type = "button"; x.addEventListener("click", () => dlg.close()); h.append(x);
   const otros = Object.entries(params()).filter(([k]) => k !== fk);
-  dlg.append(h, el("p","sub", `Pedidos de ${Y} frente a ${Yp}${actual ? ` (hasta el ${fec(U).slice(0,5)})` : ""}` + (otros.length ? " · con los filtros del cuadro" : "")));
+  const sub = el("p","sub"); dlg.append(h, sub);
+  const ponSub = () => { sub.textContent = `${UDS() ? "Unidades pedidas" : "Pedidos (€)"} de ${Y} frente a ${Yp}${actual ? ` (hasta el ${fec(U).slice(0,5)})` : ""}` + (otros.length ? " · con los filtros del cuadro" : ""); };
+  ponSub();
   const bar = el("div","cie-dlgbar"), cuerpo = el("div");
   const fb = el("button","btn small", !S.f[fk] ? "" : S.f[fk].length === 1 && S.f[fk][0] === clave ? "Quitar el filtro del cuadro" : "Filtrar el cuadro por " + tipo.toLowerCase()); fb.type = "button";
   fb.addEventListener("click", () => { S.f[fk] = S.f[fk].length === 1 && S.f[fk][0] === clave ? [] : [clave]; dlg.close(); render(); });
-  const eb = el("button","btn small","Exportar a Excel"); eb.type = "button"; eb.addEventListener("click", () => exportarVista(cuerpo, `${tipo} ${lab} ${Y} frente a ${Yp}`));
-  if (S.f[fk]) bar.append(fb); bar.append(eb); dlg.append(bar, cuerpo);
-  dlg.addEventListener("close", () => dlg.remove());
+  const eb = el("button","btn small","Exportar a Excel"); eb.type = "button"; eb.addEventListener("click", () => exportarVista(cuerpo, `${tipo} ${lab} ${UDS() ? "unidades " : ""}${Y} frente a ${Yp}`));
+  if (S.f[fk]) bar.append(fb); bar.append(eb);
+  let pintar = () => {};
+  if (conUds){ const md = el("div","seg dem-med");
+    for (const [k, t] of [[false,"Importe (€)"],[true,"Unidades"]]){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String(DLG_UDS === k));
+      b.addEventListener("click", () => { DLG_UDS = k; for (const x of md.children) x.setAttribute("aria-pressed", String(x === b)); ponSub(); pintar(); }); md.append(b); }
+    bar.prepend(md); }
+  dlg.append(bar, cuerpo);
+  dlg.addEventListener("close", () => { DLG_UDS = null; dlg.remove(); });
   cuerpo.append(el("div","card empty","Calculando…")); dlg.showModal();
   let rows;
   try { rows = await rpc("demanda_serie", { p:{ ...params(), ...(extra || {}), [fk]:[clave], anios:[Y, Yp], hasta: actual ? U.slice(5) : "" }, gran:"mes" }); }
   catch(e){ cuerpo.textContent = ""; cuerpo.append(el("p","err-msg","No se ha podido calcular: " + errTxt(e))); return; }
-  const a = Array(13).fill(0), b = Array(13).fill(0);
-  for (const r of rows){ if (+r.anio === Y) a[+r.periodo] = +r.importe; else if (+r.anio === Yp) b[+r.periodo] = +r.importe; }
-  cuerpo.textContent = "";
-  cuerpo.append(tablaCierres(a, b, Y, Yp, H, parcial, false), el("h3","cie-h3", `Acumulado desde enero: ${Y} frente a ${Yp}`), tablaCierres(a, b, Y, Yp, H, parcial, true));
-  if (parcial) cuerpo.append(el("p","hint", `* Mes en curso: comparado con el mismo tramo de días de ${Yp} (hasta el día ${+U.slice(8,10)}).`));
+  pintar = () => {
+    const a = Array(13).fill(0), b = Array(13).fill(0);
+    for (const r of rows){ if (+r.anio === Y) a[+r.periodo] = valSerie(r); else if (+r.anio === Yp) b[+r.periodo] = valSerie(r); }
+    cuerpo.textContent = "";
+    cuerpo.append(tablaCierres(a, b, Y, Yp, H, parcial, false), el("h3","cie-h3", `Acumulado desde enero: ${Y} frente a ${Yp}`), tablaCierres(a, b, Y, Yp, H, parcial, true));
+    if (parcial) cuerpo.append(el("p","hint", `* Mes en curso: comparado con el mismo tramo de días de ${Yp} (hasta el día ${+U.slice(8,10)}).`));
+  };
+  pintar();
 }
 // Tabla con el formato de Cierres: meses en columnas; año, año anterior y variaciones en € y %
 function tablaCierres(a, b, Y, Yp, H, parcial, acum){
@@ -457,7 +684,7 @@ function tablaCierres(a, b, Y, Yp, H, parcial, acum){
     else txt = eur(v);
     return el("td", c, txt); };
   const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-estrecha"); w.append(t);
-  const hr = el("tr"); hr.append(el("th",null, acum ? "Acumulado a fin de" : "Pedidos (€)"));
+  const hr = el("tr"); hr.append(el("th",null, acum ? "Acumulado a fin de" : UDS() ? "Unidades" : "Pedidos (€)"));
   for (const m of meses) hr.append(el("th","n", MESES[m - 1] + (parcial && m === H ? "*" : "")));
   hr.append(el("th","n cie-acu","Total")); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
