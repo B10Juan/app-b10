@@ -19,7 +19,7 @@ const NINGUNO = "__ninguno__";   // en un desplegable: todo desmarcado
 const PRINCIPALES = 3;   // los tres primeros filtros van en la cabecera; el resto, en «Más filtros»
 // Grupos del ranking: clave en el resultado de demanda_inicio → filtro equivalente
 const GRUPOS = [["agente","Agentes","grupo","Agente"],["grupo","Grupos de cliente","tipo_cliente","Grupo de cliente"],["cliente","Clientes","cliente","Cliente"],
-  ["uen","UEN","uen","UEN"],["familia","Familias de producto","familia","Familia"]];
+  ["uen","UEN","uen","UEN"],["familia","Familias de producto","familia","Familia"],["pais","Países","pais","País"]];
 const ESTADOS = [["riesgo","En riesgo","Lleva más del doble de su intervalo habitual sin comprar"],
   ["inactivo","Inactivo","Lleva más de 4 veces su intervalo habitual sin comprar"],
   ["perdido","Perdido","Más de 6 veces su intervalo (mín. 1 año) sin comprar"]];
@@ -84,7 +84,7 @@ function opcionesDim(dim){
     .sort((a, b) => a.l.localeCompare(b.l, "es", { numeric:true, sensitivity:"base" }));
 }
 const etiqueta = (k, v, nombre) => {
-  if (v === "" || v == null) return k === "grupo" || k === "agente" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : k === "uen" ? "(sin UEN)" : "(sin dato)";
+  if (v === "" || v == null) return k === "grupo" || k === "agente" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : k === "uen" ? "(sin UEN)" : k === "pais" ? "(sin país)" : "(sin dato)";
   return nombre || v;
 };
 const NOMBRES = new Map();
@@ -284,7 +284,7 @@ function serieMensual(p, Y){
 }
 function evolucion(box, p, P, acum){
   const Y = P.Y, Yp = Y - 1, card = el("div","card dem-card dem-evo"); box.append(card);
-  card.append(el("h3",null, acum ? "Evolución acumulada" : "Evolución mensual"), el("p","dem-sub",`${acum ? "Acumulado desde enero · " : ""}${Y} en azul · ${Yp} en gris`));
+  card.append(el("h3",null, acum ? "Evolución acumulada" : "Evolución mensual"), el("p","dem-sub",`${acum ? "Acumulado desde enero · " : ""}${Y} en granate · ${Yp} en gris`));
   const s0 = serieMensual(p, Y), s = acum ? acumula(s0) : s0;
   if (s.e.error){ card.append(el("p","err-msg","No se ha podido calcular: " + errTxt(s.e.error))); return; }
   if (!s.e.data){ card.append(el("div","empty","Calculando…")); return; }
@@ -410,7 +410,7 @@ function ranking(box, D, P, est, R){
   for (const [sg2, tt] of [[1, "que más crecen"], [-1, "que más caen"]]){
     const c = el("div","card dem-card"); g2.append(c);
     c.append(el("h3",null, `${GRUPOS.find(x => x[0] === g)[1]} ${tt}`));
-    const M = L.map(x => ({ ...x, d:x.a - x.b })).filter(x => sg2 > 0 ? x.d > 0.5 : x.d < -0.5).sort((x, y) => sg2 * (y.d - x.d)).slice(0, 6);
+    const M = L.map(x => ({ ...x, d:x.a - x.b })).filter(x => sg2 > 0 ? x.d > 0.5 : x.d < -0.5).sort((x, y) => sg2 * (y.d - x.d)).slice(0, g === "cliente" ? 12 : 6);
     for (const x of M){
       const lab = etiqueta(g, x.clave, x.nombre) + (g === "cliente" ? ` (${x.clave})` : "");
       const r = el("button","dem-mov"); r.type = "button"; r.title = "Ver su evolución mensual";
