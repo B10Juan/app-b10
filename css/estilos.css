@@ -1579,3 +1579,16 @@ button.inv-ref:hover{text-decoration:underline}
 /* Desglose del stock: la primera columna puede partirse en dos líneas y la ventana va por encima de todo */
 .ddp.stkp{z-index:60;width:auto;min-width:320px;max-width:min(460px,94vw)}
 .ddp.stkp td:first-child{white-space:normal;min-width:170px}
+
+/* ---- Comercial › Análisis de la demanda · Inicio (13/12/2026) ---- */
+.dem2 .dem-per{margin:0 0 12px;font-size:13.5px;color:var(--ink-2);font-weight:600}
+.dem2 .kpi.dem-good b{color:var(--arrive)}
+.dem2 .dem-est .kpi{cursor:pointer;border-left:4px solid var(--line-strong)}
+.dem2 .dem-est .kpi:hover,.dem2 .dem-est .kpi:focus-visible{box-shadow:0 0 0 2px var(--line-strong);outline:none}
+.dem2 .dem-est .kpi.sel{box-shadow:0 0 0 2px var(--ink)}
+.dem2 .dem-est .dem-e-riesgo{border-left-color:var(--amber)}
+.dem2 .dem-est .dem-e-inactivo{border-left-color:var(--red)}
+.dem2 .dem-est .dem-e-perdido{border-left-color:var(--ink-3)}
+.dem2 .dem-est .kpi .delta{font-weight:500}
+.dem2 .inc-dim .tblwrap{margin-bottom:6px}
+.dem2 .dem-estlist{width:fit-content;max-width:100%;margin-bottom:8px}
