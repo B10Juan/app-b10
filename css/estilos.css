@@ -1581,8 +1581,8 @@ button.inv-ref:hover{text-decoration:underline}
 .ddp.stkp td:first-child{white-space:normal;min-width:170px}
 
 /* ---- Comercial › Análisis de la demanda · Inicio, diseño de AKSIS (13/12/2026) ---- */
-.dem2,.dem-dlg{--dem-azul:#1590D8}
-@media (prefers-color-scheme:dark){.dem2,.dem-dlg{--dem-azul:#4DB3F0}}
+.dem2,.dem-dlg{--dem-azul:#7A1F2B}
+@media (prefers-color-scheme:dark){.dem2,.dem-dlg{--dem-azul:#D98A96}}
 .dem2 .dem-top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin:14px 0 12px}
 .dem2 .dem-tit h2{margin:0;font-size:22px;letter-spacing:-.01em}
 .dem2 .dem-tit p{margin:2px 0 0;font-size:13px;color:var(--ink-3)}
@@ -1631,7 +1631,7 @@ button.inv-ref:hover{text-decoration:underline}
 .dem2 .dem-tbl td,.dem2 .dem-tbl th{padding:6px 10px;white-space:nowrap}
 .dem2 .dem-tbl td.up{color:var(--arrive)}
 .dem2 .dem-tbl td.down{color:var(--red)}
-.dem2 .dem-cur{font-weight:700;color:var(--dem-azul)}
+.dem2 .dem-cur{font-weight:700;color:var(--ink)}
 .dem2 .dem-ant{color:var(--ink-2)}
 .dem2 .dem-evow{overflow:auto}
 .dem2 .dem-evot{border:0}
@@ -1686,4 +1686,4 @@ button.inv-ref:hover{text-decoration:underline}
 .dem2 .dem-top{margin-top:4px}
 .dem2 .dem-rk tr.dem-prod td.up{color:var(--arrive)}
 .dem2 .dem-rk tr.dem-prod td.down{color:var(--red)}
-.dem2 .dem-rk tr.dem-prod td.dem-cur{color:var(--dem-azul)}
+.dem2 .dem-rk tr.dem-prod td.dem-cur{color:var(--ink)}
