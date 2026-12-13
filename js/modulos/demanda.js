@@ -486,13 +486,11 @@ function tabCartera(box, cont){
   cont.append(k);
 
   // ----- Meses (columnas) presentes en la cartera
-  // todos los meses entre el primero y el último con cartera (sin huecos), y «Sin fecha» al final si la hay
-  const conF = [...new Set(L.map(x => x.mes).filter(m => m !== "sin"))].sort(), meses = [];
-  if (conF.length){ let [y, mm] = conF[0].split("-").map(Number); const fin = conF[conF.length - 1];
-    for (let m = `${y}-${pad(mm)}`; m <= fin; mm === 12 ? (y++, mm = 1) : mm++, m = `${y}-${pad(mm)}`) meses.push(m); }
-  if (L.some(x => x.mes === "sin")) meses.push("sin");
+  // solo los meses con cartera (los que suman cero no se muestran), por orden, y «Sin fecha» al final si la hay
+  const impMes = new Map(); for (const x of L) impMes.set(x.mes, (impMes.get(x.mes) || 0) + x.imp);
+  const meses = [...impMes.keys()].filter(m => Math.abs(impMes.get(m)) >= 0.5).sort((a, b) => a === "sin" ? 1 : b === "sin" ? -1 : a < b ? -1 : 1);
   const mesHoy = hoy.slice(0,7), vencM = m => S.cfecha === "entrega" && m !== "sin" && m < mesHoy;
-  const porMes = new Map(meses.map(m => [m, 0])); for (const x of L) porMes.set(x.mes, porMes.get(x.mes) + x.imp);
+  const porMes = new Map(meses.map(m => [m, impMes.get(m)]));
 
   // Gráfico por meses (como la evolución mensual de Inicio)
   const g = el("div","dem-g2 dem-g2eq"); cont.append(g);
@@ -524,7 +522,7 @@ function tabCartera(box, cont){
   const hd = el("div","dem-ch"), ht = el("div"); ht.append(el("h3",null,"Cartera por cliente y mes"), el("p","dem-sub",`Clientes ordenados por cartera · ${S.cfecha === "entrega" ? "meses de entrega solicitada" : "meses de pedido"} · pulsa una cifra para ver sus pedidos`));
   const exm = el("button","btn small","Exportar a Excel"); exm.type = "button"; hd.append(ht, exm); cm.append(hd);
   const pc = new Map(); for (const x of L){ let c = pc.get(x.cliente_id); if (!c){ c = { id:x.cliente_id, nombre:x.cliente_nombre, tot:0, venc:0, m:new Map() }; pc.set(x.cliente_id, c); } c.tot += x.imp; if (x.venc) c.venc += x.imp; c.m.set(x.mes, (c.m.get(x.mes) || 0) + x.imp); }
-  const CL = [...pc.values()].sort((a, b) => b.tot - a.tot), verC = S.verTodo.has("car-cli"), CLv = verC ? CL : CL.slice(0, 25);
+  const CL = [...pc.values()].filter(c => Math.abs(c.tot) >= 0.5).sort((a, b) => b.tot - a.tot), verC = S.verTodo.has("car-cli"), CLv = verC ? CL : CL.slice(0, 25);
   const tm = el("table","tbl fija dem-tbl dem-mat"), hm = el("tr"); hm.append(el("th",null,"Cliente"));
   for (const m of meses){ const th = el("th","n dem-clic" + (vencM(m) ? " down" : ""), mesLab(m)); th.title = "Ver los pedidos de " + mesLargo(m); th.addEventListener("click", () => { S.csel = { mes:m }; render(); irA(".dem-cped"); }); hm.append(th); }
   hm.append(el("th","n cie-acu","Total"), el("th","n","Vencida"), el("th","n","% total"), el("th","n","% acum.")); tm.createTHead().append(hm);
