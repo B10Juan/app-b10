@@ -1687,3 +1687,36 @@ button.inv-ref:hover{text-decoration:underline}
 .dem2 .dem-rk tr.dem-prod td.up{color:var(--arrive)}
 .dem2 .dem-rk tr.dem-prod td.down{color:var(--red)}
 .dem2 .dem-rk tr.dem-prod td.dem-cur{color:var(--ink)}
+.dem2 .dem-med button{height:30px;padding:0 12px;font-size:13px}
+.dem2 nav.tabs .dem-med{margin-right:8px;align-self:center}
+.dem-dlg .dem-med button{height:30px;padding:0 12px;font-size:13px}
+.dem-dlg .cie-dlgbar .dem-med{margin-right:auto}
+/* ---- Demanda › Cartera (13/12/2026) ---- */
+.dem2 .dem-kclic{cursor:pointer}
+.dem2 .dem-kclic:hover,.dem2 .dem-kclic:focus-visible{box-shadow:0 0 0 2px var(--line-strong);outline:none}
+.dem2 .dem-clic{cursor:pointer}
+.dem2 td.dem-clic:hover,.dem2 th.dem-clic:hover{background:var(--surface-2);text-decoration:underline}
+.dem2 .dem-on,.dem2 tr.dem-on td{background:color-mix(in srgb,var(--dem-azul) 12%,transparent) !important;font-weight:700}
+.dem2 .dem-bars i.b1.venc{background:var(--red)}
+.dem2 td.dem-mes.down{color:var(--red)}
+.dem2 .dem-bar .trk i.venc{background:var(--red);opacity:.85}
+.dem2 .dem-mat{width:auto;font-size:13px}
+.dem2 .dem-mat td,.dem2 .dem-mat th{padding:5px 8px}
+.dem2 .dem-mat td.n,.dem2 .dem-mat th.n{min-width:72px}
+.dem2 .dem-mat td.dem-nom{min-width:240px;max-width:340px;white-space:normal}
+.dem2 .dem-mat th.down{color:var(--red)}
+.dem2 .dem-mat td.dem-vencc{background:var(--red-soft)}
+.dem2 .dem-matw{max-height:none}
+.dem2 .dem-cmat{margin-bottom:14px}
+.dem2 .dem-cped{margin-bottom:14px;border-color:var(--dem-azul)}
+.dem2 .dem-acc{display:flex;gap:8px}
+.dem2 .dem-ped{font-size:13px}
+.dem2 .dem-ped tr.dem-pcab td{font-weight:600}
+.dem2 .dem-ped tr.dem-pvenc td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+.dem2 .dem-ped tr.dem-plin td{font-size:12.5px;color:var(--ink-2);background:color-mix(in srgb,var(--surface-2) 50%,transparent)}
+.dem2 .dem-ped tr.dem-plin td.dem-nom{padding-left:38px;font-weight:500}
+.dem2 .dem-ped tr.dem-plin td.down{color:var(--red)}
+.dem2 .dem-g2.dem-g2eq{align-items:stretch}
+.dem2 .dem-gcar .dem-barh{width:22%}
+.dem2 .dem-gcar .trk{min-width:70px}
+.dem2 .dem-gcar td,.dem2 .dem-gcar th{padding:6px 8px}
