@@ -1724,3 +1724,19 @@ button.inv-ref:hover{text-decoration:underline}
 .dem2 th.dem-ord{cursor:pointer;user-select:none}
 .dem2 th.dem-ord:hover{color:var(--ink)}
 .dem2 th.dem-ord.on{color:var(--ink)}
+
+.cie-tbl tr.inv-tipo td{font-weight:600;background:color-mix(in srgb,var(--steel-soft) 35%,transparent)}
+/* Inventario · tipo de valoración y estado comercial de los artículos (v0.60.0) */
+.inv-chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11.5px;font-weight:600;white-space:nowrap;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);border:1px solid color-mix(in srgb,var(--c) 35%,transparent)}
+.inv-tbl td.inv-est{min-width:0;white-space:nowrap}
+.inv-estbox{margin:6px 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
+.inv-estbox p{margin:2px 0;font-size:13.5px}
+.inv-revisar{color:#9a5b00;font-weight:600}
+.inv-estedit{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;font-size:13px}
+.inv-estedit select,.inv-estedit input{height:30px;border:1px solid var(--line-strong);border-radius:6px;padding:0 8px;background:var(--surface)}
+.inv-estedit input{min-width:260px}
+.inv-estbar{margin:0 0 12px;padding:10px 14px}
+.inv-estacc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+.inv-estacc label.btn{cursor:pointer}
+.inv-rev summary{cursor:pointer;color:#9a5b00;font-weight:600;margin-top:8px}
+.inv-rev ul{margin:6px 0 0 18px;padding:0;font-size:12.5px;max-height:220px;overflow:auto}
