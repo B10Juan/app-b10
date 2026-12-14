@@ -1057,9 +1057,15 @@ function emparejar(dets, provsReal){
 function celdaNum(val, ed, onSave, o = {}){
   const td = el("td","n" + (o.cls ? " " + o.cls : ""));
   if (!ed){ td.textContent = val == null ? "" : (o.pct ? pctf(val) : eur(val, o.d ?? 0)); return td; }
-  const i = el("input","pin" + (o.pct ? " pin-s" : "")); i.value = val == null ? "" : eur(val, o.pct ? 2 : 2); if (o.ph) i.placeholder = o.ph; if (o.title) i.title = o.title; if (o.key) i.dataset.k = o.key;
+  // o.hereda: valor que se aplica cuando la celda está vacía (p. ej. el % del presupuesto); se ve en gris y se puede sobrescribir
+  const her = o.hereda != null && val == null, txtHer = her ? eur(o.hereda, 2) : null;
+  const i = el("input","pin" + (o.pct ? " pin-s" : "") + (her ? " pin-her" : "")); i.value = val == null ? (her ? txtHer : "") : eur(val, o.pct ? 2 : 2); if (o.ph) i.placeholder = o.ph; if (o.title) i.title = o.title; if (o.key) i.dataset.k = o.key;
   i.addEventListener("click", e => e.stopPropagation());
-  i.addEventListener("change", async () => { const n = parseNum(i.value); if (Number.isNaN(n)){ toast("Número mal escrito"); i.value = val == null ? "" : eur(val, 2); return; } if (n == null && !o.vacio){ toast("Este importe no puede quedar vacío"); i.value = eur(val, 2); return; } await onSave(n); });
+  i.addEventListener("focus", () => i.select());   // al entrar se selecciona: lo que se escriba sustituye al valor
+  i.addEventListener("input", () => i.classList.remove("pin-her"));
+  i.addEventListener("change", async () => {
+    if (her && i.value.trim() === txtHer) return;   // sin cambios: sigue tomando el valor heredado
+    const n = parseNum(i.value); if (Number.isNaN(n)){ toast("Número mal escrito"); i.value = val == null ? (her ? txtHer : "") : eur(val, 2); return; } if (n == null && !o.vacio){ toast("Este importe no puede quedar vacío"); i.value = eur(val, 2); return; } await onSave(n); });
   td.append(i); return td;
 }
 
@@ -1186,7 +1192,7 @@ function tabGastos(box, D){
       tr.append(tdcta, tdd);
       if (g.usar_detalle){ const td = el("td","n pto-propio", eur(c.base)); td.title = "Suma del detalle por proveedor"; tr.append(td); }
       else tr.append(celdaBase(D, g, ed));
-      tr.append(celdaNum(g.pct, ed, async n => { if (await guardar("pto_gastos", g.id, { pct:n }, D)){ g.pct = n; render(); } }, { pct:true, vacio:true, ph:eur(p.ipc_pct, 2), title:"Vacío = el % del presupuesto", key:`p${g.id}`, cls: g.pct != null ? "pto-propio" : "" }));
+      tr.append(celdaNum(g.pct, ed, async n => { if (await guardar("pto_gastos", g.id, { pct:n }, D)){ g.pct = n; render(); } }, { pct:true, vacio:true, hereda:p.ipc_pct ?? 0, ph:eur(p.ipc_pct, 2), title:`% de incremento de esta cuenta. En gris, el del presupuesto (${pctf(p.ipc_pct)}): escribe otro para cambiarlo solo aquí (queda en azul); bórralo para volver al del presupuesto`, key:`p${g.id}`, cls: g.pct != null ? "pto-propio" : "" }));
       tr.append(el("td","n" + (g.importe_manual != null ? " pto-tachado" : ""), eur(c.calculado)));
       tr.append(celdaNum(g.importe_manual, ed, async n => { if (await guardar("pto_gastos", g.id, { importe_manual:n }, D)){ g.importe_manual = n; render(); } }, { vacio:true, ph:"—", title:"Importe anual a dedo; vacío = el calculado", key:`m${g.id}`, cls: g.importe_manual != null ? "pto-propio" : "" }));
       tr.append(el("td","n pto-b",eur(c.importe)), el("td","n",eur(c.importe / 12)));
