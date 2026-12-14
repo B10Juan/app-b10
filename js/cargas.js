@@ -68,7 +68,7 @@ export const CARGAS = [
     sube:{ txt:"Finanzas › Inventario valorado", ruta:"inventario", boton:"Actualizar datos" },
     usan:[], frecuencia:"mensual",
     fuente:{ t:"inventario" }, control:"mes",
-    nota:"Paso previo: preparar el Excel de carga con la valoración del mes a partir de Resumen_MOV_STOCK_x_tipo_con_medidas_v200.xlsm (hojas DATOS y Costes), las facturas de compra, los acuerdos comerciales (b10_AcuerdosComerciales, sin filtro de fecha) y los escandallos de platos." },
+    nota:"Paso previo: preparar el Excel de carga con la valoración del mes a partir de Resumen_MOV_STOCK_x_tipo_con_medidas_v200.xlsm (hojas DATOS y Costes), las facturas de compra, los acuerdos comerciales (b10_AcuerdosComerciales, sin filtro de fecha) y los escandallos de platos. Al subirlo se sincroniza el estado comercial de los artículos con la «@» de la descripción de AX." },
   { id:"real_presupuestos", area:"Finanzas", datos:"Gasto real de años anteriores para Presupuestos",
     fichero:"Cierre AAAA.xlsx", patron:/^cierre \d{4}/i, hoja:"Combinar1",
     carpeta:CARPETA_DATOS, sube:{ txt:"Finanzas › Presupuestos", ruta:"presupuestos", boton:"No se sube desde la app" },

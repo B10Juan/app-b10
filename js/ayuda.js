@@ -9,7 +9,7 @@
 //   pronto:true si todavía no está construido.
 // Explicación de la app avisa de los módulos del menú que no tienen ficha.
 
-export const AYUDA_FECHA = "12/12/2026";
+export const AYUDA_FECHA = "14/12/2026";
 
 export const AREAS = [
   { id:"plan", titulo:"Plan Estratégico",
@@ -117,9 +117,11 @@ export const AREAS = [
         resumen:"Valor de las existencias al cierre de cada mes y de dónde sale el coste de cada referencia.",
         apartados:[
           { t:"Resumen", d:"Grupo contable › familia de producto › referencia (ITEMID + configuración) con los meses en columnas y su peso en % sobre el total, en unidades o en valor. Se filtra por almacenes (varios a la vez), grupo, familia y criterio, se busca por referencia y se ordena pulsando la cabecera de cada columna." },
+          { t:"Análisis por tipo de valoración", d:"Igual que el resumen pero con el tipo de valoración entre el grupo y la familia: Tarifa B10IMP, Facturas, Acuerdo comercial, Price ficha AX, Escandallo de platos, Lista de materiales AX (LMat), Ficheros revisión, Manual… Los criterios de Javier y los nuevos se agrupan con el mismo nombre (B10IMP-Acuerdo y Tarifa B10IMP → Tarifa B10IMP; Ult.Coste, Medio 2m y Facturas → Facturas; Price y Price ficha AX → Price ficha AX). Cuando Javier arrastra el coste del mes anterior («Coste sep-26», sin criterio…) se toma el tipo del último mes en que lo indicó; si no lo indicó antes, el primero que le da después; si nunca lo indicó, «Sin tipo identificado»." },
+          { t:"Estado de los artículos", d:"Igual que el resumen con el estado comercial entre el grupo y la familia (Normal, A extinguir, Novedad…). El estado es por artículo + configuración y se guarda en un maestro propio, aparte del de AX. Al cargar el inventario, los artículos cuya descripción en AX empieza por «@» pasan a «A extinguir» (en pantalla la «@» no se muestra); si en AX se quita la «@», el estado no cambia solo y queda en «para revisar». Se cambia en la ficha de cada referencia o en bloque: «Descargar plantilla» (con los artículos de la vista o vacía), rellenar «Estado nuevo» (con * en Configuración vale para todas las del artículo) y «Subir cambios de estado»; antes de aplicar se ve el resumen y los errores." },
           { t:"Análisis de diferencias", d:"Dos cierres a elegir: unidades de cada uno con su diferencia absoluta y en %, y el valor de cada cierre con su peso en % sobre el total, por grupo, familia y referencia." },
           { t:"Detalle de una referencia", d:"Al pulsar una referencia: unidades, coste unitario, valor, criterio, origen del coste y su fecha en cada cierre, y las capas aplicadas (facturas, tarifa B10IMP, acuerdo comercial, Price de la ficha de AX, escandallo)." },
-          { t:"Criterios de valoración", d:"Importación: tarifa B10IMP. Nacional: B10IMP salvo factura posterior; si no, facturas de la más reciente a la más antigua y el resto a coste de reposición. Sin facturas: acuerdo comercial y, si no, Price de la ficha de AX. Stock negativo a 0. Productos fabricados (salvo platos PS-ICT estándar), semiterminados, otros y moldes: criterio de Javier (su coste unitario de octubre; si no lo tiene, el del último mes en que lo tuvo)." },
+          { t:"Criterios de valoración", d:"Importación: tarifa B10IMP. Nacional: B10IMP salvo factura posterior; si no, facturas de la más reciente a la más antigua y el resto a coste de reposición. Excepción: P-HID-EMB-078 (rejilla) se valora siempre a tarifa B10IMP aunque tenga facturas, porque después pasa por un proceso de pintura en otro proveedor y la factura no recoge su coste completo. Sin facturas: acuerdo comercial y, si no, Price de la ficha de AX. Stock negativo a 0. Productos fabricados (salvo platos PS-ICT estándar), semiterminados, otros y moldes: criterio de Javier (su coste unitario de octubre; si no lo tiene, el del último mes en que lo tuvo)." },
         ]},
 
     ]},
