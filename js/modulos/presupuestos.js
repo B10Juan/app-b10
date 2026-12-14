@@ -177,6 +177,8 @@ async function guardar(tabla, id, patch, D){
 // ---------- Entrada ----------
 export function renderPresupuestos(app, ruta){
   const m = /^presupuesto-(\d+)$/.exec(ruta), c = /^presupuestos-comparar\/([\d,]+)$/.exec(ruta);
+  // Al entrar en una pantalla (no en cada repintado) se vuelven a leer los datos: así se ven los cambios que hayan guardado otros usuarios
+  if (ruta !== P.ultRuta){ P.ultRuta = ruta; if (m) P.det.delete(+m[1]); else if (c) P.cmp = null; else P.lista = null; }
   if (m) return detalle(app, +m[1]);
   if (c) return comparar(app, c[1].split(",").map(Number));
   return lista(app);
