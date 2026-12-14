@@ -169,7 +169,9 @@ async function cargarDet(id){
 const recargarDet = id => { P.det.delete(id); P.lista = null; cargarDet(id); };
 
 async function guardar(tabla, id, patch, D){
-  const { error } = await fz().from(tabla).update(patch).eq("id", id);
+  // .select(): si la base de datos no deja cambiar la fila (permisos) no da error, solo no devuelve nada; así se detecta
+  let { data, error } = await fz().from(tabla).update(patch).eq("id", id).select("id");
+  if (!error && (!data || !data.length)) error = { message:"no se ha cambiado nada en la base de datos (sin permiso de edición en Presupuestos, o la línea ya no existe). Vuelve a cargar la página." };
   if (error){ console.error(error); toast("No se ha podido guardar: " + (error.message || "")); if (D) recargarDet(D.p.id); return false; }
   P.lista = null; return true;
 }
@@ -549,7 +551,8 @@ function tabResumen(box, D){
 // Guarda en pto_ventas (la crea si el presupuesto aún no tiene ventas)
 async function guardarVentas(D, patch){
   const p = D.p, V = D.ventas;
-  const r = V.v ? await fz().from("pto_ventas").update(patch).eq("presupuesto_id", p.id) : await fz().from("pto_ventas").insert({ presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...patch });
+  const r = V.v ? await fz().from("pto_ventas").update(patch).eq("presupuesto_id", p.id).select("presupuesto_id") : await fz().from("pto_ventas").insert({ presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...patch }).select("presupuesto_id");
+  if (!r.error && (!r.data || !r.data.length)) r.error = { message:"no se ha cambiado nada en la base de datos (sin permiso de edición en Presupuestos). Vuelve a cargar la página." };
   if (r.error){ console.error(r.error); toast("No se ha podido guardar: " + r.error.message); recargarDet(p.id); return; }
   V.v = { presupuesto_id:p.id, importe_anual:0, dias:Array(12).fill(0), ...(V.v || {}), ...patch }; P.lista = null; render();
 }
