@@ -817,25 +817,31 @@ function tabCostePuesto(box){
   ctrlIndem(box); ctrlParam(box);
   const M = meses(), F = R.fcp || (R.fcp = { dato:"imp", cerrados:null, nivel:2, vinculo:"" }); if (!DATOS_IMP.some(d => d[0] === F.dato)) F.dato = "imp";
   const c = el("div","ctrl"); const sd = el("select"); for (const [k, l] of DATOS_IMP) sd.append(new Option(l, k)); sd.value = F.dato; sd.addEventListener("change", () => { F.dato = sd.value; render(); });
+  // meses a ver (el cálculo se hace siempre con el año entero: las provisiones se acumulan desde enero)
+  if (M.length){ if (!M.includes(F.desde)) F.desde = M[0]; if (!M.includes(F.hasta)) F.hasta = M[M.length - 1]; if (F.desde > F.hasta) [F.desde, F.hasta] = [F.hasta, F.desde]; }
+  const I = M.map((m, i) => i).filter(i => M[i] >= F.desde && M[i] <= F.hasta), filtrado = I.length !== M.length;
+  const selMes = key => { const s = el("select"); s.style.width = "auto"; for (const m of M) s.append(new Option(mesLab(m), m)); s.value = F[key] || ""; s.addEventListener("change", () => { F[key] = s.value; render(); }); return s; };
+  c.append(flCtrl("Desde", selMes("desde")), flCtrl("Hasta", selMes("hasta")));
+  if (filtrado){ const bt = el("button","btn small","Todo el año"); bt.type = "button"; bt.style.alignSelf = "flex-end"; bt.addEventListener("click", () => { F.desde = M[0]; F.hasta = M[M.length - 1]; render(); }); c.append(bt); }
   c.append(flCtrl("Dato", sd), flCtrl("Vínculo", segCtrl(F, "vinculo", [["","Todos"],["Nómina","Nómina"],["ETT","ETT"]])));
   const H0 = costesPuesto(M), H = Object.assign(H0.filter(h => !F.vinculo || h.p.tipo_vinculo === F.vinculo), { det:H0.det }), nodos = arbolHojas(H);
   if (!F.cerrados) F.cerrados = new Set(nodos.filter(n => n.nivel === 2).map(n => n.key));
   ctrlArbol(c, F, nodos); box.append(c);
   const fmt = v => v == null ? "" : F.dato === "hEf" ? (v ? fmtH(v) : "") : F.dato === "hora" ? eur2(v) : eur(v);
-  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; const t = el("table","tbl fija"); t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,"Sección › departamento › puesto › persona")); for (const m of M) hr.append(el("th","n",mesLab(m))); hr.append(el("th","n","Total"), el("th","n", F.dato === "hora" ? "" : "% s/total")); t.append(el("thead")); t.tHead.append(hr);
-  const tb = el("tbody"), todos = M.map((m, i) => i), TT = valDato(agC(H, todos), F.dato);
+  const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; const t = el("table","tbl fija"); t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,"Sección › departamento › puesto › persona")); for (const i of I) hr.append(el("th","n",mesLab(M[i]))); hr.append(el("th","n", filtrado && I.length ? `Total ${mesLab(M[I[0]])}–${mesLab(M[I[I.length - 1]])}` : "Total"), el("th","n", F.dato === "hora" ? "" : "% s/total")); t.append(el("thead")); t.tHead.append(hr);
+  const tb = el("tbody"), todos = I, TT = valDato(agC(H, todos), F.dato);
   const datoLab = (DATOS_IMP.find(d => d[0] === F.dato) || ["",""])[1];
   const verImporte = (Hn, idx, lab) => { if (Hn.length === 1 && H.det.get(`${Hn[0].p.id}|${M[idx[0]]}`) && idx.length === 1) return detalleCalculo(H.det.get(`${Hn[0].p.id}|${M[idx[0]]}`), Hn[0].pk);
     const items = []; for (const h of Hn) for (const i of idx){ const v = valDato(agC([h], [i]), F.dato); if (v == null) continue; items.push({ lab: idx.length > 1 && Hn.length === 1 ? mesLab(M[i]) : `${h.p.nombre}${idx.length > 1 ? " · " + mesLab(M[i]) : ""} · ${h.pk.pue || "sin puesto"}`, v, fmt, det: H.det.get(`${h.p.id}|${M[i]}`), pk:h.pk }); }
     detalleGrupo(`${datoLab} · ${lab}`, items); };
   const fila = (n, txt, Hn) => { const tr = el("tr", !n || n.nivel === 0 ? "wk" : null); const td = el("td",null,txt); if (n){ celdaArbol(n, F, td); if (n.nivel === 1) td.style.fontWeight = "700"; if (n.nivel === 2) td.style.fontWeight = "500"; } tr.append(td);
     const cel = (v, idx, lab) => { const x = el("td","n", fmt(v)); if (v < -0.5) x.style.color = "var(--red)"; if (v != null && Math.abs(v) > 0.004 && F.dato !== "hora"){ x.style.cursor = "pointer"; x.title = "Ver cómo se ha calculado"; x.addEventListener("click", e => { e.stopPropagation(); verImporte(Hn, idx, lab); }); } return x; };
-    M.forEach((m, i) => tr.append(cel(valDato(agC(Hn, [i]), F.dato), [i], `${txt} · ${mesLab(m)}`)));
+    I.forEach(i => tr.append(cel(valDato(agC(Hn, [i]), F.dato), [i], `${txt} · ${mesLab(M[i])}`)));
     const tt = valDato(agC(Hn, todos), F.dato); const tdT = cel(tt, todos, `${txt} · total`); tdT.style.fontWeight = "700"; tr.append(tdT, el("td","n", F.dato === "hora" || !TT ? "" : pctf(tt / TT)));
     if (n){ td.style.cursor = "pointer"; if (n.persona){ td.title = "Abrir la ficha"; td.addEventListener("click", () => { const p = R.data.personas.find(x => x.id === n.persona.id); if (p) ficha(p); }); } else { td.title = "Pulsa para agrupar o desplegar"; td.addEventListener("click", () => alternar(n, F)); } }
     tb.append(tr); };
   for (const n of nodos) if (visibleNodo(n, F)) fila(n, n.persona ? n.txt + (n.persona.tipo_vinculo === "ETT" ? " · ETT" : "") : n.txt, n.H);
-  if (H.length) fila(null, "Total", H); else { const tr = el("tr"); const x = el("td","empty","No hay costes este año."); x.colSpan = M.length + 3; tr.append(x); tb.append(tr); }
+  if (H.length) fila(null, "Total", H); else { const tr = el("tr"); const x = el("td","empty","No hay costes este año."); x.colSpan = I.length + 3; tr.append(x); tb.append(tr); }
   t.append(tb); tw.append(t); box.append(tw);
   box.append(el("p","hint",`Coste imputado = coste del mes (nómina con la prorrata de la paga de verano${R.indem ? " e indemnizaciones" : ""}; ETT: factura repartida por días de contrato, estimado) + ajuste de vacaciones + ajuste de bolsa de horas + ajuste por días efectivos (coste anual estimado / días laborables del año × días laborables del mes − nómina del mes; solo M.O.D). Se reparte entre los puestos por las horas efectivamente trabajadas en cada uno cada día (si un mes no trabajó, por su jornada en plantilla). Pulsa un importe para ver cómo se ha calculado; pulsa el nombre para abrir la ficha o agrupar. En rojo, importes negativos (meses de vacaciones o de recuperación de horas). El cuadre con la nómina y la provisión por secciones está en «Cuadre y provisión».`));
 }
@@ -1349,18 +1355,18 @@ function periodosMS(escala, desde, hasta){
   return per;
 }
 // filtros de sección, departamento y puesto sobre una lista de claves de puesto (cada uno ofrece solo lo que cabe en el anterior)
-function filtrosPuesto(c, F, pks, fl, sinSec){
-  const ORDS = ["M.O.E","M.O.I","M.O.D"], sec = pk => ORDS.includes(pk.clas) ? pk.clas : "-";
-  const enSec = pk => !F.fs || sec(pk) === F.fs, enDep = pk => !F.fd || (pk.dep || "-") === F.fd, enPu = pk => !F.fpu || (pk.pue || "-") === F.fpu;
-  const selF = (key, todos, vals, lab, onCh) => { const s = el("select"); s.append(new Option(todos, "")); for (const [v, t] of vals) s.append(new Option(t, v)); s.value = F[key] || ""; if (s.value !== (F[key] || "")) { F[key] = ""; s.value = ""; }
-    s.addEventListener("change", () => { F[key] = s.value; onCh && onCh(); render(); }); if (F[key]) s.classList.add("activo"); return fl(lab, s); };
-  const orden = (a, b) => a[0] === "-" ? 1 : b[0] === "-" ? -1 : a[1].localeCompare(b[1], "es");
-  const secs = [...new Set(pks.map(sec))].map(v => [v, v === "-" ? "Sin sección" : v]).sort((a, b) => a[0] === "-" ? 1 : b[0] === "-" ? -1 : ORDS.indexOf(a[0]) - ORDS.indexOf(b[0]));
-  const deps = [...new Set(pks.filter(enSec).map(pk => pk.dep || "-"))].map(v => [v, v === "-" ? "Sin departamento" : v]).sort(orden);
-  const pues = [...new Set(pks.filter(pk => enSec(pk) && enDep(pk)).map(pk => pk.pue || "-"))].map(v => [v, v === "-" ? "Sin puesto" : v]).sort(orden);
-  if (!sinSec) c.append(selF("fs","Todas", secs, "Sección", () => { F.fd = ""; F.fpu = ""; }));
-  c.append(selF("fd","Todos", deps, "Departamento", () => { F.fpu = ""; }), selF("fpu","Todos", pues, "Puesto"));
-  if (F.fs || F.fd || F.fpu){ const q = el("button","btn small","Quitar filtros"); q.type = "button"; q.style.alignSelf = "flex-end"; q.addEventListener("click", () => { F.fs = F.fd = F.fpu = ""; render(); }); c.append(q); }
+function filtrosPuesto(c, F, pks, fl, sinSec, idp){
+  // sección, departamento y puesto con selección múltiple (cada uno ofrece solo lo que cabe en los anteriores)
+  idp = idp || "fp"; for (const k of ["fs","fd","fpu"]) F[k] = Array.isArray(F[k]) ? F[k] : F[k] ? [F[k]] : [];
+  const ORDS = ["M.O.E","M.O.I","M.O.D"], sec = pk => ORDS.includes(pk.clas) ? pk.clas : "Sin sección", dep = pk => pk.dep || "Sin departamento", pue = pk => pk.pue || "Sin puesto";
+  const enSec = pk => !F.fs.length || F.fs.includes(sec(pk)), enDep = pk => !F.fd.length || F.fd.includes(dep(pk)), enPu = pk => !F.fpu.length || F.fpu.includes(pue(pk));
+  const sinAlFinal = (a, b) => /^Sin /.test(a) ? 1 : /^Sin /.test(b) ? -1 : a.localeCompare(b, "es");
+  const opc = (vals, ord) => [...new Set(vals)].sort(ord || sinAlFinal).map(v => ({ v, l:v }));
+  const dd = (key, lab, opts) => { const ok = new Set(opts.map(o => o.v)); F[key] = F[key].filter(v => ok.has(v));
+    const w = ddMulti(ctx.ui, `${idp}-${key}`, lab, opts, F[key], n => { F[key] = n; render(); }, render); const bt = w.querySelector(".ddb"); bt.textContent = bt.textContent.replace(new RegExp("^" + lab + ": "), ""); return fl(lab, w); };
+  if (!sinSec) c.append(dd("fs", "Sección", opc(pks.map(sec), (a, b) => ((ORDS.indexOf(a) + 9) % 9) - ((ORDS.indexOf(b) + 9) % 9))));
+  c.append(dd("fd", "Departamento", opc(pks.filter(enSec).map(dep))), dd("fpu", "Puesto", opc(pks.filter(pk => enSec(pk) && enDep(pk)).map(pue))));
+  if (F.fs.length || F.fd.length || F.fpu.length){ const q = el("button","btn small","Quitar filtros"); q.type = "button"; q.style.alignSelf = "flex-end"; q.addEventListener("click", () => { F.fs = []; F.fd = []; F.fpu = []; render(); }); c.append(q); }
   return pk => enSec(pk) && enDep(pk) && enPu(pk);
 }
 const flCtrl = (lab, n) => { const d = el("div","fld"); d.append(el("span",null,lab), n); return d; };
@@ -1620,7 +1626,7 @@ function tabEvolucion(box){
   buscadorTrab(c, F);
   const base = D.personas.filter(p => (!F.vinculo || p.tipo_vinculo === F.vinculo) && coincideTrab(F, p));
   const H0 = hojas(base, P);
-  const okPk = filtrosPuesto(c, F, H0.map(h => h.pk), flCtrl);
+  const okPk = filtrosPuesto(c, F, H0.map(h => h.pk), flCtrl, false, "evo");
   const H = H0.filter(h => okPk(h.pk) && h.v.some(o => o.total > 0));
   const nodos = arbolHojas(H); if (!F.cerrados) F.cerrados = new Set(nodos.filter(n => n.nivel === 2).map(n => n.key));
   ctrlArbol(c, F, nodos); box.append(c);
