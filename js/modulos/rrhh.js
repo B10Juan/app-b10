@@ -2,7 +2,7 @@
 // Datos en el esquema «rrhh» de Supabase (migraciones 19 a 23).
 // Permisos: «rrhh» para los costes; «datos» (o «rrhh») para las fichas de personas y la estructura de departamentos.
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
-import { el, toast, sheet, saveXlsx, stamp, exportarVista, ddMulti } from "../util.js";
+import { el, toast, sheet, saveXlsx, stamp, exportarVista, ddMulti, XL_EST } from "../util.js";
 import { cargarCal, crearCalc, calDe, CAL_NOM, tarjetaVac } from "./vaccal.js";
 
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -1670,6 +1670,134 @@ function irPuesto(id){
   R.tabD = "estructura"; R.hlPuesto = id; if (R.fes){ R.fes.cerrados = new Set(); R.fes.nivel = 2; } render();
   setTimeout(() => { const tr = document.querySelector(`tr[data-pu="${id}"]`); if (tr) tr.scrollIntoView({ block:"center" }); const pu = R.data.puestoPor.get(id); if (pu && puede()) editarPuesto(pu); }, 60);
 }
+// ---------- Informe de vacaciones del mes (para los encargados): PDF u hoja de Excel por departamento ----------
+// Todos los trabajadores de los puestos elegidos (nómina y ETT), día a día del mes: V en rojo = vacaciones; al final,
+// personas disponibles por día de cada puesto y del departamento. Un departamento por página (PDF) u hoja (Excel).
+const COD_INF = { vac:"V", cierre:"C", it:"IT", otras:"B", perm:"P", libre:"LD" };
+const DS_INF = ["D","L","M","X","J","V","S"];
+function datosInformeVac(mes, sec, sel){
+  const D = R.data, ini = mes + "-01", dias = diasDe(ini, finMes(ini)), deps = new Map();
+  for (const p of D.personas){ const pk = pkPrincipal(p); if (sec && (pk.clas || "") !== sec) continue; if (!sel.has(pk.k)) continue;
+    const cel = dias.map(d => { const r = diaPersona(p, d); if (r.st.e === "fuera") return { c:"—", fuera:true, lab:false };
+      const k = r.st.cierre ? "cierre" : r.st.e, disp = r.lab && (r.st.e === "trabaja" || ((r.st.e === "perm" || r.st.e === "libre") && r.st.pm && r.st.pm.por_horas));
+      return { c: r.lab && k !== "trabaja" ? COD_INF[k] || "" : "", k, lab:r.lab, disp }; });
+    if (cel.every(x => x.fuera)) continue;
+    const dep = pk.dep || "Sin departamento", pue = pk.pue || "Sin puesto";
+    if (!deps.has(dep)) deps.set(dep, new Map()); const P = deps.get(dep); if (!P.has(pue)) P.set(pue, []);
+    P.get(pue).push({ p, ab:pk.ab || "", cel, nV: cel.filter(x => x.lab && x.k === "vac").length }); }
+  const orden = (a, b) => /^Sin /.test(a) ? 1 : /^Sin /.test(b) ? -1 : a.localeCompare(b, "es");
+  return { mes, sec, dias, deps:[...deps.keys()].sort(orden).map(dep => { const P = deps.get(dep);
+    const pues = [...P.keys()].sort(orden).map(pue => { const L = P.get(pue).sort((a, b) => a.p.nombre.localeCompare(b.p.nombre, "es"));
+      return { pue, L, disp: dias.map((d, i) => L.filter(x => x.cel[i].disp).length) }; });
+    return { dep, pues, disp: dias.map((d, i) => sum(pues, u => u.disp[i])), plant: dias.map((d, i) => sum(pues, u => u.L.filter(x => !x.cel[i].fuera).length)) }; }) };
+}
+const mesLargo = m => new Date(Date.UTC(+m.slice(0,4), +m.slice(5,7) - 1, 1)).toLocaleDateString("es-ES", { month:"long", year:"numeric", timeZone:"UTC" });
+const labLab = d => !R.data.K.laborable(d, "planta");
+// filas comunes a PDF y Excel: { t:"pue"|"per"|"tot", nombre, ab, cel[], fin }
+function filasInforme(X, Dp){
+  const out = [], varios = Dp.pues.length > 1;
+  for (const u of Dp.pues){ out.push({ t:"pue", nombre:`${u.pue} (${u.L.length})` });
+    for (const x of u.L) out.push({ t:"per", nombre:x.p.nombre + (x.p.tipo_vinculo === "ETT" ? " · ETT" : ""), ab:x.ab, cel:x.cel, fin:x.nV || "" });
+    if (varios) out.push({ t:"tot", nombre:`Disponibles ${u.pue}`, ab:"", cel:u.disp.map((v, i) => ({ c:String(v) })), fin:"" }); }
+  out.push({ t:"tot", nombre:`Total disponibles ${Dp.dep}`, ab:"", cel:Dp.disp.map(v => ({ c:String(v) })), fin:"", fuerte:true });
+  out.push({ t:"tot", nombre:"Plantilla del día", ab:"", cel:Dp.plant.map(v => ({ c:String(v) })), fin:"" });
+  return out;
+}
+let cargaPdfInf = null;
+function pdfLibInf(){
+  if (window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable) return Promise.resolve();
+  const una = u => new Promise((ok, ko) => { const s = document.createElement("script"); s.src = u; s.onload = ok; s.onerror = () => { s.remove(); ko(); }; document.head.append(s); });
+  const dos = base => una(`${base}/jspdf@2.5.1/dist/jspdf.umd.min.js`).then(() => una(`${base}/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js`));
+  if (!cargaPdfInf) cargaPdfInf = dos("https://cdn.jsdelivr.net/npm").catch(() => dos("https://unpkg.com")).catch(() => { cargaPdfInf = null; throw new Error("No se ha podido cargar la librería de PDF"); });
+  return cargaPdfInf;
+}
+const COL_INF = { V:[229,57,53,255,255,255], C:[183,28,28,255,255,255], IT:[255,224,130,93,67,0], B:[255,255,0,58,58,0], P:[255,204,128,90,48,0], LD:[255,204,128,90,48,0] };
+async function informeVacPdf(X){
+  try { await pdfLibInf(); } catch(e){ return toast(e.message); }
+  const doc = new window.jspdf.jsPDF({ orientation:"landscape", unit:"mm", format:"a4" }), W = 297, M = 8, nD = X.dias.length;
+  const titulo = `Vacaciones ${X.sec || ""} · ${mesLargo(X.mes)}`.replace("  ", " ");
+  X.deps.forEach((Dp, di) => {
+    if (di) doc.addPage();
+    doc.setFont("helvetica","bold"); doc.setFontSize(13); doc.setTextColor(23,55,93); doc.text(`${titulo} · ${Dp.dep}`, M, 11);
+    doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(90,90,90);
+    doc.text(`V = vacaciones (rojo) · C = cierre de empresa · IT = baja IT · B = otra baja · P = permiso · LD = libre disposición · gris = no laborable · — = sin alta. Generado el ${fec(hoyKey)}.`, M, 16);
+    const F = filasInforme(X, Dp), anchoDia = (W - 2 * M - 46 - 9 - 9) / nD;
+    const head = [["Trabajador", "Pto", ...X.dias.map(d => `${DS_INF[new Date(d + "T00:00:00Z").getUTCDay()]}\n${d.slice(8,10)}`), "Días V"]];
+    const body = F.map(f => f.t === "pue" ? [{ content:f.nombre, colSpan:nD + 3 }] : [f.nombre, f.ab, ...f.cel.map(c => c.c), String(f.fin)]);
+    doc.autoTable({ head, body, startY:19, margin:{ left:M, right:M }, theme:"grid",
+      styles:{ fontSize:6.5, cellPadding:0.7, halign:"center", valign:"middle", lineColor:[200,200,200], lineWidth:0.1, textColor:[30,30,30] },
+      headStyles:{ fillColor:[23,55,93], textColor:255, fontStyle:"bold", fontSize:6.3 },
+      columnStyles:{ 0:{ halign:"left", cellWidth:46 }, 1:{ cellWidth:9 }, [nD + 2]:{ cellWidth:9, fontStyle:"bold" }, ...Object.fromEntries(X.dias.map((d, i) => [i + 2, { cellWidth:anchoDia }])) },
+      didParseCell: h => { const f = F[h.row.index], ci = h.column.index, dia = ci >= 2 && ci < nD + 2 ? X.dias[ci - 2] : null;
+        if (h.section === "head"){ if (dia && labLab(dia)) h.cell.styles.fillColor = [90,110,140]; return; }
+        if (f.t === "pue"){ h.cell.styles.fillColor = [141,179,226]; h.cell.styles.textColor = 255; h.cell.styles.fontStyle = "bold"; h.cell.styles.halign = "left"; return; }
+        if (f.t === "tot"){ h.cell.styles.fillColor = [217,217,217]; h.cell.styles.fontStyle = "bold"; if (dia && labLab(dia)){ h.cell.text = [""]; } return; }
+        if (!dia) return; const c = f.cel[ci - 2];
+        if (COL_INF[c.c]){ const k = COL_INF[c.c]; h.cell.styles.fillColor = k.slice(0,3); h.cell.styles.textColor = k.slice(3); h.cell.styles.fontStyle = "bold"; }
+        else if (!c.lab) h.cell.styles.fillColor = [235,235,235]; } });
+    doc.setFontSize(7); doc.setTextColor(140,140,140); doc.text(`APP B10 · ${di + 1} / ${X.deps.length}`, W - M, 205, { align:"right" });
+  });
+  doc.save(`Vacaciones_${(X.sec || "todas").replace(/\./g, "")}_${X.mes}.pdf`);
+}
+async function informeVacXlsx(X){
+  const wb = XLSX.utils.book_new(), nD = X.dias.length, E = XL_EST, rgb = a => a.slice(0,3).map(v => v.toString(16).padStart(2,"0")).join("").toUpperCase();
+  const st = (fill, font, al) => ({ ...(fill ? { fill:{ patternType:"solid", fgColor:{ rgb:fill } } } : {}), font:{ name:"Calibri", sz:9, ...(font || {}) }, alignment:{ horizontal:"center", vertical:"center", wrapText:true, ...(al || {}) },
+    border:{ top:{ style:"thin", color:{ rgb:"C8C8C8" } }, bottom:{ style:"thin", color:{ rgb:"C8C8C8" } }, left:{ style:"thin", color:{ rgb:"C8C8C8" } }, right:{ style:"thin", color:{ rgb:"C8C8C8" } } } });
+  const usados = new Set();
+  for (const Dp of X.deps){
+    const F = filasInforme(X, Dp), A = [[`Vacaciones ${X.sec || ""} · ${mesLargo(X.mes)} · ${Dp.dep}`], ["V = vacaciones (rojo) · C = cierre · IT = baja IT · B = otra baja · P = permiso · LD = libre disposición · gris = no laborable · — = sin alta"],
+      ["Trabajador", "Pto", ...X.dias.map(d => `${DS_INF[new Date(d + "T00:00:00Z").getUTCDay()]}\n${d.slice(8,10)}`), "Días V"]];
+    for (const f of F) A.push(f.t === "pue" ? [f.nombre] : [f.nombre, f.ab, ...f.cel.map(c => f.t === "tot" ? +c.c : c.c), f.fin === "" ? "" : +f.fin]);
+    const ws = XLSX.utils.aoa_to_sheet(A); ws["!estilado"] = true;
+    ws["!cols"] = [{ wch:30 }, { wch:6 }, ...X.dias.map(() => ({ wch:4.3 })), { wch:7 }]; ws["!rows"] = [{ hpt:20 }, {}, { hpt:26 }];
+    ws["!merges"] = [{ s:{ r:0, c:0 }, e:{ r:0, c:nD + 2 } }, { s:{ r:1, c:0 }, e:{ r:1, c:nD + 2 } }];
+    const put = (r, c, s) => { const a = XLSX.utils.encode_cell({ r, c }); if (!ws[a]) ws[a] = { t:"s", v:"" }; ws[a].s = s; };
+    put(0, 0, { font:{ name:"Calibri", sz:13, bold:true, color:{ rgb:"17375D" } } }); put(1, 0, { font:{ name:"Calibri", sz:8, color:{ rgb:"666666" } } });
+    for (let c = 0; c < nD + 3; c++){ const dia = c >= 2 && c < nD + 2 ? X.dias[c - 2] : null; put(2, c, st(dia && labLab(dia) ? "5A6E8C" : "17375D", { bold:true, color:{ rgb:"FFFFFF" } }, c === 0 ? { horizontal:"left" } : null)); }
+    F.forEach((f, i) => { const r = i + 3;
+      if (f.t === "pue"){ ws["!merges"].push({ s:{ r, c:0 }, e:{ r, c:nD + 2 } }); for (let c = 0; c < nD + 3; c++) put(r, c, st("8DB3E2", { bold:true, color:{ rgb:"FFFFFF" } }, { horizontal:"left" })); return; }
+      for (let c = 0; c < nD + 3; c++){ const dia = c >= 2 && c < nD + 2 ? X.dias[c - 2] : null, cel = dia ? f.cel[c - 2] : null;
+        if (f.t === "tot"){ if (dia && labLab(dia)){ const a = XLSX.utils.encode_cell({ r, c }); ws[a] = { t:"s", v:"" }; } put(r, c, st("D9D9D9", { bold:true }, c === 0 ? { horizontal:"left" } : null)); continue; }
+        const k = cel && COL_INF[cel.c]; put(r, c, k ? st(rgb(k), { bold:true, color:{ rgb:rgb(k.slice(3)) } }) : st(cel && !cel.lab ? "EBEBEB" : null, c === nD + 2 ? { bold:true } : null, c === 0 ? { horizontal:"left" } : null)); } });
+    ws["!freeze"] = { xSplit:2, ySplit:3 }; ws["!views"] = [{ state:"frozen", xSplit:2, ySplit:3 }];
+    let nom = Dp.dep.replace(/[\\/?*\[\]:]/g, " ").slice(0, 31) || "Hoja"; while (usados.has(nom)) nom = nom.slice(0, 28) + "_" + usados.size; usados.add(nom);
+    XLSX.utils.book_append_sheet(wb, ws, nom);
+  }
+  await saveXlsx(wb, `Vacaciones_${(X.sec || "todas").replace(/\./g, "")}_${X.mes}.xlsx`);
+}
+function dialogoInformeVac(F){
+  let dlg = document.getElementById("dlgInfVac"); if (dlg) dlg.remove();
+  dlg = el("dialog"); dlg.id = "dlgInfVac"; dlg.style.maxWidth = "620px"; dlg.style.width = "92vw"; document.body.append(dlg);
+  const S = { mes:(F.escala === "dia" ? F.dDesde : hoyKey).slice(0,7), sec:"M.O.D", sel:null };
+  const todos = R.data.personas.filter(p => !p.fecha_baja || p.fecha_baja >= S.mes + "-01").map(pkPrincipal);
+  const dibuja = () => {
+    dlg.textContent = ""; dlg.append(el("h2",null,"Informe de vacaciones"), el("p","sub","Todos los trabajadores (nómina y ETT) de los puestos elegidos, día a día del mes, con las vacaciones en rojo y las personas disponibles cada día. Un departamento por página u hoja."));
+    const c = el("div","ctrl"); c.style.margin = "0 0 10px";
+    const im = el("input"); im.type = "month"; im.value = S.mes; im.addEventListener("change", () => { if (im.value){ S.mes = im.value; } });
+    const ss = el("select"); for (const [v, l] of [["M.O.D","M.O.D"],["M.O.I","M.O.I"],["M.O.E","M.O.E"],["","Todas"]]) ss.append(new Option(l, v)); ss.value = S.sec; ss.addEventListener("change", () => { S.sec = ss.value; S.sel = null; dibuja(); });
+    c.append(flCtrl("Mes", im), flCtrl("Sección", ss)); dlg.append(c);
+    const pks = new Map(); for (const pk of todos) if (!S.sec || (pk.clas || "") === S.sec) pks.set(pk.k, pk);
+    const deps = new Map(); for (const pk of pks.values()){ const d = pk.dep || "Sin departamento"; if (!deps.has(d)) deps.set(d, new Map()); deps.get(d).set(pk.k, pk); }
+    if (!S.sel){ const fil = [...pks.values()].filter(pk => (!F.fdM || !F.fdM.length || F.fdM.includes(pk.dep || "Sin departamento")) && (!F.fpM || !F.fpM.length || F.fpM.includes(pk.pue || "Sin puesto")));
+      S.sel = new Set((fil.length ? fil : [...pks.values()]).map(pk => pk.k)); }
+    const box = el("div"); box.style.cssText = "max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px";
+    const tg = el("div"); tg.style.cssText = "display:flex;gap:8px;margin-bottom:6px";
+    const bt = el("button","btn small","Marcar todos"); bt.type = "button"; bt.addEventListener("click", () => { S.sel = new Set(pks.keys()); dibuja(); });
+    const bn = el("button","btn small","Ninguno"); bn.type = "button"; bn.addEventListener("click", () => { S.sel = new Set(); dibuja(); }); tg.append(bt, bn); box.append(tg);
+    for (const d of [...deps.keys()].sort((a, b) => a.localeCompare(b, "es"))){ const P = deps.get(d), ks = [...P.keys()], n = ks.filter(k => S.sel.has(k)).length;
+      const lb = el("label"); lb.style.cssText = "display:block;font-weight:700;margin-top:6px"; const ck = el("input"); ck.type = "checkbox"; ck.checked = n === ks.length; ck.indeterminate = n > 0 && n < ks.length;
+      ck.addEventListener("change", () => { for (const k of ks) ck.checked ? S.sel.add(k) : S.sel.delete(k); dibuja(); }); lb.append(ck, " " + d); box.append(lb);
+      for (const [k, pk] of [...P.entries()].sort((a, b) => (a[1].pue || "").localeCompare(b[1].pue || "", "es"))){ const l2 = el("label"); l2.style.cssText = "display:inline-block;margin:2px 14px 2px 22px";
+        const c2 = el("input"); c2.type = "checkbox"; c2.checked = S.sel.has(k); c2.addEventListener("change", () => { c2.checked ? S.sel.add(k) : S.sel.delete(k); dibuja(); }); l2.append(c2, ` ${pk.pue || "Sin puesto"}${pk.ab && pk.ab !== "—" ? ` (${pk.ab})` : ""}`); box.append(l2); } }
+    dlg.append(box);
+    const acts = el("div","actions"), gen = async fmt => { if (!S.sel.size) return toast("Elige al menos un puesto"); const X = datosInformeVac(S.mes, S.sec, S.sel);
+      if (!X.deps.length) return toast("No hay trabajadores en esos puestos ese mes"); fmt === "pdf" ? await informeVacPdf(X) : await informeVacXlsx(X); };
+    const bp = el("button","btn primary","Descargar PDF"); bp.type = "button"; bp.addEventListener("click", () => gen("pdf"));
+    const bx = el("button","btn","Descargar Excel"); bx.type = "button"; bx.addEventListener("click", () => gen("xlsx"));
+    const cl = el("button","btn","Cerrar"); cl.type = "button"; cl.addEventListener("click", () => dlg.close()); acts.append(cl, bx, bp); dlg.append(acts);
+  };
+  dibuja(); dlg.showModal();
+}
 function tabTrabajador(box){
   const D = R.data, hoy = hoyKey;
   const F = R.ft || (R.ft = { escala:"dia", dDesde:hoy.slice(0,8) + "01", dHasta:finMes(hoy.slice(0,8) + "01"), desde:null, hasta:hoy.slice(0,7), vinculo:"", q:"", horas:"si" });
@@ -1702,6 +1830,7 @@ function tabTrabajador(box){
     flCtrl("Bajas IT", segCtrl(F, "it", [["ver","Ver"],["ocultar","Ocultar"]])),
     flCtrl(`Trabajadores (${selT.size} marcados)`, segCtrl(F, "ver", [["todos","Todos"],["sel","Solo los marcados"]])));
   if (F.fsM.length || F.fdM.length || F.fpM.length){ const qb = el("button","btn small","Quitar filtros"); qb.type = "button"; qb.style.alignSelf = "flex-end"; qb.addEventListener("click", () => { F.fsM = []; F.fdM = []; F.fpM = []; render(); }); c.append(qb); }
+  { const bi = el("button","btn small","Informe de vacaciones"); bi.type = "button"; bi.style.alignSelf = "flex-end"; bi.title = "PDF o Excel del mes con las vacaciones de los puestos que elijas, para los encargados"; bi.addEventListener("click", () => dialogoInformeVac(F)); c.append(bi); }
   box.append(c);
   // cálculo por persona y día
   const filas = [];
