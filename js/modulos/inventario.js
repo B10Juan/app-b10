@@ -249,28 +249,30 @@ function tabDif(box, refs){
   box.append(k);
   const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-estrecha inv-tbl"); w.append(t);
   const g = el("tr","cie-gr"); g.append(el("th"), el("th"), el("th"));
-  const gu = el("th","cie-sep","Unidades"); gu.colSpan = 4; const gv = el("th","cie-sep","Valor €"); gv.colSpan = 4; g.append(gu, gv);
+  const gu = el("th","cie-sep","Unidades"); gu.colSpan = 4; const gv = el("th","cie-sep","Valor €"); gv.colSpan = 6; g.append(gu, gv);
   const hr = el("tr"); thOrden(hr, "Grupo › Familia › Referencia", "lab"); thOrden(hr, "Descripción", "nombre"); hr.append(el("th",null,"Estado"));
   thOrden(hr, mlab(A), "UA", "n cie-sep"); thOrden(hr, mlab(B), "UB", "n"); thOrden(hr, "Diferencia", "D", "n"); thOrden(hr, "Diferencia %", "P", "n");
-  thOrden(hr, mlab(A), "VA", "n cie-sep"); hr.append(el("th","n inv-pct","% total")); thOrden(hr, mlab(B), "VB", "n"); hr.append(el("th","n inv-pct","% total"));
+  thOrden(hr, mlab(A), "VA", "n cie-sep"); hr.append(el("th","n inv-pct","% total")); thOrden(hr, mlab(B), "VB", "n"); hr.append(el("th","n inv-pct","% total")); thOrden(hr, "Diferencia", "VD", "n"); thOrden(hr, "Diferencia %", "VP", "n");
   t.createTHead().append(g, hr);
   const tb = el("tbody"); t.append(tb);
   const dif = n => U(n, B) - U(n, A);
   const clave = n => { const c = S.orden.col; const a = U(n, A);
-    return c === "UA" ? a : c === "UB" ? U(n, B) : c === "VA" ? V(n, A) : c === "VB" ? V(n, B) : c === "P" ? (a ? dif(n) / Math.abs(a) : 0) : dif(n); };
-  if (!["UA","UB","D","P","VA","VB","lab","nombre"].includes(S.orden.col)) S.orden = { col:"lab", dir:1 };
+    const vd = V(n, B) - V(n, A);
+    return c === "UA" ? a : c === "UB" ? U(n, B) : c === "VA" ? V(n, A) : c === "VB" ? V(n, B) : c === "VD" ? vd : c === "VP" ? (V(n, A) ? vd / Math.abs(V(n, A)) : 0) : c === "P" ? (a ? dif(n) / Math.abs(a) : 0) : dif(n); };
+  if (!["UA","UB","D","P","VA","VB","VD","VP","lab","nombre"].includes(S.orden.col)) S.orden = { col:"lab", dir:1 };
   const n2 = v => num(v, 2);
   for (const f of filas(raiz, clave)){
     const tr = el("tr", filaCls(f.c)); celdaLab(tr, f);
     const a = U(f.c, A), b = U(f.c, B), d = b - a, xa = V(f.c, A), xb = V(f.c, B);
     if ([a, b, xa, xb].every(v => Math.abs(v) < 0.005)) continue;   // sin unidades ni valor en los dos cierres
     tr.append(el("td","n cie-sep", n2(a)), el("td","n", n2(b)), el("td","n " + (d > 0.005 ? "up" : d < -0.005 ? "down" : ""), n2(d)), el("td","n", a ? pctf(d / Math.abs(a)) : b ? "nuevo" : ""),
-      el("td","n cie-sep", num(xa)), el("td","n inv-pct", vA && Math.abs(xa) >= 0.005 ? pctf(xa / vA) : ""), el("td","n", num(xb)), el("td","n inv-pct", vB && Math.abs(xb) >= 0.005 ? pctf(xb / vB) : ""));
+      el("td","n cie-sep", num(xa)), el("td","n inv-pct", vA && Math.abs(xa) >= 0.005 ? pctf(xa / vA) : ""), el("td","n", num(xb)), el("td","n inv-pct", vB && Math.abs(xb) >= 0.005 ? pctf(xb / vB) : ""),
+      el("td","n " + (xb - xa > 0.5 ? "up" : xb - xa < -0.5 ? "down" : ""), num(xb - xa)), el("td","n", xa ? pctf((xb - xa) / Math.abs(xa)) : xb ? "nuevo" : ""));
     tb.append(tr);
   }
   const ua = U(raiz, A), ub = U(raiz, B);
   const tr = el("tr","cie-calc"); tr.append(el("td",null,"Total"), el("td"), el("td"), el("td","n cie-sep", n2(ua)), el("td","n", n2(ub)), el("td","n", n2(ub - ua)), el("td","n", ua ? pctf((ub - ua) / Math.abs(ua)) : ""),
-    el("td","n cie-sep", num(vA)), el("td","n inv-pct", vA ? "100,0 %" : ""), el("td","n", num(vB)), el("td","n inv-pct", vB ? "100,0 %" : ""));
+    el("td","n cie-sep", num(vA)), el("td","n inv-pct", vA ? "100,0 %" : ""), el("td","n", num(vB)), el("td","n inv-pct", vB ? "100,0 %" : ""), el("td","n", num(dv)), el("td","n", vA ? pctf(dv / Math.abs(vA)) : ""));
   tb.append(tr); box.append(w);
   box.append(el("p","hint","Unidades de cada referencia: no son sumables entre familias (kg, litros, unidades…); los totales en unidades son orientativos."));
 }
