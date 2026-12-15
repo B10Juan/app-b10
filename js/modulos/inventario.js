@@ -1,6 +1,7 @@
 // APP B10 · Finanzas › Inventario valorado
 // Valoración del inventario al cierre de cada mes por Grupo contable › Familia de producto › referencia (ITEMID + CONFIGID),
-// con pestañas por tipo de valoración y por estado comercial del artículo (Normal, A extinguir, Novedad…; maestros.articulo_estado),
+// con pestañas por tipo de valoración, por estado comercial del artículo (Normal, A extinguir, Novedad…; maestros.articulo_estado)
+// y de provisión por depreciación según los años sin movimiento (finanzas.inv_movimientos, migración 64),
 // en unidades o en valor, con filtro de almacenes, búsqueda, orden por columna, análisis de diferencias entre dos cierres
 // y el detalle de dónde sale el coste de cada referencia. Datos en el esquema «finanzas» (migración 59). Permiso: «inventario».
 import { sb, ctx, render, cabecera, nivel } from "../app.js";
@@ -154,7 +155,7 @@ export function renderInventario(app){
   const meses = S.cierres.map(c => c.mes);
 
   const tabs = el("nav","tabs");
-  for (const [k, t] of [["resumen","Resumen"],["tipo","Análisis por tipo de valoración"],["estado","Estado de los artículos"],["dif","Análisis de diferencias"]]){
+  for (const [k, t] of [["resumen","Resumen"],["tipo","Análisis por tipo de valoración"],["estado","Estado de los artículos"],["dif","Análisis de diferencias"],["prov","Provisión por depreciación"]]){
     const a = el("a",null,t); a.href = "#inventario"; if (S.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); S.tab = k; ctx.ui.dd = null; render(); }); tabs.append(a);
   }
@@ -162,9 +163,12 @@ export function renderInventario(app){
 
   // Controles
   const ctl = el("div","ctrl"); ctl.style.marginTop = "12px";
-  if (S.tab !== "dif") ctl.append(fld("Ver", seg([["valor","Valor €"],["uds","Unidades"]], S.ver, v => { S.ver = v; render(); })));
+  if (S.tab !== "dif" && S.tab !== "prov") ctl.append(fld("Ver", seg([["valor","Valor €"],["uds","Unidades"]], S.ver, v => { S.ver = v; render(); })));
   const selMes = (v, on, k) => { const s = el("select"); s.dataset.k = k; for (const m of meses) s.append(new Option(mlarga(m), m)); s.value = v; s.addEventListener("change", () => on(s.value)); return s; };
-  if (S.tab !== "dif"){
+  if (S.tab === "prov"){
+    if (!meses.includes(P.mes)) P.mes = meses[meses.length - 1];
+    ctl.append(fld("Cierre", selMes(P.mes, v => { P.mes = v; P.paramMes = null; render(); }, "inv-pmes")));
+  } else if (S.tab !== "dif"){
     ctl.append(fld("Desde", selMes(S.desde, v => { S.desde = v; if (S.hasta < v) S.hasta = v; render(); }, "inv-desde")));
     ctl.append(fld("Hasta", selMes(S.hasta, v => { S.hasta = v; if (S.desde > v) S.desde = v; render(); }, "inv-hasta")));
   } else {
@@ -176,7 +180,7 @@ export function renderInventario(app){
   ctl.append(fld("Buscar", qi));
   const acc = el("div","acc");
   const ex = el("button","btn","Exportar a Excel"); ex.type = "button";
-  ex.addEventListener("click", () => exportarVista(box.querySelector(".inv-cont"), S.tab !== "dif" ? `Inventario ${S.tab === "tipo" ? "por tipo " : S.tab === "estado" ? "por estado " : ""}${S.ver === "valor" ? "valor" : "unidades"} ${mlab(S.desde)} a ${mlab(S.hasta)}` : `Inventario diferencias ${mlab(S.difA)} ${mlab(S.difB)}`));
+  ex.addEventListener("click", () => exportarVista(box.querySelector(".inv-cont"), S.tab === "prov" ? `Provision depreciacion ${mlab(P.mes)}` : S.tab !== "dif" ? `Inventario ${S.tab === "tipo" ? "por tipo " : S.tab === "estado" ? "por estado " : ""}${S.ver === "valor" ? "valor" : "unidades"} ${mlab(S.desde)} a ${mlab(S.hasta)}` : `Inventario diferencias ${mlab(S.difA)} ${mlab(S.difB)}`));
   acc.append(ex); ctl.append(acc); box.append(ctl);
 
   // Filtros por columna (selección múltiple)
@@ -206,7 +210,7 @@ export function renderInventario(app){
   const niv = S.tab === "tipo" ? "tipo" : S.tab === "estado" ? "estado" : null;
   const refs = referencias(niv);
   if (S.tab === "estado") barraEstados(cont, refs);
-  if (S.tab === "dif") tabDif(cont, refs); else tabResumen(cont, refs, meses.filter(m => m >= S.desde && m <= S.hasta), niv);
+  if (S.tab === "prov") tabProv(cont, refs); else if (S.tab === "dif") tabDif(cont, refs); else tabResumen(cont, refs, meses.filter(m => m >= S.desde && m <= S.hasta), niv);
   notas(box); cargaBox(box);
 }
 
@@ -300,6 +304,8 @@ async function detalle(r){
       el("td","inv-crit", a.tipo || ""), el("td","inv-crit", a.crit || ""), el("td","inv-org", a.org || ""), el("td",null, fec(a.fo)), el("td","inv-alm", [...a.alm].filter(([, u]) => u).map(([k, u]) => `${k}: ${num(u, 2)}`).join(" · ")));
     tb.append(tr); }
   cuerpo.append(w);
+  // Movimientos por año (para la provisión por depreciación)
+  const mv = el("div"); cuerpo.append(mv); movimientosFicha(mv, r);
   // Capas (de dónde sale el coste)
   const cap = el("div"); cuerpo.append(cap); cap.append(el("p","hint","Cargando el detalle del coste…"));
   try{
@@ -461,6 +467,161 @@ function previewEstados(fichero, cambios, errores, iguales, vacias){
   dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
 }
 
+// ---------- Provisión por depreciación ----------
+// % de provisión = suma del % de cada año SIN movimiento (de los tipos elegidos) desde el último año con movimiento
+// hasta el año del cierre, con un máximo del 100 %. Desde 2023. Los artículos en estado «Novedad» no se provisionan.
+const TIPOS_MOV = ["Ventas","Producción","Compras","Recuentos","Traspasos","Activos fijos"];
+const ANIO_INI = 2023;
+const P = { mes:null, tipos:["Ventas","Producción","Compras"], pct:{}, paramMes:null, cache:new Map(), cargando:false, guardadas:null, cargas:null, orden:{ col:"prov", dir:-1 }, nota:"" };
+const anios = mes => { const out = []; for (let y = ANIO_INI; y <= +mes.slice(0,4); y++) out.push(y); return out; };
+const pctAcum = (yUlt, ys) => Math.min(100, ys.filter(y => yUlt == null || y > yUlt).reduce((s, y) => s + (+P.pct[y] || 0), 0));
+async function provDatos(){
+  if (P.guardadas == null){ const r = await fz().from("inv_provisiones").select("*").order("mes"); P.guardadas = r.error ? [] : r.data; if (r.error) console.warn(r.error); }
+  if (P.cargas == null){ const r = await fz().from("inv_mov_cargas").select("*").order("anio"); P.cargas = r.error ? [] : r.data; if (r.error) console.warn(r.error); }
+  // Parámetros: los guardados para ese cierre o, si no hay, los últimos guardados
+  if (P.paramMes !== P.mes){ const g = P.guardadas.find(x => x.mes === P.mes) || P.guardadas[P.guardadas.length - 1];
+    if (g){ P.tipos = [...g.tipos]; P.pct = { ...g.pct }; } P.paramMes = P.mes; }
+  const key = P.mes + "|" + [...P.tipos].sort().join(",");
+  if (!P.cache.has(key)){
+    const rows = P.tipos.length ? await paginar(() => fz().rpc("inv_ultimo_mov", { p_hasta:P.mes, p_tipos:P.tipos })) : [];
+    P.cache.set(key, new Map(rows.map(x => [ckey(x.itemid, x.configid || ""), x])));
+  }
+  return P.cache.get(key);
+}
+function tabProv(box, refs){
+  const key = P.mes + "|" + [...P.tipos].sort().join(",");
+  if (!P.cache.has(key) || P.guardadas == null || P.paramMes !== P.mes){
+    box.append(el("div","card empty","Calculando el último movimiento de cada artículo…"));
+    if (!P.cargando){ P.cargando = true; provDatos().catch(e => { console.error(e); toast("No se han podido leer los movimientos (¿migración 64?)"); P.cache.set(key, new Map()); P.guardadas = P.guardadas || []; P.cargas = P.cargas || []; P.paramMes = P.mes; })
+      .finally(() => { P.cargando = false; render(); }); }
+    return;
+  }
+  const ult = P.cache.get(key), ys = anios(P.mes), yC = ys[ys.length - 1], mes = P.mes;
+  const nov = S.estados.find(e => e.codigo === "novedad"), novN = nov ? nov.nombre : "Novedad";
+  // Filas: referencias con valor en el cierre
+  const filasP = [];
+  for (const r of refs){ const a = r.m.get(mes); const v = a ? a.v : 0; if (v <= 0.005) continue;
+    const u = ult.get(ckey(r.itemid, r.configid || "")), yU = u ? +u.ultima_fecha.slice(0,4) : null, excl = r.estado === novN;
+    const sin = ys.filter(y => yU == null || y > yU).length, pct = excl ? 0 : pctAcum(yU, ys);
+    filasP.push({ r, v, u:a.u, ultF:u ? u.ultima_fecha : null, ultT:u ? u.tipo : "", yU, sin, pct, prov:v * pct / 100, excl }); }
+  const tv = filasP.reduce((s, f) => s + f.v, 0), tp = filasP.reduce((s, f) => s + f.prov, 0);
+
+  // Parámetros
+  const par = el("div","card inv-prov-par");
+  const fila1 = el("div","inv-prov-fila");
+  fila1.append(ddMulti(ctx.ui, "inv-ptipos", "Movimientos que cuentan", TIPOS_MOV.map(v => ({ v, l:v })), P.tipos, sel => { P.tipos = sel; render(); }, () => render()));
+  const pc = el("div","inv-prov-pct"); pc.append(el("span",null,"% por cada año sin movimiento:"));
+  for (const y of ys){ const i = el("input"); i.type = "number"; i.min = "0"; i.max = "100"; i.step = "1"; i.value = P.pct[y] ?? ""; i.placeholder = "0"; i.dataset.k = "inv-pct-" + y;
+    i.addEventListener("input", () => { P.pct[y] = i.value === "" ? 0 : Math.max(0, +i.value); clearTimeout(P.t); P.t = setTimeout(render, 400); });
+    const l = el("label"); l.append(document.createTextNode(y + " "), i, document.createTextNode(" %")); pc.append(l); }
+  fila1.append(pc); par.append(fila1);
+  // Tabla de % resultante por año del último movimiento
+  const prev = el("div","inv-prov-prev"); prev.append(el("span",null,"% de provisión según el último movimiento: "));
+  for (const y of [...ys].reverse()) prev.append(el("span","inv-prov-b", `${y}: ${pctAcum(y, ys)} %`));
+  prev.append(el("span","inv-prov-b", `sin movimiento desde ${ANIO_INI}: ${pctAcum(null, ys)} %`), el("span","inv-prov-b", `${novN}: no se provisiona`));
+  par.append(prev);
+  // Movimientos cargados y provisión guardada
+  const anosCarg = new Map((P.cargas || []).map(c => [c.anio, c]));
+  const faltan = ys.filter(y => !anosCarg.has(y));
+  par.append(el("p","hint", (P.cargas || []).length ? "Movimientos cargados: " + [...anosCarg.values()].map(c => `${c.anio}${c.hasta ? " (hasta " + fec(c.hasta) + ")" : ""}`).join(" · ") : "Aún no hay movimientos cargados: sube «Inventario_movimientos_….xlsx» en «Actualizar datos»."));
+  if (faltan.length && (P.cargas || []).length) par.append(el("p","inv-revisar", "Faltan movimientos de: " + faltan.join(", ") + ". Esos años cuentan como «sin movimiento»."));
+  const g = (P.guardadas || []).find(x => x.mes === mes);
+  if (g) par.append(el("p","hint", `Provisión de ${mlarga(mes).toLowerCase()} guardada el ${new Date(g.guardado_en).toLocaleDateString("es-ES")}: ${num(+g.provision)} € · movimientos: ${g.tipos.join(", ")} · % por año: ${Object.entries(g.pct).map(([y, p]) => y + " " + p + " %").join(", ")}${g.nota ? " · " + g.nota : ""}.`));
+  if (puedeEd()){
+    const fg = el("div","inv-estedit"); const nt = el("input"); nt.placeholder = "Nota (opcional)"; nt.value = P.nota; nt.addEventListener("input", () => { P.nota = nt.value; });
+    const filtros = S.alm.length || S.q || Object.values(S.f).some(a => a.length);
+    const b = el("button","btn small", `Guardar provisión de ${mlarga(mes).toLowerCase()}`); b.type = "button"; b.disabled = !!filtros || !P.tipos.length;
+    if (filtros) b.title = "Quita los filtros para guardar la provisión completa";
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      const lineas = filasP.map(f => ({ itemid:f.r.itemid, configid:f.r.configid || "", nombre:f.r.nombre, grupo:f.r.grupo, familia:f.r.familia, estado:f.r.estado, valor:+f.v.toFixed(2), ultima_fecha:f.ultF || "", ultimo_tipo:f.ultT, anios_sin:f.sin, pct:f.pct, provision:+f.prov.toFixed(2) }));
+      const pct = {}; for (const y of ys) pct[y] = +P.pct[y] || 0;
+      const { data, error } = await fz().rpc("inv_provision_guardar", { p_mes:mes, p_tipos:P.tipos, p_pct:pct, p_nota:P.nota, p_lineas:lineas });
+      b.disabled = false;
+      if (error){ console.error(error); toast("No se ha podido guardar la provisión"); return; }
+      toast(`Provisión guardada: ${num(+data)} €`); P.guardadas = null; P.paramMes = null; render();
+    });
+    fg.append(nt, b); if (filtros) fg.append(el("span","hint","Quita los filtros para guardarla.")); par.append(fg);
+  }
+  box.append(par);
+
+  // KPI
+  const k = el("div","kpis");
+  k.append(kpi(`Valor ${mlarga(mes).toLowerCase()}`, num(tv) + " €"), kpi("Provisión por depreciación", num(tp) + " €", tv ? pctf(tp / tv) + " del valor" : null, "down"));
+  const vn = filasP.filter(f => f.excl).reduce((s, f) => s + f.v, 0); if (vn) k.append(kpi(`${novN} (no se provisiona)`, num(vn) + " €"));
+  box.append(k);
+
+  // Resumen por año del último movimiento
+  const grp = new Map(); const lab = f => f.excl ? `${novN} (excluido)` : f.yU == null ? `Sin movimiento desde ${ANIO_INI}` : String(f.yU);
+  for (const f of filasP){ const a = grp.get(lab(f)) || { n:0, v:0, p:0, pct:f.pct }; a.n++; a.v += f.v; a.p += f.prov; grp.set(lab(f), a); }
+  const ordL = l => /^\d{4}$/.test(l) ? -(+l) : l.startsWith("Sin") ? 1 : 2;
+  const t1 = el("table","tbl cie-tbl cie-estrecha"); const h1 = el("tr"); for (const c of ["Último movimiento","Referencias","Valor €","% provisión","Provisión €"]) h1.append(el("th", c === "Último movimiento" ? null : "n", c)); t1.createTHead().append(h1);
+  const b1 = el("tbody"); t1.append(b1);
+  for (const [l, a] of [...grp].sort((x, y) => ordL(x[0]) - ordL(y[0]))){ const tr = el("tr"); tr.append(el("td",null,l), el("td","n",num(a.n)), el("td","n",num(a.v)), el("td","n",pctf(a.pct / 100)), el("td","n",num(a.p))); b1.append(tr); }
+  const trt = el("tr","cie-calc"); trt.append(el("td",null,"Total"), el("td","n",num(filasP.length)), el("td","n",num(tv)), el("td","n", tv ? pctf(tp / tv) : ""), el("td","n",num(tp))); b1.append(trt);
+  const w1 = el("div","tblwrap cie-wrap"); w1.append(t1); box.append(el("h3","cie-h3","Resumen por año del último movimiento"), w1);
+
+  // Detalle: grupo › familia › referencia
+  const raiz = { hijos:new Map(), v:0, p:0 };
+  for (const f of filasP){ const r = f.r; raiz.v += f.v; raiz.p += f.prov;
+    if (!raiz.hijos.has(r.grupo)) raiz.hijos.set(r.grupo, { lab:r.grupo, niv:0, hijos:new Map(), v:0, p:0 }); const gn = raiz.hijos.get(r.grupo); gn.v += f.v; gn.p += f.prov;
+    if (!gn.hijos.has(r.familia)) gn.hijos.set(r.familia, { lab:r.familia, niv:1, hijos:new Map(), v:0, p:0 }); const fn = gn.hijos.get(r.familia); fn.v += f.v; fn.p += f.prov;
+    fn.hijos.set(r.k, { lab:r.k, niv:2, f, hijos:new Map(), v:f.v, p:f.prov }); }
+  const { col, dir } = P.orden;
+  const clave = n => col === "valor" ? n.v : col === "prov" ? n.p : col === "pct" ? (n.v ? n.p / n.v : 0) : col === "ult" ? (n.f ? (n.f.ultF || "0000") : "") : col === "sin" ? (n.f ? n.f.sin : 0) : n.lab;
+  const ordH = n => [...n.hijos.values()].sort((a, b) => { if (col === "lab" && a.niv === 0) return ordGrupo(a.lab) - ordGrupo(b.lab); const x = clave(a), y = clave(b); return dir * (typeof x === "string" ? String(x).localeCompare(String(y), "es") : x - y); });
+  const t = el("table","tbl fija cie-tbl cie-estrecha inv-tbl"); const hr = el("tr");
+  const th = (txt, c, cls) => { const e = el("th", cls || null); const b = el("button","inv-ord", txt + (col === c ? (dir > 0 ? " ▲" : " ▼") : "")); b.type = "button";
+    b.addEventListener("click", () => { P.orden = col === c ? { col:c, dir:-dir } : { col:c, dir: c === "lab" ? 1 : -1 }; render(); }); e.append(b); hr.append(e); };
+  th("Grupo › Familia › Referencia", "lab"); hr.append(el("th",null,"Descripción"), el("th",null,"Estado")); th("Valor €", "valor", "n cie-sep"); th("Último movimiento", "ult"); hr.append(el("th",null,"Tipo")); th("Años sin mov.", "sin", "n"); th("% provisión", "pct", "n"); th("Provisión €", "prov", "n");
+  t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+  const baja = (n, k0) => { for (const c of ordH(n)){ const kk = "P›" + k0 + "›" + c.lab, tiene = c.hijos.size > 0, ab = tiene && abierto(kk, c.niv);
+    const tr = el("tr", c.f ? "cie-lin" : c.niv === 0 ? "wk" : "cie-n2"); const td = el("td"); td.style.paddingLeft = (8 + 16 * c.niv + (tiene ? 0 : 24)) + "px";
+    if (tiene){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { S.ab.set(kk, !ab); render(); }); td.append(b, document.createTextNode(c.lab)); }
+    else { const a = el("button","inv-ref", c.lab); a.type = "button"; a.title = "Ver la valoración y los movimientos"; a.addEventListener("click", () => detalle(c.f.r)); td.append(a); }
+    tr.append(td, el("td","inv-nom", c.f ? c.f.r.nombre || "" : "")); const te = el("td","inv-est"); if (c.f) te.append(chipEstado(c.f.r.estado)); tr.append(te);
+    tr.append(el("td","n cie-sep", num(c.v)), el("td",null, c.f ? (c.f.ultF ? fec(c.f.ultF) : `sin mov. desde ${ANIO_INI}`) : ""), el("td",null, c.f ? c.f.ultT : ""),
+      el("td","n", c.f ? (c.f.excl ? "—" : String(c.f.sin)) : ""), el("td","n", c.f ? (c.f.excl ? novN : pctf(c.f.pct / 100)) : c.v ? pctf(c.p / c.v) : ""), el("td","n", num(c.p)));
+    tb.append(tr); if (ab) baja(c, kk); } };
+  baja(raiz, "");
+  const tt = el("tr","cie-calc"); tt.append(el("td",null,"Total"), el("td"), el("td"), el("td","n cie-sep",num(raiz.v)), el("td"), el("td"), el("td"), el("td","n", raiz.v ? pctf(raiz.p / raiz.v) : ""), el("td","n",num(raiz.p))); tb.append(tt);
+  const w = el("div","tblwrap cie-wrap"); w.append(t); box.append(el("h3","cie-h3","Detalle por referencia"), w);
+}
+
+// Movimientos de un artículo por año y tipo (ficha de la referencia)
+async function movimientosFicha(box, r){
+  try{
+    const { data, error } = await fz().from("inv_movimientos").select("mes,grupo,movimientos,qty_entrada,qty_salida,ultima_fecha").eq("itemid", r.itemid).eq("configid", r.configid || "").order("mes");
+    if (error) throw error; if (!data.length){ box.append(el("p","hint","Sin movimientos registrados desde " + ANIO_INI + ".")); return; }
+    const ys = [...new Set(data.map(x => +x.mes.slice(0,4)))].sort(), tipos = TIPOS_MOV.filter(t => data.some(x => x.grupo === t));
+    const t = el("table","tbl cie-tbl cie-estrecha inv-dt"); const hr = el("tr"); hr.append(el("th",null,"Año")); for (const tp of tipos) hr.append(el("th","n",tp)); hr.append(el("th",null,"Último movimiento")); t.createTHead().append(hr);
+    const tb = el("tbody"); t.append(tb);
+    for (const y of ys){ const dy = data.filter(x => +x.mes.slice(0,4) === y); const tr = el("tr"); tr.append(el("td",null,String(y)));
+      for (const tp of tipos){ const d = dy.filter(x => x.grupo === tp); const n = d.reduce((s, x) => s + x.movimientos, 0); tr.append(el("td","n", n ? num(n) : "")); }
+      const u = dy.reduce((m, x) => x.ultima_fecha > m.f ? { f:x.ultima_fecha, g:x.grupo } : m, { f:"", g:"" }); tr.append(el("td",null, u.f ? `${fec(u.f)} · ${u.g}` : "")); tb.append(tr); }
+    box.append(el("h3","cie-h3","Movimientos por año (nº de movimientos por tipo)"), t);
+  } catch(e){ console.warn(e); }
+}
+
+// Carga de movimientos: cada año que trae el fichero se sustituye entero
+async function cargarMovimientos(M, fichero, set){
+  const porAnio = new Map();
+  for (const x of M){ const mes = dia(x.mes); if (!mes) continue; const y = +mes.slice(0,4);
+    if (!porAnio.has(y)) porAnio.set(y, []);
+    porAnio.get(y).push({ mes, itemid:txt(x.itemid), configid:txt(x.configid) || "", grupo:txt(x.grupo), movimientos:nm(x.movimientos) || 0, qty_entrada:nm(x.qty_entrada) || 0, qty_salida:nm(x.qty_salida) || 0, ultima_fecha:dia(x.ultima_fecha), _f:txt(x.fichero) }); }
+  const res = [];
+  for (const [y, rows] of [...porAnio].sort((a, b) => a[0] - b[0])){
+    const b = await fz().rpc("inv_mov_borrar", { p_anio:y }); if (b.error) throw b.error;
+    const fich = rows.find(r => r._f)?._f || fichero; for (const r of rows) delete r._f;
+    for (let i = 0; i < rows.length; i += 2000){ set(`Movimientos ${y}: guardando ${(i + 1).toLocaleString("es-ES")}–${Math.min(i + 2000, rows.length).toLocaleString("es-ES")} de ${rows.length.toLocaleString("es-ES")}…`);
+      const r = await fz().from("inv_movimientos").insert(rows.slice(i, i + 2000)); if (r.error) throw r.error; }
+    const hasta = rows.reduce((m, r) => r.ultima_fecha > m ? r.ultima_fecha : m, "");
+    const u = await fz().from("inv_mov_cargas").upsert({ anio:y, fichero:fich, hasta, filas:rows.length, cargado_en:new Date().toISOString() }); if (u.error) throw u.error;
+    res.push(y);
+  }
+  return res.length ? ` Movimientos: ${res.join(", ")}.` : "";
+}
+
 // ---------- Notas y carga ----------
 function notas(box){
   const ul = el("ul","hint inv-notas");
@@ -471,7 +632,7 @@ function cargaBox(box){
   if (!puedeEd()) return;
   const d = el("details","card cargas"); d.style.marginTop = "18px"; if (!S.cierres || !S.cierres.length) d.open = true;
   d.append(el("summary",null,"Actualizar datos (Excel de carga del inventario valorado)"));
-  d.append(el("p","hint","Elige el Excel «Inventario_valorado_carga_….xlsx» (hojas «Cierres», «Lineas» y «Capas»). Se sustituyen los meses que traiga; el resto no se toca."));
+  d.append(el("p","hint","Elige el Excel «Inventario_valorado_carga_….xlsx» (hojas «Cierres», «Lineas», «Capas» y «Movimientos»): se sustituyen los meses y los años de movimientos que traiga; el resto no se toca. Los movimientos de años cerrados se cargan una vez con «Inventario_movimientos_….xlsx»."));
   const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx";
   const msg = S.msg || (S.msg = el("p","hint upmsg"));
   inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], msg, inp); });
@@ -487,6 +648,10 @@ async function cargarFichero(file, msg, inp){
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type:"array", dense:true, cellDates:true, cellFormula:false, cellHTML:false, cellText:false, cellStyles:false });
     const hoja = n => { const h = wb.SheetNames.find(x => x.trim().toLowerCase() === n); if (!h) throw new Error(`El fichero no tiene la hoja «${n}».`); return XLSX.utils.sheet_to_json(wb.Sheets[h], { raw:true, defval:null }); };
+    const tiene = n => wb.SheetNames.some(x => x.trim().toLowerCase() === n);
+    let txtMov = "";
+    if (tiene("movimientos")) txtMov = await cargarMovimientos(hoja("movimientos"), file.name, set);
+    if (!tiene("cierres")){ set("Hecho." + txtMov); toast("Movimientos actualizados"); P.cache = new Map(); P.cargas = null; inp.disabled = false; inp.value = ""; render(); return; }
     const C = hoja("cierres"), L = hoja("lineas"), K = hoja("capas");
     for (const c of C){
       const mes = dia(c.mes); if (!mes) continue;
@@ -509,7 +674,7 @@ async function cargarFichero(file, msg, inp){
       const r = await fm().rpc("articulo_estado_ax", { p }); if (r.error) throw r.error;
       const d = r.data || {}; txtEst = ` Estados: ${d.altas || 0} altas, ${d.a_extinguir || 0} pasan a A extinguir, ${d.revisar || 0} para revisar.`;
     } catch(e){ console.warn("Estados no sincronizados (¿migración 63?)", e); txtEst = " (Estados comerciales sin sincronizar: falta la migración 63.)"; }
-    set(`Hecho: ${hechas.map(h => mlarga(h.mes)).join(", ")}.${txtEst}`); toast("Inventario actualizado");
+    set(`Hecho: ${hechas.map(h => mlarga(h.mes)).join(", ")}.${txtEst}${txtMov}`); P.cache = new Map(); P.cargas = null; toast("Inventario actualizado");
     S.cierres = null; S.lineas = null; render();
   } catch(e){
     console.error(e); set("No se ha podido cargar: " + (e.message || "error"));
