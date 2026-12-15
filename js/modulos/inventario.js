@@ -472,7 +472,7 @@ function previewEstados(fichero, cambios, errores, iguales, vacias){
 // hasta el año del cierre, con un máximo del 100 %. Desde 2023. Los artículos en estado «Novedad» no se provisionan.
 const TIPOS_MOV = ["Ventas","Producción","Compras","Recuentos","Traspasos","Activos fijos"];
 const ANIO_INI = 2023;
-const P = { mes:null, tipos:["Ventas","Producción","Compras"], pct:{}, paramMes:null, cache:new Map(), cargando:false, guardadas:null, cargas:null, orden:{ col:"prov", dir:-1 }, nota:"" };
+const P = { mes:null, tipos:["Ventas","Producción","Compras"], pct:{}, paramMes:null, cache:new Map(), cargando:false, guardadas:null, cargas:null, orden:{ col:"prov", dir:-1 }, nota:"", solo:false };
 const anios = mes => { const out = []; for (let y = ANIO_INI; y <= +mes.slice(0,4); y++) out.push(y); return out; };
 const pctAcum = (yUlt, ys) => Math.min(100, ys.filter(y => yUlt == null || y > yUlt).reduce((s, y) => s + (+P.pct[y] || 0), 0));
 async function provDatos(){
@@ -569,9 +569,10 @@ function tabProv(box, refs){
   const trt = el("tr","cie-calc"); trt.append(el("td",null,"Total"), el("td","n",num(filasP.length)), el("td","n",num(tv)), el("td","n", tv ? pctf(tp / tv) : ""), el("td","n",num(tp))); b1.append(trt);
   const w1 = el("div","tblwrap cie-wrap"); w1.append(t1); box.append(el("h3","cie-h3","Resumen por año del último movimiento"), w1);
 
-  // Detalle: grupo › familia › referencia
+  // Detalle: grupo › familia › referencia (opción de ver solo las que llevan provisión)
   const raiz = { hijos:new Map(), v:0, p:0 };
-  for (const f of filasP){ const r = f.r; raiz.v += f.v; raiz.p += f.prov;
+  const verDet = P.solo ? filasP.filter(f => f.prov > 0.005) : filasP;
+  for (const f of verDet){ const r = f.r; raiz.v += f.v; raiz.p += f.prov;
     if (!raiz.hijos.has(r.grupo)) raiz.hijos.set(r.grupo, { lab:r.grupo, niv:0, hijos:new Map(), v:0, p:0 }); const gn = raiz.hijos.get(r.grupo); gn.v += f.v; gn.p += f.prov;
     if (!gn.hijos.has(r.familia)) gn.hijos.set(r.familia, { lab:r.familia, niv:1, hijos:new Map(), v:0, p:0 }); const fn = gn.hijos.get(r.familia); fn.v += f.v; fn.p += f.prov;
     fn.hijos.set(r.k, { lab:r.k, niv:2, f, hijos:new Map(), v:f.v, p:f.prov }); }
@@ -593,7 +594,11 @@ function tabProv(box, refs){
     tb.append(tr); if (ab) baja(c, kk); } };
   baja(raiz, "");
   const tt = el("tr","cie-calc"); tt.append(el("td",null,"Total"), el("td"), el("td"), el("td","n cie-sep",num(raiz.v)), el("td"), el("td"), el("td"), el("td"), el("td","n", raiz.v ? pctf(raiz.p / raiz.v) : ""), el("td","n",num(raiz.p))); tb.append(tt);
-  const w = el("div","tblwrap cie-wrap"); w.append(t); box.append(el("h3","cie-h3","Detalle por referencia"), w);
+  const w = el("div","tblwrap cie-wrap"); w.append(t);
+  const hd = el("div","inv-prov-dethd"); hd.append(el("h3","cie-h3","Detalle por referencia"));
+  const sw = seg([["todas","Todas"],["prov","Solo con provisión"]], P.solo ? "prov" : "todas", v => { P.solo = v === "prov"; render(); }); hd.append(sw);
+  hd.append(el("span","hint", `${verDet.length.toLocaleString("es-ES")} referencia${verDet.length === 1 ? "" : "s"}${P.solo ? " con provisión" : ""}`));
+  box.append(hd, w);
 }
 
 // Movimientos de un artículo por año y tipo (ficha de la referencia)
