@@ -1751,3 +1751,7 @@ button.inv-ref:hover{text-decoration:underline}
 .inv-tbl td.inv-anios{white-space:nowrap;font-size:12px;color:var(--ink-2)}
 .inv-prov-dethd{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:18px}
 .inv-prov-dethd h3{margin:0}
+.cie-tbl tr.inv-prov-bk{cursor:pointer}
+.cie-tbl tr.inv-prov-bk:hover td{background:color-mix(in srgb,var(--steel-soft) 40%,transparent)}
+.cie-tbl tr.inv-prov-bk.on td{background:var(--steel-soft);font-weight:600}
+.inv-prov-chip{background:var(--steel-soft)}
