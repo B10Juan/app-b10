@@ -497,13 +497,21 @@ function tabProv(box, refs){
     return;
   }
   const ult = P.cache.get(key), ys = anios(P.mes), yC = ys[ys.length - 1], mes = P.mes;
+  // Sin los movimientos de todos los años no se calcula: todo saldría «sin movimiento» y provisionado
+  const cargados = new Set((P.cargas || []).map(c => c.anio)), faltanMov = ys.filter(y => !cargados.has(y));
+  if (faltanMov.length){
+    const c = el("div","card inv-prov-par");
+    c.append(el("p","inv-revisar", (P.cargas || []).length ? `Faltan los movimientos de ${faltanMov.join(", ")}. Sin ellos no se puede saber qué referencias se han movido y no se calcula la provisión.` : "Aún no hay movimientos cargados. Sin ellos no se puede saber qué referencias se han movido y no se calcula la provisión."));
+    c.append(el("p","hint","Sube «Inventario_movimientos_2023-2026.xlsx» en «Actualizar datos» (al final de esta página). Después, cada carga mensual del inventario actualiza los movimientos del año en curso."));
+    box.append(c); return;
+  }
   const nov = S.estados.find(e => e.codigo === "novedad"), novN = nov ? nov.nombre : "Novedad";
   // Filas: referencias con valor en el cierre
   const filasP = [];
   for (const r of refs){ const a = r.m.get(mes); const v = a ? a.v : 0; if (v <= 0.005) continue;
     const u = ult.get(ckey(r.itemid, r.configid || "")), yU = u ? +u.ultima_fecha.slice(0,4) : null, excl = r.estado === novN;
     const sin = ys.filter(y => yU == null || y > yU).length, pct = excl ? 0 : pctAcum(yU, ys);
-    filasP.push({ r, v, u:a.u, ultF:u ? u.ultima_fecha : null, ultT:u ? u.tipo : "", yU, sin, pct, prov:v * pct / 100, excl }); }
+    filasP.push({ r, v, u:a.u, ultF:u ? u.ultima_fecha : null, ultT:u ? u.tipo : "", anios:u && u.anios ? u.anios : (yU ? [yU] : []), yU, sin, pct, prov:v * pct / 100, excl }); }
   const tv = filasP.reduce((s, f) => s + f.v, 0), tp = filasP.reduce((s, f) => s + f.prov, 0);
 
   // Parámetros
@@ -516,15 +524,14 @@ function tabProv(box, refs){
     const l = el("label"); l.append(document.createTextNode(y + " "), i, document.createTextNode(" %")); pc.append(l); }
   fila1.append(pc); par.append(fila1);
   // Tabla de % resultante por año del último movimiento
-  const prev = el("div","inv-prov-prev"); prev.append(el("span",null,"% de provisión según el último movimiento: "));
-  for (const y of [...ys].reverse()) prev.append(el("span","inv-prov-b", `${y}: ${pctAcum(y, ys)} %`));
-  prev.append(el("span","inv-prov-b", `sin movimiento desde ${ANIO_INI}: ${pctAcum(null, ys)} %`), el("span","inv-prov-b", `${novN}: no se provisiona`));
+  const prev = el("div","inv-prov-prev"); prev.append(el("span",null,"% de provisión según el año del último movimiento (solo cuentan los años posteriores, sin ningún movimiento): "));
+  for (const y of [...ys].reverse()) prev.append(el("span","inv-prov-b", `último mov. ${y}: ${pctAcum(y, ys)} %`));
+  prev.append(el("span","inv-prov-b", `ningún movimiento desde ${ANIO_INI}: ${pctAcum(null, ys)} %`), el("span","inv-prov-b", `${novN}: no se provisiona`));
   par.append(prev);
   // Movimientos cargados y provisión guardada
   const anosCarg = new Map((P.cargas || []).map(c => [c.anio, c]));
   const faltan = ys.filter(y => !anosCarg.has(y));
   par.append(el("p","hint", (P.cargas || []).length ? "Movimientos cargados: " + [...anosCarg.values()].map(c => `${c.anio}${c.hasta ? " (hasta " + fec(c.hasta) + ")" : ""}`).join(" · ") : "Aún no hay movimientos cargados: sube «Inventario_movimientos_….xlsx» en «Actualizar datos»."));
-  if (faltan.length && (P.cargas || []).length) par.append(el("p","inv-revisar", "Faltan movimientos de: " + faltan.join(", ") + ". Esos años cuentan como «sin movimiento»."));
   const g = (P.guardadas || []).find(x => x.mes === mes);
   if (g) par.append(el("p","hint", `Provisión de ${mlarga(mes).toLowerCase()} guardada el ${new Date(g.guardado_en).toLocaleDateString("es-ES")}: ${num(+g.provision)} € · movimientos: ${g.tipos.join(", ")} · % por año: ${Object.entries(g.pct).map(([y, p]) => y + " " + p + " %").join(", ")}${g.nota ? " · " + g.nota : ""}.`));
   if (puedeEd()){
@@ -552,9 +559,10 @@ function tabProv(box, refs){
   box.append(k);
 
   // Resumen por año del último movimiento
-  const grp = new Map(); const lab = f => f.excl ? `${novN} (excluido)` : f.yU == null ? `Sin movimiento desde ${ANIO_INI}` : String(f.yU);
+  const sinTxt = y => { const a = ys.filter(x => x > y); return a.length ? `sin movimiento en ${a.length > 1 ? a[0] + "-" + a[a.length - 1] : a[0]}` : "con movimiento en el año del cierre"; };
+  const grp = new Map(); const lab = f => f.excl ? `${novN} (excluido)` : f.yU == null ? `Ningún movimiento desde ${ANIO_INI} (${ANIO_INI}-${yC})` : `Último movimiento en ${f.yU} → ${sinTxt(f.yU)}`;
   for (const f of filasP){ const a = grp.get(lab(f)) || { n:0, v:0, p:0, pct:f.pct }; a.n++; a.v += f.v; a.p += f.prov; grp.set(lab(f), a); }
-  const ordL = l => /^\d{4}$/.test(l) ? -(+l) : l.startsWith("Sin") ? 1 : 2;
+  const ordL = l => { const m = l.match(/^Último movimiento en (\d{4})/); return m ? -(+m[1]) : l.startsWith("Ningún") ? 1 : 2; };
   const t1 = el("table","tbl cie-tbl cie-estrecha"); const h1 = el("tr"); for (const c of ["Último movimiento","Referencias","Valor €","% provisión","Provisión €"]) h1.append(el("th", c === "Último movimiento" ? null : "n", c)); t1.createTHead().append(h1);
   const b1 = el("tbody"); t1.append(b1);
   for (const [l, a] of [...grp].sort((x, y) => ordL(x[0]) - ordL(y[0]))){ const tr = el("tr"); tr.append(el("td",null,l), el("td","n",num(a.n)), el("td","n",num(a.v)), el("td","n",pctf(a.pct / 100)), el("td","n",num(a.p))); b1.append(tr); }
@@ -573,18 +581,18 @@ function tabProv(box, refs){
   const t = el("table","tbl fija cie-tbl cie-estrecha inv-tbl"); const hr = el("tr");
   const th = (txt, c, cls) => { const e = el("th", cls || null); const b = el("button","inv-ord", txt + (col === c ? (dir > 0 ? " ▲" : " ▼") : "")); b.type = "button";
     b.addEventListener("click", () => { P.orden = col === c ? { col:c, dir:-dir } : { col:c, dir: c === "lab" ? 1 : -1 }; render(); }); e.append(b); hr.append(e); };
-  th("Grupo › Familia › Referencia", "lab"); hr.append(el("th",null,"Descripción"), el("th",null,"Estado")); th("Valor €", "valor", "n cie-sep"); th("Último movimiento", "ult"); hr.append(el("th",null,"Tipo")); th("Años sin mov.", "sin", "n"); th("% provisión", "pct", "n"); th("Provisión €", "prov", "n");
+  th("Grupo › Familia › Referencia", "lab"); hr.append(el("th",null,"Descripción"), el("th",null,"Estado")); th("Valor €", "valor", "n cie-sep"); th("Último movimiento", "ult"); hr.append(el("th",null,"Tipo"), el("th",null,"Años con movimiento")); th("Años sin mov.", "sin", "n"); th("% provisión", "pct", "n"); th("Provisión €", "prov", "n");
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
   const baja = (n, k0) => { for (const c of ordH(n)){ const kk = "P›" + k0 + "›" + c.lab, tiene = c.hijos.size > 0, ab = tiene && abierto(kk, c.niv);
     const tr = el("tr", c.f ? "cie-lin" : c.niv === 0 ? "wk" : "cie-n2"); const td = el("td"); td.style.paddingLeft = (8 + 16 * c.niv + (tiene ? 0 : 24)) + "px";
     if (tiene){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { S.ab.set(kk, !ab); render(); }); td.append(b, document.createTextNode(c.lab)); }
     else { const a = el("button","inv-ref", c.lab); a.type = "button"; a.title = "Ver la valoración y los movimientos"; a.addEventListener("click", () => detalle(c.f.r)); td.append(a); }
     tr.append(td, el("td","inv-nom", c.f ? c.f.r.nombre || "" : "")); const te = el("td","inv-est"); if (c.f) te.append(chipEstado(c.f.r.estado)); tr.append(te);
-    tr.append(el("td","n cie-sep", num(c.v)), el("td",null, c.f ? (c.f.ultF ? fec(c.f.ultF) : `sin mov. desde ${ANIO_INI}`) : ""), el("td",null, c.f ? c.f.ultT : ""),
+    tr.append(el("td","n cie-sep", num(c.v)), el("td",null, c.f ? (c.f.ultF ? fec(c.f.ultF) : `ninguno desde ${ANIO_INI}`) : ""), el("td",null, c.f ? c.f.ultT : ""), el("td","inv-anios", c.f ? (c.f.anios.length ? c.f.anios.map(y => String(y)).join(" · ") : "ninguno") : ""),
       el("td","n", c.f ? (c.f.excl ? "—" : String(c.f.sin)) : ""), el("td","n", c.f ? (c.f.excl ? novN : pctf(c.f.pct / 100)) : c.v ? pctf(c.p / c.v) : ""), el("td","n", num(c.p)));
     tb.append(tr); if (ab) baja(c, kk); } };
   baja(raiz, "");
-  const tt = el("tr","cie-calc"); tt.append(el("td",null,"Total"), el("td"), el("td"), el("td","n cie-sep",num(raiz.v)), el("td"), el("td"), el("td"), el("td","n", raiz.v ? pctf(raiz.p / raiz.v) : ""), el("td","n",num(raiz.p))); tb.append(tt);
+  const tt = el("tr","cie-calc"); tt.append(el("td",null,"Total"), el("td"), el("td"), el("td","n cie-sep",num(raiz.v)), el("td"), el("td"), el("td"), el("td"), el("td","n", raiz.v ? pctf(raiz.p / raiz.v) : ""), el("td","n",num(raiz.p))); tb.append(tt);
   const w = el("div","tblwrap cie-wrap"); w.append(t); box.append(el("h3","cie-h3","Detalle por referencia"), w);
 }
 
