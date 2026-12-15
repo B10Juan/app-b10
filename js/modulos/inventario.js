@@ -595,7 +595,7 @@ function tabProv(box, refs){
     else { const a = el("button","inv-ref", c.lab); a.type = "button"; a.title = "Ver la valoración y los movimientos"; a.addEventListener("click", () => detalle(c.f.r)); td.append(a); }
     tr.append(td, el("td","inv-nom", c.f ? c.f.r.nombre || "" : "")); const te = el("td","inv-est"); if (c.f) te.append(puedeEd() ? selEstado(c.f.r) : chipEstado(c.f.r.estado)); tr.append(te);
     tr.append(el("td","n cie-sep", c.f ? num(c.f.u, Math.abs(c.f.u % 1) > 1e-9 ? 2 : 0) : ""), el("td","n", num(c.v)), el("td",null, c.f ? (c.f.ultF ? fec(c.f.ultF) : `ninguno desde ${ANIO_INI}`) : ""), el("td",null, c.f ? c.f.ultT : ""), el("td","inv-anios", c.f ? (c.f.anios.length ? c.f.anios.map(y => String(y)).join(" · ") : "ninguno") : ""),
-      el("td","n", c.f ? (c.f.excl ? "—" : String(c.f.sin)) : ""), c.f ? celdaPct(c.f, novN) : el("td","n", c.v ? pctf(c.p / c.v) : ""), el("td","n", num(c.p)));
+      el("td","n", c.f ? (c.f.excl ? "—" : String(c.f.sin)) : ""), c.f ? celdaPct(c.f, novN) : celdaPctGrupo(c), el("td","n", num(c.p)));
     tb.append(tr); if (ab) baja(c, kk); } };
   baja(raiz, "");
   const tt = el("tr","cie-calc"); tt.append(el("td",null,"Total"), el("td"), el("td"), el("td","cie-sep"), el("td","n",num(raiz.v)), el("td"), el("td"), el("td"), el("td"), el("td","n", raiz.v ? pctf(raiz.p / raiz.v) : ""), el("td","n",num(raiz.p))); tb.append(tt);
@@ -627,6 +627,44 @@ function celdaPct(f, novN){
   i.addEventListener("change", guarda); i.addEventListener("keydown", e => { if (e.key === "Enter") i.blur(); });
   td.append(i);
   if (f.manual){ const b = el("button","inv-reset","↺"); b.type = "button"; b.title = `Volver al calculado (${f.pctCalc} %)`; b.addEventListener("click", () => { i.value = ""; guarda(); }); td.append(b); }
+  return td;
+}
+// % de un grupo o familia: al escribirlo se fija a mano en todas sus referencias visibles (sin las de «Novedad»)
+const hojas = n => n.f ? [n.f] : [...n.hijos.values()].flatMap(hojas);
+async function ajustarEnBloque(fs, pct){
+  for (let i = 0; i < fs.length; i += 1000){
+    const lote = fs.slice(i, i + 1000);
+    if (pct == null){
+      for (const f of lote){ const { error } = await fz().from("inv_provision_ajustes").delete().eq("itemid", f.r.itemid).eq("configid", f.r.configid || ""); if (error) throw error; P.ajustes.delete(ckey(f.r.itemid, f.r.configid || "")); }
+    } else {
+      const { data, error } = await fz().from("inv_provision_ajustes").upsert(lote.map(f => ({ itemid:f.r.itemid, configid:f.r.configid || "", pct }))).select(); if (error) throw error;
+      for (const a of data || []) P.ajustes.set(ckey(a.itemid, a.configid || ""), a);
+    }
+  }
+}
+function celdaPctGrupo(c){
+  const td = el("td","n inv-pctcell"), txt = c.v ? pctf(c.p / c.v) : "";
+  if (!puedeEd()){ td.textContent = txt; return td; }
+  const fs = hojas(c).filter(f => !f.excl), nMan = fs.filter(f => f.manual).length;
+  td.append(el("span","inv-sr", txt));
+  const i = el("input"); i.type = "number"; i.min = "0"; i.max = "100"; i.step = "any"; i.placeholder = txt.replace(" %", "");
+  i.title = `Escribe un % para fijarlo a mano en las ${fs.length} referencias de «${c.lab}» que se ven ahora (sin las de Novedad)`;
+  i.addEventListener("keydown", e => { if (e.key === "Enter") i.blur(); });
+  i.addEventListener("change", async () => {
+    const t = i.value.trim(); if (t === "") return;
+    const v = Math.min(100, Math.max(0, +t.replace(",", "."))); if (!isFinite(v) || !fs.length){ i.value = ""; return; }
+    if (!confirm(`¿Fijar un ${v} % de provisión en las ${fs.length} referencias de «${c.lab}» que se ven ahora?${nMan ? `\n${nMan} ya tenían un % manual y se sustituye.` : ""}\n\nSe aplica en todos los cierres hasta que lo quites (↺).`)){ i.value = ""; return; }
+    try{ await ajustarEnBloque(fs, v); toast(`${c.lab}: ${v} % en ${fs.length} referencias`); }
+    catch(e){ console.error(e); toast("No se ha podido guardar el % (¿migración 66?)"); }
+    render();
+  });
+  td.append(i);
+  if (nMan){ const b = el("button","inv-reset","↺"); b.type = "button"; b.title = `Quitar el % manual de las ${nMan} referencias de «${c.lab}» que lo tienen y volver al calculado`;
+    b.addEventListener("click", async () => {
+      if (!confirm(`¿Quitar el % manual de ${nMan} referencias de «${c.lab}» y volver al calculado?`)) return;
+      try{ await ajustarEnBloque(fs.filter(f => f.manual), null); toast(`${c.lab}: vuelve al % calculado`); } catch(e){ console.error(e); toast("No se ha podido quitar el ajuste"); }
+      render(); });
+    td.append(b); }
   return td;
 }
 // Estado comercial editable en la tabla (con permiso de edición)
