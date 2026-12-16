@@ -12,18 +12,20 @@ const MOD = "demanda";
 const puedeEd = () => nivel(MOD) === "editar";
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
 // Filtros: clave = la de comercial._where (agente = SALESGROUP, grupo de cliente = SHOPGROUPID)
+// Agente y delegado son los que tiene asignados HOY el cliente (no los de cada pedido): así la historia de un cliente
+// que cambia de agente cuenta entera para su agente actual y la evolución es comparable.
 const FILTROS = [["grupo","Agente"],["tipo_cliente","Grupo de cliente"],["pais","País"],
-  ["delegado","Delegado"],["zona","Zona"],["provincia","Provincia de envío"],["uen","UEN"],["familia","Familia"],["producto","Producto"],["cliente","Cliente"]];
+  ["delegado","Delegado"],["provincia","Provincia de envío"],["provincia_cliente","Provincia cliente"],["uen","UEN"],["familia","Familia"],["producto","Producto"],["cliente","Cliente"]];
 const ETIQ_F = Object.fromEntries(FILTROS);
 const NINGUNO = "__ninguno__";   // en un desplegable: todo desmarcado
 const PRINCIPALES = 3;   // los tres primeros filtros van en la cabecera; el resto, en «Más filtros»
 // Grupos del ranking: clave en el resultado de demanda_inicio → filtro equivalente
 const GRUPOS = [["agente","Agentes","grupo","Agente"],["grupo","Grupos de cliente","tipo_cliente","Grupo de cliente"],["cliente","Clientes","cliente","Cliente"],
   ["uen","UEN","uen","UEN"],["familia","Familias de producto","familia","Familia"],["pais","Países","pais","País"]];
-const ESTADOS = [["riesgo","En riesgo","Lleva más del doble de su intervalo habitual sin comprar"],
-  ["inactivo","Inactivo","Lleva más de 4 veces su intervalo habitual sin comprar"],
-  ["perdido","Perdido","Más de 6 veces su intervalo (mín. 1 año) sin comprar"]];
-const ETQ = { activo:["Activo","ok"], un_pedido:["Activo","ok"], riesgo:["En riesgo","riesgo"], inactivo:["Inactivo","inactivo"], perdido:["Perdido","perdido"], nuevo:["Nuevo","nuevo"], recuperado:["Recuperado","nuevo"] };
+const ESTADOS = [["riesgo","En riesgo","Más de 6 meses sin comprar"],
+  ["inactivo","Inactivo","Más de 12 meses sin comprar"],
+  ["perdido","Perdido","Más de 2 años sin comprar"]];
+const ETQ = { activo:["Activo","ok"], riesgo:["En riesgo","riesgo"], inactivo:["Inactivo","inactivo"], perdido:["Perdido","perdido"], nuevo:["Nuevo","nuevo"], recuperado:["Recuperado","nuevo"] };
 const PORTES = /\bportes?\b/i;   // familias de portes: fuera del ranking de familias (si existen en los datos)
 
 const S = { tab:"inicio", per:"acum", desde:"", hasta:"", f:Object.fromEntries(FILTROS.map(([k]) => [k, []])),
@@ -84,8 +86,11 @@ async function cargarInfo(){
 }
 // Filtros activos en el formato de comercial._where
 const params = () => { const p = {}; for (const [k] of FILTROS) if (S.f[k].length) p[k] = S.f[k]; return p; };
+// Clave de caché de un desplegable: depende de los demás filtros (cascada)
+const optKey = dim => { const p = params(); delete p[dim]; return "opt|" + dim + "|" + JSON.stringify(p); };
 function opcionesDim(dim){
-  const e = cached("opt|" + dim, () => rpc("demanda_opciones", { dim }));
+  const p = params(); delete p[dim];
+  const e = cached(optKey(dim), () => rpc("demanda_opciones_f", { dim, p }));
   if (!e.data) return e.loading ? [{ v:"__", l:"Cargando…", sub:"" }] : [];
   // En orden alfabético (antes iban por importe), para encontrar cada valor sin buscar
   return e.data.filter(x => x.clave != null).map(x => ({ v:x.clave, l:x.nombre || x.clave, sub:(dim === "cliente" || dim === "grupo" ? x.clave + " · " : "") + nf(+x.importe) + " €" }))
@@ -211,7 +216,8 @@ function tabInicio(box, cont){
   cont.append(el("p","hint", "Pulsa una fila del ranking para ver su evolución mensual frente al año anterior. " +
     "Pedido con compra: importe neto positivo. Ticket medio: importe del periodo / nº de pedidos. Cliente con compra: importe neto positivo en el periodo. " +
     "Nuevo: su primer pedido con compra (desde 2023) cae en el periodo. Recuperado: compra en el periodo, ya había comprado antes y no tenía pedidos con compra en los 365 días anteriores al inicio del periodo. " +
-    "Estado de los clientes: intervalo habitual = mediana de los días entre sus pedidos con compra (mínimo 7); en riesgo, más del doble sin comprar; inactivo, más de 4 veces; perdido, más de 6 veces y como mínimo un año. €/año: lo que compraron en los 12 meses anteriores a su último pedido. El estado es el de hoy (no depende del periodo), pero sí de los filtros."));
+    "Agente y delegado: los que tiene asignados hoy cada cliente (hoja ClienteConPais), para toda su historia aunque antes tuviera otro. " +
+    "Estado de los clientes según su última compra: en riesgo, más de 6 meses sin comprar; inactivo, más de 12; perdido, más de 2 años. €/año: lo que compraron en los 12 meses anteriores a su último pedido. El estado es el de hoy (no depende del periodo), pero sí de los filtros."));
 }
 
 // Cabecera compacta común a las pestañas: título a la izquierda; controles propios de la pestaña y filtros a la derecha
@@ -256,7 +262,7 @@ function kpis(box, A, B, P, desdeDatos){
 function estadoClientes(p){
   const ref = INFO.hasta, e = cached("est|" + JSON.stringify([p, ref]), () => rpc("demanda_estado_clientes", { p, ref }));
   if (!e.data) return { loading:e.loading, error:e.error, L:[], map:new Map() };
-  const L = e.data.map(x => ({ ...x, importe_12m: x.importe_12m == null ? 0 : +x.importe_12m, intervalo: x.intervalo == null ? null : +x.intervalo }));
+  const L = e.data.map(x => ({ ...x, importe_12m: x.importe_12m == null ? 0 : +x.importe_12m }));
   return { L, map:new Map(L.map(x => [x.cliente_id, x])) };
 }
 function tarjetasEstado(box, est){
@@ -280,12 +286,11 @@ function tarjetasEstado(box, est){
   const xb = el("button","btn small","Cerrar"); xb.type = "button"; xb.addEventListener("click", () => { S.estado = null; render(); }); hd.append(xb); card.append(hd);
   const max = 25, todo = S.verTodo.has("est"), vis = todo ? arr : arr.slice(0, max);
   const w = el("div","tblwrap inc-miniwrap"), tb = el("table","tbl dem-tbl"); w.append(tb);
-  const hr = el("tr"); for (const [h, n] of [["Cliente"],["Agente"],["Último pedido",1],["Pedidos",1],["Intervalo habitual (días)",1],["Días sin comprar",1],["€/año",1]]) hr.append(el("th", n ? "n" : null, h));
+  const hr = el("tr"); for (const [h, n] of [["Cliente"],["Agente"],["Última compra",1],["Días sin comprar",1],["€/año",1]]) hr.append(el("th", n ? "n" : null, h));
   tb.createTHead().append(hr); const tbody = el("tbody"); tb.append(tbody);
   for (const x of vis){
     const tr = el("tr","dem-fila"); tr.title = "Ver su evolución mensual";
-    tr.append(el("td",null, `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`), el("td",null, x.agente || "(sin agente)"), el("td","n", fec(x.ultimo)), el("td","n", nf(x.pedidos)),
-      el("td","n", x.intervalo == null ? "" : x.intervalo.toLocaleString("es-ES", { maximumFractionDigits:1 })), el("td","n", nf(x.dias)), el("td","n", eur(x.importe_12m)));
+    tr.append(el("td",null, `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`), el("td",null, x.agente || "(sin agente)"), el("td","n", fec(x.ultimo)), el("td","n", nf(x.dias)), el("td","n", eur(x.importe_12m)));
     tr.addEventListener("click", () => detalle("cliente", x.cliente_id, `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`));
     tbody.append(tr);
   }
@@ -336,7 +341,7 @@ function acumula(s){ const a = Array(13).fill(0), b = Array(13).fill(0); for (le
 // Sin selección = todo marcado. Desmarcar uno deja «todos menos ese»; «Seleccionar todo» vuelve a todos.
 function ddTodos(k, label, opts, abierto){
   const id = "dem-" + k, ui = ctx.ui, sel = S.f[k], ning = sel.length === 1 && sel[0] === NINGUNO;
-  const total = abierto ? opts.filter(o => o.v !== "__").length : (C.get("opt|" + k) || {}).data?.filter(x => x.clave != null).length || 0;
+  const total = abierto ? opts.filter(o => o.v !== "__").length : (C.get(optKey(k)) || {}).data?.filter(x => x.clave != null).length || 0;
   const txt = !sel.length ? "Todos" : ning ? "Ninguno" : sel.length === 1 ? etiqueta(k, sel[0], nombreDe(k, sel[0]) || (opts.find(o => o.v === sel[0]) || {}).l)
     : total && sel.length > total / 2 ? `Todos menos ${total - sel.length}` : `${sel.length} seleccionados`;
   const w = el("div","dd"), b = el("button","btn ddb" + (sel.length ? " on" : ""), `${label}: ${txt}`); b.type = "button"; b.title = b.textContent;
@@ -550,7 +555,7 @@ function tabCartera(box, cont){
   if (S.csel) pedidosCartera(cont, L, hoy);
   cont.append(el("p","hint", "Datos de la hoja CarteraPendiente del Excel Diario_Demanda_Cartera (la misma cartera de la ficha del cliente del CRM). Importe = importe pendiente de servir. " +
     "Vencida: líneas cuya fecha de entrega solicitada por el cliente es anterior a hoy. «Meses según» reparte la cartera por la fecha de entrega solicitada o por la fecha del pedido. " +
-    "Agente, UEN, familia, producto y cliente salen de la línea de cartera; grupo de cliente, delegado, zona, país y provincia, del último pedido del cliente en el diario de pedidos."));
+    "UEN, familia, producto y cliente salen de la línea de cartera; agente y delegado, los asignados hoy al cliente; grupo de cliente, país y provincias, del último pedido del cliente en el diario de pedidos."));
 }
 
 // Tabla de grupos de cliente de la cartera: barra (vencida en rojo), cartera, % del total, % acumulado y vencida
@@ -730,7 +735,7 @@ async function cargarFichero(file, msg, inp){
   try{
     set("Leyendo el fichero…"); inp.disabled = true;
     // solo las dos hojas que se usan: el fichero completo pesa mucho y puede agotar la memoria del navegador
-    const wb = XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true, cellFormula:false, sheets:["AC.Pedidos","CarteraPendiente"] });
+    const wb = XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true, cellFormula:false, sheets:["AC.Pedidos","CarteraPendiente","ClienteConPais"] });
     const ws = wb.Sheets["AC.Pedidos"]; if (!ws) throw new Error("El fichero no tiene la hoja AC.Pedidos.");
     const R = XLSX.utils.sheet_to_json(ws, { defval:null, raw:true }).filter(r => r.CREATEDDATETIME && !isNaN(new Date(r.CREATEDDATETIME)));
     if (!R.length) throw new Error("La hoja AC.Pedidos no tiene líneas con fecha.");
@@ -741,7 +746,7 @@ async function cargarFichero(file, msg, inp){
       ancho:N(r.BANWIDTH), alto:N(r.BANHEIGHT), descripcion:Sx(r.NAME), cliente_id:Sx(r.CUSTACCOUNT), cliente_nombre:Sx(r.SALESNAME), cantidad:N(r.QTYORDERED), importe:N(r.LINEAMOUNT), moneda:Sx(r.CURRENCYCODE),
       grupo_comercial:Sx(r.SALESGROUP), grupo_comercial_nombre:Sx(r["Desc. SALESGROUP"]), pedido_cliente:Sx(r.PURCHORDERFORMNUM), modo_entrega:Sx(r.DLVMODE), provincia_envio_cod:Sx(r.DELIVERYCOUNTY),
       pais_envio_cod:Sx(r.DELIVERYCOUNTRYREGIONID), uen:Sx(r.UEN), familia:Sx(r.FAMILIA), producto:Sx(r.PRODUCTO), articulo_nombre:Sx(r.ITEMNAME), origen:Sx(r.ORIGEN), zona:Sx(r.Zona),
-      pais:Sx(r.PAIS) ? Sx(r.PAIS).toUpperCase() : null, provincia_envio:Sx(r["PROVINCIA ENVIO"]), tipo_cliente:Sx(r.SHOPGROUPID), cliente_alta:TS(r["DATECREATED CUSTOMER"]), delegado:Sx(r.Delegado),
+      pais:Sx(r.PAIS) ? Sx(r.PAIS).toUpperCase() : null, provincia_envio:Sx(r["PROVINCIA ENVIO"]), tipo_cliente:Sx(r.SHOPGROUPID), cliente_alta:TS(r["DATECREATED CUSTOMER"]), delegado:Sx(r.Delegados ?? r.Delegado),
       provincia_cliente:Sx(r["PROVINCIA cliente"]), top:String(r.TOP) === "1" }));
     const imp = Math.round(rows.reduce((s,r) => s + (r.importe || 0), 0)*100)/100;
     const ultima = rows.reduce((m,r) => r.fecha > m ? r.fecha : m, "");
@@ -775,7 +780,29 @@ async function cargarFichero(file, msg, inp){
       for (let i = 0; i < kr.length; i += 500){ const r = await sb.schema("ax").from("cartera_pendiente").insert(kr.slice(i, i+500).map(x => Object.assign({ carga_id:cc.data.id }, x))); if (r.error) throw r.error; }
       const dc = await sb.schema("ax").from("cartera_pendiente").delete().neq("carga_id", cc.data.id); if (dc.error) throw dc.error;
     }
-    set(`Hecho: ${rows.length.toLocaleString("es-ES")} líneas de ${y} cargadas${wc ? " y cartera pendiente actualizada" : ""}.`); toast("Datos de la demanda actualizados");
+    // Agente asignado a cada cliente (hoja ClienteConPais): se sustituye entera
+    const wa = wb.Sheets["ClienteConPais"]; let nAg = 0;
+    if (wa){
+      paso = "actualizar el agente de los clientes";
+      const A0 = XLSX.utils.sheet_to_json(wa, { defval:null, raw:true });
+      const cols = A0.length ? Object.keys(A0[0]) : [];
+      const col = re => cols.find(c => re.test(String(c).trim()));   // cabeceras por nombre, sin depender de la posición
+      const cAcc = col(/^ACCOUNT/i), cAg = col(/^SALESGROUP$/i), cAgN = col(/^NAME_SALESGROUP$/i), cRep = col(/^SALESREP$/i), cShop = col(/^SHOPGROUPID$/i),
+            cPais = col(/^NAME2$/i), cAmb = col(/^DESCRIPCI/i), cProv = col(/^PROVINCIA/i);
+      if (!cAcc || !cAg) throw new Error("la hoja ClienteConPais no tiene las columnas ACCOUNTNUM y SALESGROUP");
+      const vistos = new Set(), ar = [];
+      for (const r of A0){ const id = Sx(r[cAcc]); if (!id || vistos.has(id)) continue; vistos.add(id);
+        ar.push({ cliente_id:id, agente:Sx(r[cAg]), agente_nombre:cAgN ? Sx(r[cAgN]) : null, comercial:cRep ? Sx(r[cRep]) : null, tipo_cliente:cShop ? Sx(r[cShop]) : null,
+          pais:cPais && Sx(r[cPais]) ? Sx(r[cPais]).toUpperCase() : null, ambito:cAmb ? Sx(r[cAmb]) : null, provincia:cProv ? Sx(r[cProv]) : null }); }
+      if (ar.length){
+        set("Actualizando el agente de los clientes…");
+        const ca = await sb.schema("core").from("cargas").insert({ tipo:"clientes_agente", fichero:file.name, periodo:String(y), filas:ar.length, fecha_datos:new Date(file.lastModified || Date.now()).toISOString(), notas:"Carga desde la app" }).select("id").single(); if (ca.error) throw ca.error;
+        for (let i = 0; i < ar.length; i += 500){ const r = await sb.schema("ax").from("clientes_agente").upsert(ar.slice(i, i+500).map(x => Object.assign({ carga_id:ca.data.id }, x)), { onConflict:"cliente_id" }); if (r.error) throw r.error; }
+        const da = await sb.schema("ax").from("clientes_agente").delete().neq("carga_id", ca.data.id); if (da.error) throw da.error;
+        nAg = ar.length;
+      }
+    }
+    set(`Hecho: ${rows.length.toLocaleString("es-ES")} líneas de ${y} cargadas${wc ? ", cartera pendiente actualizada" : ""}${nAg ? ` y agente de ${nAg.toLocaleString("es-ES")} clientes` : ""}.`); toast("Datos de la demanda actualizados");
     limpiarCache(); render();
   } catch(e){
     console.error(e);
