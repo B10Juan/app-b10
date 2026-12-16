@@ -4,7 +4,7 @@
 // mensual con barras, panel «Para revisar» y ranking por agentes, grupos de cliente, clientes, UEN y familias.
 // Al pulsar una fila del ranking se abre su evolución mensual con el diseño de Cierres (mensual y acumulado).
 // Los cálculos se hacen en la base de datos (migraciones 62-64); aquí solo se pintan.
-// Filtro «Zona comercial» (migración 65): zona del maestro Comercial › Maestro datos según la provincia de entrega.
+// Filtro «Zona comercial» (migraciones 65 y 66): zona del maestro Comercial › Maestro datos según la provincia o el CP de entrega.
 // La carga del Excel Diario_Demanda_Cartera (pedidos y cartera pendiente) es la misma de siempre.
 import { sb, ctx, render, nivel } from "../app.js";
 import { el, toast, exportarVista, dLong, parseKey, fmtM } from "../util.js";
@@ -730,6 +730,10 @@ function cargaBox(box, abierto){
 }
 const Sx = v => { if (v == null) return null; const s = String(v).trim(); return s && !["nan","Error","#N/A","None"].includes(s) ? s : null; };
 const N = v => { if (v == null || v === "") return null; const x = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
+// Columna del CP de la dirección de entrega (DELIVERYZIPCODE). Solo se envía si el Excel la trae: así la carga
+// sigue funcionando con los ficheros sin esa columna (y antes de ejecutar la migración 66).
+const colCP = filas => filas.length ? Object.keys(filas[0]).find(k => /^(DELIVERYZIPCODE|CP ENV[IÍ]O|ZIPCODE ENV[IÍ]O)$/i.test(String(k).trim())) : null;
+const conCP = (o, r, c) => { if (c) o.cp_envio = Sx(r[c]); return o; };
 const TS = v => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); if (isNaN(d)) return null; const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; };
@@ -743,13 +747,13 @@ async function cargarFichero(file, msg, inp){
     if (!R.length) throw new Error("La hoja AC.Pedidos no tiene líneas con fecha.");
     const cuenta = {}; for (const r of R){ const a = new Date(r.CREATEDDATETIME).getFullYear(); cuenta[a] = (cuenta[a] || 0) + 1; }
     y = +Object.entries(cuenta).sort((a,b) => b[1] - a[1])[0][0];   // el año con más líneas (no el máximo: una fecha errónea no cambia el año)
-    const otros = Object.entries(cuenta).filter(([a]) => +a !== y);
-    const rows = R.filter(r => new Date(r.CREATEDDATETIME).getFullYear() === y).map(r => ({ anio_fichero:y, fecha:TS(r.CREATEDDATETIME), pedido:Sx(r.SALESID), linea:N(r.LINENUM), articulo_id:Sx(r.ITEMID), config_id:Sx(r.CONFIGID), talla_id:Sx(r.INVENTSIZEID),
+    const otros = Object.entries(cuenta).filter(([a]) => +a !== y), cCP = colCP(R);
+    const rows = R.filter(r => new Date(r.CREATEDDATETIME).getFullYear() === y).map(r => conCP({ anio_fichero:y, fecha:TS(r.CREATEDDATETIME), pedido:Sx(r.SALESID), linea:N(r.LINENUM), articulo_id:Sx(r.ITEMID), config_id:Sx(r.CONFIGID), talla_id:Sx(r.INVENTSIZEID),
       ancho:N(r.BANWIDTH), alto:N(r.BANHEIGHT), descripcion:Sx(r.NAME), cliente_id:Sx(r.CUSTACCOUNT), cliente_nombre:Sx(r.SALESNAME), cantidad:N(r.QTYORDERED), importe:N(r.LINEAMOUNT), moneda:Sx(r.CURRENCYCODE),
       grupo_comercial:Sx(r.SALESGROUP), grupo_comercial_nombre:Sx(r["Desc. SALESGROUP"]), pedido_cliente:Sx(r.PURCHORDERFORMNUM), modo_entrega:Sx(r.DLVMODE), provincia_envio_cod:Sx(r.DELIVERYCOUNTY),
       pais_envio_cod:Sx(r.DELIVERYCOUNTRYREGIONID), uen:Sx(r.UEN), familia:Sx(r.FAMILIA), producto:Sx(r.PRODUCTO), articulo_nombre:Sx(r.ITEMNAME), origen:Sx(r.ORIGEN), zona:Sx(r.Zona),
       pais:Sx(r.PAIS) ? Sx(r.PAIS).toUpperCase() : null, provincia_envio:Sx(r["PROVINCIA ENVIO"]), tipo_cliente:Sx(r.SHOPGROUPID), cliente_alta:TS(r["DATECREATED CUSTOMER"]), delegado:Sx(r.Delegados ?? r.Delegado),
-      provincia_cliente:Sx(r["PROVINCIA cliente"]), top:String(r.TOP) === "1" }));
+      provincia_cliente:Sx(r["PROVINCIA cliente"]), top:String(r.TOP) === "1" }, r, cCP));
     const imp = Math.round(rows.reduce((s,r) => s + (r.importe || 0), 0)*100)/100;
     const ultima = rows.reduce((m,r) => r.fecha > m ? r.fecha : m, "");
     if (!confirm(`El fichero tiene ${rows.length.toLocaleString("es-ES")} líneas de ${y} hasta el ${ultima.slice(8,10)}/${ultima.slice(5,7)}/${ultima.slice(0,4)} (${fmtM(imp,"EUR",0)}).` +
@@ -771,12 +775,12 @@ async function cargarFichero(file, msg, inp){
     const wc = wb.Sheets["CarteraPendiente"];
     if (wc){
       paso = "actualizar la cartera pendiente";
-      const K = XLSX.utils.sheet_to_json(wc, { defval:null, raw:true }).filter(r => r.SALESID);
-      const kr = K.map(r => ({ lote:Sx(r.INVENTTRANSID), pedido:Sx(r.SALESID), cliente_nombre:Sx(r.SALESNAME), cliente_id:Sx(r.CUSTACCOUNT), linea:N(r.LINENUM), articulo_id:Sx(r.ITEMID), config_id:Sx(r.CONFIGID), talla_id:Sx(r.INVENTSIZEID),
+      const K = XLSX.utils.sheet_to_json(wc, { defval:null, raw:true }).filter(r => r.SALESID), kCP = colCP(K);
+      const kr = K.map(r => conCP({ lote:Sx(r.INVENTTRANSID), pedido:Sx(r.SALESID), cliente_nombre:Sx(r.SALESNAME), cliente_id:Sx(r.CUSTACCOUNT), linea:N(r.LINENUM), articulo_id:Sx(r.ITEMID), config_id:Sx(r.CONFIGID), talla_id:Sx(r.INVENTSIZEID),
         descripcion:Sx(r.NAME), almacen:Sx(r.INVENTLOCATIONID), cantidad:N(r.SALESQTY), pendiente:N(r.REMAINSALESPHYSICAL), precio:N(r.SALESPRICE), dto:N(r.LINEDISC), dto_pct:N(r.LINEPERCENT), importe:N(r.LINEAMOUNT),
         moneda:Sx(r.CURRENCYCODE), fecha_pedido:TS(r.CREATEDDATETIME), fecha_entrega_solicitada: r.RECEIPTDATEREQUESTED && TS(r.RECEIPTDATEREQUESTED) ? TS(r.RECEIPTDATEREQUESTED).slice(0,10) : null, grupo_comercial:Sx(r.SALESGROUP),
         grupo_comercial_nombre:Sx(r["Desc. SALESGROUP"]), pedido_cliente:Sx(r.PURCHORDERFORMNUM), provincia_envio_cod:Sx(r.DELIVERYCOUNTY), pais_envio_cod:Sx(r.DELIVERYCOUNTRYREGIONID),
-        importe_pendiente:N(r["REMAIN LINEAMOUNT"]), uen:Sx(r.UEN), familia:Sx(r.FAMILIA), producto:Sx(r.PRODUCTO), articulo_nombre:Sx(r.ITEMNAME), origen:Sx(r.Origen) }));
+        importe_pendiente:N(r["REMAIN LINEAMOUNT"]), uen:Sx(r.UEN), familia:Sx(r.FAMILIA), producto:Sx(r.PRODUCTO), articulo_nombre:Sx(r.ITEMNAME), origen:Sx(r.Origen) }, r, kCP));
       set("Actualizando la cartera pendiente…");
       const cc = await sb.schema("core").from("cargas").insert({ tipo:"cartera", fichero:file.name, periodo:String(y), filas:kr.length, fecha_datos:new Date(file.lastModified || Date.now()).toISOString(), notas:"Carga desde la app" }).select("id").single(); if (cc.error) throw cc.error;
       for (let i = 0; i < kr.length; i += 500){ const r = await sb.schema("ax").from("cartera_pendiente").insert(kr.slice(i, i+500).map(x => Object.assign({ carga_id:cc.data.id }, x))); if (r.error) throw r.error; }
