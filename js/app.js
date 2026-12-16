@@ -12,6 +12,7 @@ import { renderRrhh, renderDatos } from "./modulos/rrhh.js";
 import { renderOrganigrama } from "./modulos/organigrama.js";
 import { renderVacaciones } from "./modulos/vacaciones.js";
 import { renderPresupuestos } from "./modulos/presupuestos.js";
+import { renderProyecciones } from "./modulos/proyecciones.js";
 import { renderCierres } from "./modulos/cierres.js";
 import { renderMargenes } from "./modulos/margenes.js";
 import { renderInventario } from "./modulos/inventario.js";
@@ -126,6 +127,7 @@ function drawPantalla(){
   else if (r.startsWith("crm-cliente/") && nivel("crm")) renderCrmFicha(app, r.slice("crm-cliente/".length));
   else if (r === "tesoreria-proveedores" && nivel("tesoreria_prov")) renderTesoreria(app);
   else if (r === "tesoreria-clientes" && nivel("tesoreria_cli")) renderTesoreriaClientes(app);
+  else if (r.startsWith("proyecci") && nivel("presupuestos")) renderProyecciones(app, r);
   else if (r.startsWith("presupuesto") && nivel("presupuestos")) renderPresupuestos(app, r);
   else if (r === "cierres" && nivel("cierres")) renderCierres(app, "internos");
   else if (r === "cierres-oficiales" && nivel("cierres")) renderCierres(app, "oficiales");
@@ -180,7 +182,8 @@ function estructuraMenu(r){
     { grupo:"finanzas", ic:"finanzas", txt:tituloArea("finanzas"), items:[
       m("Pagos a proveedores", "#tesoreria-proveedores", nivel("tesoreria_prov"), r === "tesoreria-proveedores", { sec:"Tesorería" }),
       m("Cobros de clientes", "#tesoreria-clientes", nivel("tesoreria_cli"), r === "tesoreria-clientes", { sec:"Tesorería" }),
-      m("Presupuestos", "#presupuestos", nivel("presupuestos"), r.startsWith("presupuesto")),
+      m("Presupuestos", "#presupuestos", nivel("presupuestos"), r.startsWith("presupuesto"), { sec:"Presupuestos" }),
+      m("Proyecciones", "#proyecciones", nivel("presupuestos"), r.startsWith("proyecci"), { sec:"Presupuestos" }),
       m("Cierres internos", "#cierres", nivel("cierres"), r === "cierres", { sec:"Cierres" }),
       m("Cierres oficiales", "#cierres-oficiales", nivel("cierres"), r === "cierres-oficiales", { sec:"Cierres" }),
       m("Márgenes por producto", "#margenes", nivel("margenes"), r === "margenes"),
