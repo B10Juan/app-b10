@@ -1794,3 +1794,12 @@ dialog.mz-dlgp h3{margin:14px 0 6px;font-size:15px}
 dialog.mz-dlgp select{border:1px solid var(--line-strong);border-radius:6px;padding:4px 8px;background:var(--surface-2);font:inherit;font-size:13.5px}
 dialog.mz-dlg .mz-form3{grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end}
 dialog.mz-dlg .mz-form3 select{padding:7px 10px}
+/* ---- Demanda › gráfico de los comparativos (16/12/2026) ---- */
+.dem-graf{position:relative;margin:4px 0 14px}
+.dem-graf .dem-tip{position:absolute;z-index:5;pointer-events:none;background:var(--surface,#fff);border:1px solid var(--line-strong,#ccc);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.12);padding:8px 10px;font-size:12.5px;line-height:1.5;min-width:200px;white-space:nowrap}
+.dem-graf .dem-tip b{display:block;margin-bottom:2px}
+.dem-graf .dem-tip i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.dem-graf .dem-tip i.c1{background:var(--dem-azul,#7A1F2B)} .dem-graf .dem-tip i.c0{background:#B9B2AB}
+.dem-graf .dem-tip .up{color:var(--arrive)} .dem-graf .dem-tip .down{color:var(--red)}
+.dem-graf .dem-hit{cursor:crosshair}
+.dem2 .dem-kpis.dem-kpis4{grid-template-columns:repeat(4,minmax(0,1fr))}
