@@ -1811,3 +1811,16 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .dem2 .dem-ley2{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin:2px 0 6px}
 .dem2 .dem-ley2 i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .dem2 .dem-graf{position:relative}
+/* Presupuestos › Proyecciones */
+.pry-tbl th.pry-anio{text-align:center;border-left:2px solid var(--line-strong)}
+.pry-tbl .pry-sep{border-left:2px solid var(--line-strong)}
+.pry-tbl td.pry-in input.pin{width:92px}
+.pry-tbl td.pry-in input.pin.pin-s{width:62px}
+.pry-tbl td.pry-her{color:var(--ink-3);font-style:italic}
+.pry-filtro{position:relative}
+.pry-filtro summary{list-style:none;cursor:pointer}
+.pry-filtro summary::-webkit-details-marker{display:none}
+.pry-fcaja{position:absolute;z-index:20;top:calc(100% + 4px);left:0;background:var(--surface,#fff);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:10px 14px;display:flex;gap:18px;min-width:320px}
+.pry-fcaja fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.pry-fcaja legend{font-weight:600;font-size:12px;color:var(--ink-2);margin-bottom:4px}
+.pry-fcaja label{font-size:13px;white-space:nowrap;cursor:pointer}
