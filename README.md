@@ -266,6 +266,11 @@ las facturas que esos asientos citan y la columna «Asiento vta inmueble» si ex
 comparativa N-1, con o sin la venta del inmueble), Balance, Fondo de maniobra y NOF, Capex, Deuda y financieros.
 Lógica de lectura y cálculo en `js/modulos/cierres_calc.js`; balance y pérdidas y ganancias según el PGC (modelo normal, por número de cuenta y signo) en `js/modulos/cierres_pgc.js` (ambos sin dependencias del navegador).
 Reglas de cuentas (`finanzas.cierre_reglas`): «mover» (000000001 → 768000000) y «tratar como» (692000006 como 629200006); al cargar, las cuentas sin estructura se proponen agrupar con la más parecida.
+v0.67.0 (16/12/2026, migración 71): Análisis de la demanda con dos apartados, «Comparativo N / N-1» (Inicio, Cartera, Clientes
+nuevos, Recuperados) y «Comparativo años anteriores» (años cerrados: etiquetas por año, barras horizontales mes × año, acumulado en
+líneas, tabla mes a mes y clientes perdidos con compras por año). Tabla resumen `comercial.demanda_mes` (pedidos sumados por año, mes,
+cliente y columnas de los filtros), que rehace `comercial.demanda_mes_refrescar(anio)` al subir los pedidos (app y Subir-Demanda.ps1);
+funciones `comercial.demanda_anios` y `comercial.demanda_perdidos_anios`.
 v0.66.0 (16/12/2026, migraciones 69 revisada y 70): pestañas «Clientes nuevos» y «Recuperados» (`comercial.demanda_clientes_nr`);
 gráfico de barras (mensual) y líneas (acumulado) en dos paneles en la ventana de comparativo, con importes al pasar el ratón.
 La migración 69 define ahora `comercial._where_sin_zona` y respeta el envoltorio `_where` con la zona comercial (migraciones
