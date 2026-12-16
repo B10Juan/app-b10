@@ -30,7 +30,7 @@ const ESTADOS = [["riesgo","En riesgo","Más de 6 meses sin comprar"],
 const ETQ = { activo:["Activo","ok"], riesgo:["En riesgo","riesgo"], inactivo:["Inactivo","inactivo"], perdido:["Perdido","perdido"], nuevo:["Nuevo","nuevo"], recuperado:["Recuperado","nuevo"] };
 const PORTES = /\bportes?\b/i;   // familias de portes: fuera del ranking de familias (si existen en los datos)
 
-const S = { tab:"inicio", per:"acum", desde:"", hasta:"", f:Object.fromEntries(FILTROS.map(([k]) => [k, []])),
+const S = { sec:"n1", tab:"inicio", per:"acum", desde:"", hasta:"", f:Object.fromEntries(FILTROS.map(([k]) => [k, []])),
   med:"imp", cfecha:"entrega", csel:null, cabiertos:new Set(), mas:false, grp:"agente", abiertas:new Set(), estado:null, verTodo:new Set(), msg:null };
 const C = new Map();   // caché de consultas
 let INFO = null, infoLoading = false;
@@ -144,20 +144,25 @@ export function renderDemanda(app){
   if (INFO.error){ box.append(el("p","err-msg","No se han podido leer los pedidos: " + INFO.error)); cargaBox(box, true); return; }
   if (!INFO.anios.length){ box.append(el("div","card empty","Todavía no hay pedidos cargados. Sube el Excel Diario_Demanda_Cartera de un año.")); cargaBox(box, true); return; }
 
-  // Pestañas (Objetivos llegará más adelante) y acciones
-  const nav = el("nav","tabs");
+  // Apartados (arriba) y acciones; debajo, las pestañas del apartado N / N-1
+  const nav = el("nav","tabs dem-secs");
+  for (const [k, t] of [["n1","Comparativo N / N-1"],["anios","Comparativo años anteriores"]]){
+    const a = el("a",null,t); a.href = "#demanda"; if (S.sec === k) a.setAttribute("aria-current","page");
+    a.addEventListener("click", e => { e.preventDefault(); S.sec = k; ctx.ui.dd = null; render(); }); nav.append(a);
+  }
+  const nav2 = el("nav","tabs dem-subtabs");
   for (const [k, t] of [["inicio","Inicio"],["cartera","Cartera"],["nuevos","Clientes nuevos"],["recuperados","Recuperados"]]){
     const a = el("a",null,t); a.href = "#demanda"; if (S.tab === k) a.setAttribute("aria-current","page");
-    a.addEventListener("click", e => { e.preventDefault(); S.tab = k; ctx.ui.dd = null; render(); }); nav.append(a);
+    a.addEventListener("click", e => { e.preventDefault(); S.tab = k; ctx.ui.dd = null; render(); }); nav2.append(a);
   }
   const cont = el("div","inc-cont");
   const ex = el("button","btn small","Exportar a Excel"); ex.type = "button"; ex.style.marginLeft = "auto";
-  if (prodSel() && S.tab === "inicio"){
+  if (prodSel() && (S.tab === "inicio" || S.sec === "anios")){
     const md = el("div","seg dem-med"); md.title = "Ver el cuadro de los productos filtrados en importe o en unidades";
     for (const [k, t] of [["imp","Importe (€)"],["uds","Unidades"]]){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String((S.med === "uds") === (k === "uds"))); b.addEventListener("click", () => { S.med = k; render(); }); md.append(b); }
     ex.style.marginLeft = ""; md.style.marginLeft = "auto"; nav.append(md);
   }
-  ex.addEventListener("click", () => exportarVista(cont, S.tab === "cartera" ? `Cartera ${fec(hoyK())}` : `Demanda ${periodo().txt.replace(/\//g, "-")}`)); nav.append(ex);
+  ex.addEventListener("click", () => exportarVista(cont, S.sec === "anios" ? "Demanda años anteriores" : S.tab === "cartera" ? `Cartera ${fec(hoyK())}` : `Demanda ${periodo().txt.replace(/\//g, "-")}`)); nav.append(ex);
   if (puedeEd()){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
     const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.title = "Subir el fichero Diario_Demanda_Cartera de un año (pedidos y cartera pendiente)"; up.addEventListener("click", () => inp.click());
@@ -165,8 +170,10 @@ export function renderDemanda(app){
     nav.append(up, inp);
   }
   box.append(nav);
+  if (S.sec === "n1") box.append(nav2);
   if (!S.msg) S.msg = el("p","hint upmsg");
   box.append(S.msg);
+  if (S.sec === "anios"){ tabAnios(box, cont); cargaBox(box); return; }
   if (S.tab === "cartera"){ tabCartera(box, cont); cargaBox(box); return; }
   if (S.tab === "nuevos" || S.tab === "recuperados"){ tabClientesNR(box, cont, S.tab); return; }
   tabInicio(box, cont);
@@ -713,10 +720,10 @@ function pedidosCartera(box, L, hoy){
 }
 
 // ---------- Detalle: evolución mensual de un agente, grupo, cliente, UEN o familia (diseño de Cierres) ----------
-async function detalle(fk, clave, lab, extra){
+async function detalle(fk, clave, lab, extra, opt){
   const conUds = fk === "producto" || prodSel();
   DLG_UDS = conUds ? S.med === "uds" : false;
-  const P = periodo(), Y = P.Y, Yp = Y - 1, U = INFO.hasta, actual = Y === +U.slice(0,4), H = actual ? +U.slice(5,7) : 12;
+  const Y = (opt && opt.Y) || periodo().Y, Yp = Y - 1, U = INFO.hasta, actual = Y === +U.slice(0,4), H = actual ? +U.slice(5,7) : 12;
   const parcial = actual && +U.slice(8,10) < diasMes(Y, H), tipo = ETIQ_F[fk] || "";
   let dlg = document.getElementById("dlgDemDet"); if (dlg) dlg.remove();
   dlg = el("dialog","cie-dlg dem-dlg"); dlg.id = "dlgDemDet"; dlg.style.maxWidth = "1400px"; document.body.append(dlg);
@@ -886,6 +893,8 @@ async function cargarFichero(file, msg, inp){
       const d = await sb.schema("ax").from("pedidos_venta_diario").delete().eq("anio_fichero", y).eq("anio", y).eq("mes", m).neq("carga_id", nuevaCarga); if (d.error) throw d.error; }
     const d0 = await sb.schema("ax").from("pedidos_venta_diario").delete().eq("anio_fichero", y).neq("carga_id", nuevaCarga); if (d0.error) throw d0.error;
     nuevaCarga = null;   // a partir de aquí ya no se deshace: los pedidos están cargados
+    paso = "actualizar el resumen mensual"; set(`Actualizando el resumen mensual de ${y}…`);
+    { const rr = await sb.schema("comercial").rpc("demanda_mes_refrescar", { p_anio:y }); if (rr.error){ console.error(rr.error); toast("No se ha podido actualizar el resumen mensual (¿falta la migración 71?). El resto de la carga sigue."); } }
     const wc = wb.Sheets["CarteraPendiente"];
     if (wc){
       paso = "actualizar la cartera pendiente";
@@ -932,3 +941,123 @@ async function cargarFichero(file, msg, inp){
   }
   inp.disabled = false; inp.value = "";
 }
+
+// ================= Comparativo años anteriores =================
+// Años cerrados (sin el año en curso), hasta los cuatro últimos con datos. Lee la tabla resumen comercial.demanda_mes
+// (migración 71). Mismos filtros que el apartado N / N-1. Clientes perdidos con el mismo criterio (más de 2 años sin comprar).
+const RAMPA = ["#DDB0B7","#C07A86","#A2495A","#7A1F2B"];   // del año más antiguo (claro) al más reciente (granate)
+function tabAnios(box, cont){
+  const Uy = +INFO.hasta.slice(0,4), anios = INFO.anios.filter(a => a < Uy).slice(-4), col = a => RAMPA[RAMPA.length - anios.length + anios.indexOf(a)];
+  const tit = el("div","dem-tit"); tit.append(el("h2",null,"Comparativo años anteriores · B10"));
+  tit.append(el("p",null, anios.length ? `Años cerrados ${anios[0]} – ${anios[anios.length - 1]}` + (anios.length < 4 ? ` (no hay pedidos cargados antes de ${anios[0]})` : "") : "Todavía no hay años cerrados"));
+  cabeceraFiltros(box, tit, el("div","dem-fil"));
+  box.append(cont);
+  if (anios.length < 2){ cont.append(el("div","card empty","Hace falta al menos dos años cerrados para comparar.")); return; }
+  const p = params(), uds = UDS(), fmtv = v => uds ? `${nf(v) || 0} uds` : eurT(v), un = uds ? " uds" : " €";
+  const e = cached("anios|" + JSON.stringify([p, anios]), () => rpc("demanda_anios", { p, anios }));
+  if (e.error){ cont.append(el("p","err-msg","No se ha podido calcular: " + errTxt(e.error) + (/function|does not exist/i.test(errTxt(e.error)) ? ". ¿Está ejecutada la migración 71 en Supabase?" : ""))); return; }
+  if (!e.data){ cont.append(el("div","card empty","Calculando…")); return; }
+  const V = {}, CL = {}; for (const a of anios){ V[a] = Array(13).fill(0); CL[a] = 0; }
+  for (const r of e.data){ if (!V[r.anio]) continue; V[r.anio][+r.mes] = uds ? +(r.unidades || 0) : +r.importe; if (+r.mes === 0) CL[r.anio] = +r.clientes; }
+  // Etiquetas: un año por tarjeta, con la variación frente al anterior
+  const k = el("div","dem-kpis"); k.style.gridTemplateColumns = `repeat(${anios.length},minmax(0,1fr))`;
+  anios.forEach((a, i) => { const pa = anios[i - 1];
+    k.append(kpi(`${uds ? "Unidades" : "Pedidos"} ${a}`, fmtv(V[a][0]), delta(pa ? varf(V[a][0], V[pa][0]) : null, `${nf(CL[a]) || 0} clientes con compra${pa ? ` (${CL[a] >= CL[pa] ? "+" : ""}${nf(CL[a] - CL[pa]) || 0})` : ""}`), i === anios.length - 1 ? "dem-k1" : null)); });
+  cont.append(k);
+  // Gráficos: barras horizontales por mes y año; acumulado en líneas
+  const g = el("div","dem-g2 dem-g2eq"); cont.append(g);
+  const c1 = el("div","card dem-card"); g.append(c1); c1.append(el("h3",null,"Evolución mensual"), leyendaAnios(anios, col), barrasAnios(V, anios, col, fmtv));
+  const c2 = el("div","card dem-card"); g.append(c2); c2.append(el("h3",null,"Acumulado desde enero"), leyendaAnios(anios, col), lineasAnios(V, anios, col, fmtv, un));
+  // Tabla mes a mes (para leer las cifras y exportarlas)
+  const tc = el("div","card dem-card"); cont.append(tc); tc.append(el("h3",null,"Mes a mes"));
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-estrecha"); w.append(t);
+  const hr = el("tr"); hr.append(el("th",null, uds ? "Unidades" : "Pedidos (€)")); for (let m = 1; m <= 12; m++) hr.append(el("th","n", MESES[m - 1])); hr.append(el("th","n cie-acu","Total")); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  anios.forEach((a, i) => { const tr = el("tr","wk"); tr.append(el("td",null,String(a))); for (let m = 1; m <= 12; m++) tr.append(el("td","n", eur(V[a][m]))); tr.append(el("td","n cie-acu", eur(V[a][0]))); tb.append(tr);
+    const pa = anios[i - 1]; if (pa){ const tv = el("tr"); tv.append(el("td",null,`Variación ${a} / ${pa}`));
+      for (const m of [1,2,3,4,5,6,7,8,9,10,11,12,0]){ const v = varf(V[a][m], V[pa][m]); tv.append(el("td","n" + (m === 0 ? " cie-acu" : "") + (v == null ? "" : v > 0.0005 ? " up" : v < -0.0005 ? " down" : ""), v == null ? "" : (v > 0 ? "+" : "") + pctf(v))); }
+      tb.append(tv); } });
+  tc.append(w);
+  // Clientes perdidos para recuperar
+  perdidosAnios(cont, p, anios, col);
+  cont.append(el("p","hint", `Años cerrados (sin ${Uy}). Pedidos por fecha de creación de la línea; las anulaciones restan. Agente y delegado: los asignados hoy al cliente. ` +
+    "Clientes perdidos: más de 2 años sin comprar desde su última compra (mismo criterio que el apartado N / N-1)."));
+}
+function leyendaAnios(anios, col){ const d = el("div","dem-ley2"); for (const a of anios){ const s = el("span"); const i = el("i"); i.style.background = col(a); s.append(i, document.createTextNode(String(a))); d.append(s); } return d; }
+// Ventanita al pasar el ratón: f(elemento) devuelve las líneas a mostrar o null
+function conTooltip(w, f){
+  const tip = el("div","dem-tip"); tip.hidden = true; w.append(tip);
+  w.addEventListener("mousemove", ev => { const r = ev.target.closest && ev.target.closest("[data-tip]"); const c = r && f(r); if (!c){ tip.hidden = true; return; }
+    tip.textContent = ""; tip.append(...c); tip.hidden = false;
+    const bx = w.getBoundingClientRect(); let x = ev.clientX - bx.left + 14; if (x + 240 > bx.width) x = ev.clientX - bx.left - 250; tip.style.left = x + "px"; tip.style.top = (ev.clientY - bx.top + 14) + "px"; });
+  w.addEventListener("mouseleave", () => { tip.hidden = true; });
+}
+function lineaTip(color, texto){ const d = el("div"); const i = el("i"); i.style.background = color; d.append(i, document.createTextNode(texto)); return d; }
+// Barras horizontales: una fila por mes y, dentro, una barra por año
+function barrasAnios(V, anios, col, fmtv){
+  const W = 620, L = 44, R = 16, bh = 7, gap = 2, fila = anios.length * (bh + gap) + 10, top = 8, alto = top + 12 * fila + 26;
+  const { st, tp:max } = escala(Math.max(...anios.flatMap(a => V[a].slice(1)))), pw = W - L - R - 14;
+  let s = "";
+  for (let v = 0; v <= max + 1e-9; v += st){ const x = L + pw * v / max; s += `<line x1="${x}" x2="${x}" y1="${top}" y2="${top + 12 * fila}" stroke="var(--line,#E6E1DB)"/><text x="${x}" y="${top + 12 * fila + 16}" text-anchor="middle" font-size="11" fill="var(--ink-2,#555)">${kfm(v)}</text>`; }
+  for (let m = 1; m <= 12; m++){ const y0 = top + (m - 1) * fila + 5;
+    s += `<text x="${L - 8}" y="${y0 + (anios.length * (bh + gap)) / 2 + 3}" text-anchor="end" font-size="11.5" font-weight="700" fill="var(--ink,#222)">${MESES[m - 1]}</text>`;
+    anios.forEach((a, i) => { const v = Math.max(0, V[a][m]); s += `<rect x="${L}" y="${y0 + i * (bh + gap)}" width="${v / max * pw}" height="${bh}" rx="3" fill="${col(a)}"/>`; });
+    s += `<rect data-tip="1" data-m="${m}" x="0" y="${y0 - 4}" width="${W}" height="${fila}" fill="transparent"/>`; }
+  const w = el("div","dem-graf"); w.innerHTML = `<svg viewBox="0 0 ${W} ${alto}" width="100%" style="display:block" role="img" aria-label="Pedidos por mes y año (las cifras están en la tabla Mes a mes)">${s}</svg>`;
+  conTooltip(w, r => { const m = +r.dataset.m; return [el("b",null, MESES_L[m - 1][0].toUpperCase() + MESES_L[m - 1].slice(1)), ...anios.slice().reverse().map(a => lineaTip(col(a), `${a}: ${fmtv(V[a][m])}`))]; });
+  return w;
+}
+// Acumulado desde enero: una línea por año (el más reciente, granate y continuo)
+function lineasAnios(V, anios, col, fmtv, un){
+  const W = 620, L = 62, R = 16, top = 14, h = 12 * (anios.length * 9 + 10) - 6, alto = top + h + 28, pw = W - L - R, cw = pw / 12;
+  const C = {}; for (const a of anios){ C[a] = [0]; for (let m = 1; m <= 12; m++) C[a][m] = C[a][m - 1] + V[a][m]; }
+  const { st, tp } = escala(Math.max(...anios.map(a => C[a][12])));
+  const y = v => top + h - Math.max(0, v) / tp * h;
+  let s = "";
+  for (let v = 0; v <= tp + 1e-9; v += st) s += `<line x1="${L}" x2="${L + pw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line,#E6E1DB)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--ink-2,#555)">${kfm(v)}</text>`;
+  for (let m = 1; m <= 12; m++) s += `<text x="${L + (m - 0.5) * cw}" y="${top + h + 18}" text-anchor="middle" font-size="11" fill="var(--ink-2,#555)">${MESES[m - 1]}</text>`;
+  const ey = {}; let prev = -1e9;   // posición de las etiquetas finales, separadas al menos 14 px
+  for (const a of anios.slice().sort((p, q) => C[q][12] - C[p][12])){ ey[a] = Math.max(y(C[a][12]) - 8, prev + 14); prev = ey[a]; }
+  anios.forEach((a, i) => { const ult = i === anios.length - 1, pts = Array.from({ length:12 }, (_, k) => `${L + (k + 0.5) * cw},${y(C[a][k + 1])}`).join(" ");
+    s += `<polyline points="${pts}" fill="none" stroke="${col(a)}" stroke-width="${ult ? 3 : 2.2}"/>`;
+    s += `<text x="${L + 11.5 * cw - 10}" y="${ey[a]}" text-anchor="end" font-size="11" font-weight="${ult ? 700 : 400}" fill="var(--ink-2,#555)">${a}: ${kfm(C[a][12])}${un}</text>`; });
+  for (let m = 1; m <= 12; m++) s += `<rect data-tip="1" data-m="${m}" x="${L + (m - 1) * cw}" y="${top}" width="${cw}" height="${h}" fill="transparent"/>`;
+  const w = el("div","dem-graf"); w.innerHTML = `<svg viewBox="0 0 ${W} ${alto}" width="100%" style="display:block" role="img" aria-label="Acumulado desde enero por año">${s}</svg>`;
+  conTooltip(w, r => { const m = +r.dataset.m; return [el("b",null, `Acumulado a fin de ${MESES[m - 1].toLowerCase()}`), ...anios.slice().reverse().map(a => lineaTip(col(a), `${a}: ${fmtv(C[a][m])}`))]; });
+  return w;
+}
+const escala = mx => { mx = Math.max(1, mx); const pot = Math.pow(10, Math.floor(Math.log10(mx))), q = mx / pot, st = (q <= 2 ? 0.5 : q <= 5 ? 1 : 2) * pot; return { st, tp: Math.ceil(mx / st) * st }; };
+const kfm = v => { const x = Math.abs(v); return x >= 1e6 ? (v/1e6).toLocaleString("es-ES",{ maximumFractionDigits:2 }) + " M" : x >= 1e3 ? Math.round(v/1e3).toLocaleString("es-ES") + " k" : Math.round(v).toLocaleString("es-ES"); };
+// Clientes perdidos con lo que compraron cada año
+function perdidosAnios(cont, p, anios, col){
+  const ref = INFO.hasta, e = cached("perd|" + JSON.stringify([p, ref, anios]), () => rpc("demanda_perdidos_anios", { p, ref, anios }));
+  const card = el("div","card dem-card dem-rank"); cont.append(card);
+  const hd = el("div","dem-ch"), ht = el("div"), ex = el("button","btn small","Exportar a Excel"); ex.type = "button";
+  ht.append(el("h3",null,"Clientes perdidos para recuperar"), el("p","dem-sub", `Más de 2 años sin comprar a ${fec(ref)} · ordenados por lo que compraron en ${anios[0]}–${anios[anios.length - 1]} · pulsa uno para ver su evolución`));
+  hd.append(ht, ex); card.append(hd);
+  if (e.error){ card.append(el("p","err-msg","No se ha podido calcular: " + errTxt(e.error))); return; }
+  if (!e.data){ card.append(el("div","empty","Calculando…")); return; }
+  const L = e.data.map(x => ({ ...x, total:+x.total || 0, importe_12m:+x.importe_12m || 0, pa:x.por_anio || {} })).filter(x => x.total > 0.5 || x.importe_12m > 0.5).sort((a, b) => b.total - a.total || b.importe_12m - a.importe_12m);
+  const tot = L.reduce((s, x) => s + x.total, 0);
+  card.querySelector(".dem-sub").textContent += ` · ${nf(L.length) || 0} clientes · ${eurT(tot)}`;
+  if (!L.length){ card.append(el("p","hint","No hay clientes perdidos con estos filtros.")); return; }
+  const id = "perd", max = 25, todo = S.verTodo.has(id), vis = todo ? L : L.slice(0, max), tope = Math.max(1, ...L.map(x => x.total));
+  const t = el("table","tbl dem-tbl dem-rk"), hr = el("tr");
+  for (const [h, n] of [["Cliente"],["Agente"],["Grupo"],["País"],["Última compra",1],["Meses sin comprar",1]]) hr.append(el("th", n ? "n" : null, h));
+  for (const a of anios) hr.append(el("th","n", String(a)));
+  hr.append(el("th","dem-barh"), el("th","n","Total")); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  for (const x of vis){
+    const lab = `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`, tr = el("tr","dem-fila"); tr.title = "Ver su evolución mensual";
+    tr.append(el("td","dem-nom", lab), el("td",null, x.agente || "(sin agente)"), el("td",null, x.tipo_cliente || ""), el("td",null, x.pais || ""), el("td","n", fec(x.ultimo)), el("td","n", nf(Math.round((x.dias || 0) / 30.4))));
+    for (const a of anios){ const v = +(x.pa[a] || 0); tr.append(el("td","n dem-ant", v ? eur(v) : "")); }
+    const bc = el("td","dem-bar"), tk = el("span","trk"); let acc = 0;
+    for (const a of anios){ const v = Math.max(0, +(x.pa[a] || 0)); const f = el("i"); f.style.left = (acc / tope * 100) + "%"; f.style.width = (v / tope * 100) + "%"; f.style.background = col(a); f.style.borderRadius = "0"; tk.append(f); acc += v; }
+    bc.append(tk); tr.append(bc, el("td","n dem-cur", eur(x.total)));
+    tr.addEventListener("click", () => detalle("cliente", x.cliente_id, lab, null, { Y: anios[anios.length - 1] })); tb.append(tr);
+  }
+  const w = el("div","tblwrap dem-rkw"); w.append(t); card.append(w);
+  ex.addEventListener("click", () => exportarVista(w, "Clientes perdidos para recuperar"));
+  if (L.length > max){ const b = el("button","btn small dem-vermas", todo ? "Ver menos" : `Ver más (${L.length - max} restantes)`); b.type = "button"; b.addEventListener("click", () => { todo ? S.verTodo.delete(id) : S.verTodo.add(id); render(); }); card.append(b); }
+}
+
