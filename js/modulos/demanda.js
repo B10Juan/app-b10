@@ -4,6 +4,7 @@
 // mensual con barras, panel «Para revisar» y ranking por agentes, grupos de cliente, clientes, UEN y familias.
 // Al pulsar una fila del ranking se abre su evolución mensual con el diseño de Cierres (mensual y acumulado).
 // Los cálculos se hacen en la base de datos (migraciones 62-64); aquí solo se pintan.
+// Filtro «Zona comercial» (migración 65): zona del maestro Comercial › Maestro datos según la provincia de entrega.
 // La carga del Excel Diario_Demanda_Cartera (pedidos y cartera pendiente) es la misma de siempre.
 import { sb, ctx, render, nivel } from "../app.js";
 import { el, toast, exportarVista, dLong, parseKey, fmtM } from "../util.js";
@@ -15,7 +16,7 @@ const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov"
 // Agente y delegado son los que tiene asignados HOY el cliente (no los de cada pedido): así la historia de un cliente
 // que cambia de agente cuenta entera para su agente actual y la evolución es comparable.
 const FILTROS = [["grupo","Agente"],["tipo_cliente","Grupo de cliente"],["pais","País"],
-  ["delegado","Delegado"],["provincia","Provincia de envío"],["provincia_cliente","Provincia cliente"],["uen","UEN"],["familia","Familia"],["producto","Producto"],["cliente","Cliente"]];
+  ["delegado","Delegado"],["zona_comercial","Zona comercial"],["provincia","Provincia de envío"],["provincia_cliente","Provincia cliente"],["uen","UEN"],["familia","Familia"],["producto","Producto"],["cliente","Cliente"]];
 const ETIQ_F = Object.fromEntries(FILTROS);
 const NINGUNO = "__ninguno__";   // en un desplegable: todo desmarcado
 const PRINCIPALES = 3;   // los tres primeros filtros van en la cabecera; el resto, en «Más filtros»
@@ -90,14 +91,15 @@ const params = () => { const p = {}; for (const [k] of FILTROS) if (S.f[k].lengt
 const optKey = dim => { const p = params(); delete p[dim]; return "opt|" + dim + "|" + JSON.stringify(p); };
 function opcionesDim(dim){
   const p = params(); delete p[dim];
-  const e = cached(optKey(dim), () => rpc("demanda_opciones_f", { dim, p }));
+  // Zona comercial: sale del maestro de zonas (Comercial › Maestro datos), con su propia función
+  const e = cached(optKey(dim), () => dim === "zona_comercial" ? rpc("demanda_opciones_zona", { p }) : rpc("demanda_opciones_f", { dim, p }));
   if (!e.data) return e.loading ? [{ v:"__", l:"Cargando…", sub:"" }] : [];
   // En orden alfabético (antes iban por importe), para encontrar cada valor sin buscar
-  return e.data.filter(x => x.clave != null).map(x => ({ v:x.clave, l:x.nombre || x.clave, sub:(dim === "cliente" || dim === "grupo" ? x.clave + " · " : "") + nf(+x.importe) + " €" }))
+  return e.data.filter(x => x.clave != null).map(x => ({ v:x.clave, l:x.nombre || x.clave || etiqueta(dim, x.clave), sub:(dim === "cliente" || dim === "grupo" ? x.clave + " · " : "") + nf(+x.importe) + " €" }))
     .sort((a, b) => a.l.localeCompare(b.l, "es", { numeric:true, sensitivity:"base" }));
 }
 const etiqueta = (k, v, nombre) => {
-  if (v === "" || v == null) return k === "grupo" || k === "agente" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : k === "uen" ? "(sin UEN)" : k === "pais" ? "(sin país)" : "(sin dato)";
+  if (v === "" || v == null) return k === "grupo" || k === "agente" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : k === "uen" ? "(sin UEN)" : k === "pais" ? "(sin país)" : k === "zona_comercial" ? "(sin zona)" : "(sin dato)";
   return nombre || v;
 };
 const NOMBRES = new Map();
