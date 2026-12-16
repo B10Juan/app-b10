@@ -9,6 +9,7 @@
 // Datos: comercial.zonas_paises, zonas_provincias, zonas_cp, zonas_uso() y zonas_uso_cp() — migraciones 65 y 66.
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, sheet, saveXlsx, stamp } from "../util.js";
+import { tabAgentes } from "./maestro_agentes.js";
 
 const MOD = "maestro_comercial";
 const ed = () => nivel(MOD) === "editar";
@@ -71,11 +72,12 @@ export function renderMaestro(app){
   const box = el("div","pad mz"); box.style.paddingBottom = "32px"; app.append(box);
 
   const nav = el("nav","tabs");
-  for (const [k, t] of [["zonas","Zonas comerciales"]]){
+  for (const [k, t] of [["zonas","Zonas comerciales"],["agentes","Agentes"]]){
     const a = el("a",null,t); a.href = "#maestro-comercial"; if (T.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); T.tab = k; render(); }); nav.append(a);
   }
   box.append(nav);
+  if (T.tab === "agentes"){ tabAgentes(box); return; }
 
   if (T.error){ box.append(el("p","err-msg", faltaMig(T.error) ? "Falta ejecutar en Supabase las migraciones 65 y 66 (65_comercial_maestro_zonas.sql y 66_zonas_por_codigo_postal.sql)." : "No se han podido leer los datos: " + errTxt(T.error))); return; }
   if (!T.datos){ if (!T.loading) cargar(); box.append(el("div","card empty","Cargando…")); return; }
