@@ -75,7 +75,7 @@ export const AREAS = [
           { t:"Gestión del cobro", d:"Se apuntan las gestiones (llamada, email, burofax, promesa de pago…) y la próxima acción con su fecha. La app avisa de las que tocan hoy o van con retraso." },
           { t:"Actualización", d:"Se actualiza subiendo el Excel de transacciones abiertas de clientes de AX." },
         ]},
-      { id:"presupuestos", titulo:"Presupuestos", rutas:["presupuesto*"],
+      { id:"presupuestos", seccion:"Presupuestos", titulo:"Presupuestos", rutas:["presupuesto*"],
         origen:"Se introducen en la propia app. El real de cada año sale del fichero «Cierre AAAA.xlsx» (hoja «Combinar1») y la base inicial de los gastos 62x, de la hoja 62.",
         resumen:"Nos permite crear varios presupuestos con nombre para cada año, partiendo de una base y cambiando partidas. Uno se marca como oficial.",
         apartados:[
@@ -85,6 +85,14 @@ export const AREAS = [
           { t:"Personal de estructura", d:"Coste de cada persona por meses, con el real del año anterior como referencia." },
           { t:"Gastos de explotación", d:"Cuentas 62x con su reparto mensual (constante, personalizado o como el año anterior)." },
           { t:"Amortizaciones y extraordinarios", d:"La amortización anual se reparte en doce meses y los extraordinarios se meten a mano cada mes." },
+        ]},
+      { id:"proyecciones", seccion:"Presupuestos", titulo:"Proyecciones", rutas:["proyecci*"],
+        origen:"Se introducen en la propia app partiendo de uno de los presupuestos (año base).",
+        resumen:"Proyecta la cuenta de resultados analítica a varios años: por partida y año se escribe un % o un importe y se ve cómo evolucionan los márgenes y el EBITDA.",
+        apartados:[
+          { t:"Hipótesis", d:"Por cada año, % de incremento sobre el año anterior (o % sobre ventas en consumos, M.O.D y costes de ventas) o importe anual; manda lo último que se escribe. Se puede escribir en un grupo o bajar hasta la cuenta." },
+          { t:"Distribución mensual", d:"Cada año se abre por meses. Si se cambia un mes, el anual pasa a ser la suma; si después se cambia el anual, se reparte con el mismo peso por mes." },
+          { t:"Evolución anual", d:"Solo lectura: importe, % sobre ventas y variación en % y en euros con el año anterior, eligiendo qué años y qué datos ver." },
         ]},
       { id:"cierres", seccion:"Cierres", titulo:"Cierres internos", rutas:["cierres"],
         origen:"Fichero «Cierre AAAA.xlsx» de cada año (hoja «Combinar1»).",
