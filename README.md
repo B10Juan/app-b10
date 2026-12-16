@@ -100,6 +100,10 @@ v0.58.0 (migración 67): filtro de producto y selector importe / unidades (`dema
 v0.58.1: el selector de unidades solo aparece con el filtro de producto puesto y en el detalle de un producto.
 v0.59.0 (migración 68): pestaña «Cartera» (ax.cartera_pendiente, hoja CarteraPendiente). `comercial.cartera_lineas(p)` devuelve
 las líneas con los mismos filtros; grupo de cliente, delegado, zona, país y provincia se toman del último pedido del cliente.
+v0.63.0 (migración 69): agente del cliente desde la hoja ClienteConPais (`ax.clientes_agente`, vista `comercial.cliente_actual`
+con el delegado del último pedido); el filtro y el ranking de agentes y delegados van por el cliente, para toda su historia.
+Filtros en cascada (`comercial.demanda_opciones_f(dim, p)`), filtro de provincia del cliente, sin zona. Estados de los clientes
+por plazos fijos (6, 12 y 24 meses sin comprar). Delegado desde la columna «Delegados».
 
 ## Plan de Acción del P.E.
 
