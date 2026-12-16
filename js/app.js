@@ -65,7 +65,7 @@ const INICIO = [
   { tipo:"usuarios" },
   { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes), presupuestos, cierres mensuales, márgenes por producto e inventario valorado.", hijos:["tesoreria_prov","tesoreria_cli","presupuestos","cierres","margenes","inventario"] },
   { tipo:"carpeta", id:"personas",    titulo:"Personas",    texto:"Plantilla, ETT y costes de personal.", hijos:["rrhh","organigrama","datos","vacaciones"] },
-  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["demanda","rappels","incidencias","maestro_comercial","crm"] },
+  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["maestro_comercial","demanda","incidencias","crm","rappels"] },
 ];
 const carpetaDe = codigo => INICIO.find(x => x.tipo === "carpeta" && x.hijos.includes(codigo));
 export { INICIO, MODULOS };   // para Gestión de usuarios: árbol de áreas, módulos y submódulos
@@ -193,15 +193,15 @@ function estructuraMenu(r){
       m("Introducción de datos", "#datos", nivel("datos") || nivel("rrhh"), r === "datos"),
     ]},
     { grupo:"comercial", ic:"comercial", txt:tituloArea("comercial"), items:[
-      m("Análisis de la demanda", "#demanda", nivel("demanda"), r === "demanda"),
-      m("Rappels de clientes", "#rappels", nivel("rappels"), r === "rappels"),
-      m("Incidencias SAT", "#incidencias", nivel("incidencias"), r === "incidencias"),
       m("Maestro datos", "#maestro-comercial", nivel("maestro_comercial"), r === "maestro-comercial"),
+      m("Análisis de la demanda", "#demanda", nivel("demanda"), r === "demanda"),
+      m("Incidencias SAT", "#incidencias", nivel("incidencias"), r === "incidencias"),
       // CRM: sección propia dentro de Comercial, con sus submódulos
       m("Maestro de clientes", "#crm-clientes", nivel("crm"), r === "crm-clientes" || r.startsWith("crm-cliente/"), { sec:"CRM de clientes" }),
       m("Plantillas clientes", "#crm-plantillas", nivel("crm"), r === "crm-plantillas", { sec:"CRM de clientes" }),
       m("Vista Cliente", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
       m("Vista Oportunidad", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
+      m("Rappels de clientes", "#rappels", nivel("rappels"), r === "rappels"),
     ]},
     { grupo:"admin", ic:"ajustes", txt:"Administración", items:[
       m("Usuarios y permisos", "#usuarios", isAdmin(), r === "usuarios"),
