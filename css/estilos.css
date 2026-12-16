@@ -1763,3 +1763,25 @@ button.inv-ref:hover{text-decoration:underline}
 button.inv-reset{border:0;background:transparent;cursor:pointer;color:#c77700;font-size:14px;padding:0 0 0 4px}
 select.inv-estsel{font:inherit;font-size:11.5px;font-weight:600;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);border:1px solid color-mix(in srgb,var(--c) 35%,transparent);border-radius:10px;padding:1px 4px;cursor:pointer}
 .inv-pctcell input::placeholder{color:var(--ink-2);font-weight:600;opacity:1}
+
+/* ---- Comercial › Maestro datos (zonas comerciales) ---- */
+.mz nav.tabs{margin-bottom:14px}
+.mz .mz-q{min-width:220px}
+.mz .tblwrap.mz-wrap{display:inline-block;max-width:100%;vertical-align:top}
+.mz table.mz-tbl{width:auto}
+.mz .mz-tbl td.mz-cod{font-family:"Barlow Semi Condensed",sans-serif;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.mz .mz-tbl .mz-ip{width:100%;min-width:190px;box-sizing:border-box;border:1px solid var(--line);border-radius:5px;padding:4px 8px;background:var(--surface-2);font:inherit;font-size:13.5px;color:var(--ink)}
+.mz .mz-tbl tr.mz-sin .mz-ip[list]{background:var(--amber-soft);border-color:color-mix(in srgb,var(--amber) 35%,transparent)}
+.mz .mz-tbl tr.mz-gcab{cursor:pointer}
+.mz .mz-tbl tr.mz-gcab td{background:var(--surface-2);border-top:1px solid var(--line-strong)}
+.mz .mz-tbl tr.mz-gcab:hover td{background:var(--line)}
+.mz .mz-tbl tr.mz-gcab .chev{display:inline-block;width:16px;color:var(--ink-3)}
+.mz .mz-tbl .mz-n{color:var(--ink-2);font-weight:400}
+.mz .mz-tbl .mz-del{padding:2px 8px;color:var(--ink-3)}
+.mz .mz-aviso{border-left:4px solid var(--amber);margin-bottom:16px}
+.mz .mz-aviso h3{margin:0 0 4px;font-size:15px}
+.mz .mz-aviso .tblwrap{margin:8px 0 0}
+dialog.mz-dlg .mz-form{display:grid;gap:10px;margin:8px 0 14px}
+dialog.mz-dlg .mz-form label{display:grid;gap:4px;font-size:12.5px;font-weight:600;color:var(--ink-2)}
+dialog.mz-dlg .mz-form input{border:1px solid var(--line-strong);border-radius:6px;padding:7px 10px;background:var(--surface-2);font:inherit;font-size:14px;color:var(--ink)}
+dialog.mz-dlg .mz-bts{justify-content:flex-end}
