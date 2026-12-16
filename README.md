@@ -266,6 +266,10 @@ las facturas que esos asientos citan y la columna «Asiento vta inmueble» si ex
 comparativa N-1, con o sin la venta del inmueble), Balance, Fondo de maniobra y NOF, Capex, Deuda y financieros.
 Lógica de lectura y cálculo en `js/modulos/cierres_calc.js`; balance y pérdidas y ganancias según el PGC (modelo normal, por número de cuenta y signo) en `js/modulos/cierres_pgc.js` (ambos sin dependencias del navegador).
 Reglas de cuentas (`finanzas.cierre_reglas`): «mover» (000000001 → 768000000) y «tratar como» (692000006 como 629200006); al cargar, las cuentas sin estructura se proponen agrupar con la más parecida.
+v0.68.0 (16/12/2026, migración 72): Maestro datos › pestaña «Agentes» (`js/modulos/maestro_agentes.js`). Los códigos de agente de AX
+de una misma persona se analizan como uno en la demanda: por defecto, los de igual nombre (NAME_SalesGroup); a mano en
+`comercial.agentes_grupos` («Agrupar con»). Vista `comercial.clientes_agente_g` y `comercial.agentes_lista()`; la migración cambia las
+funciones de la demanda que leían `ax.clientes_agente` para que lean la vista (si se vuelve a ejecutar la 69 o la 70, hay que repetir la 72).
 v0.67.0 (16/12/2026, migración 71): Análisis de la demanda con dos apartados, «Comparativo N / N-1» (Inicio, Cartera, Clientes
 nuevos, Recuperados) y «Comparativo años anteriores» (años cerrados: etiquetas por año, barras horizontales mes × año, acumulado en
 líneas, tabla mes a mes y clientes perdidos con compras por año). Tabla resumen `comercial.demanda_mes` (pedidos sumados por año, mes,
