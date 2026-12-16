@@ -1803,3 +1803,11 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .dem-graf .dem-tip .up{color:var(--arrive)} .dem-graf .dem-tip .down{color:var(--red)}
 .dem-graf .dem-hit{cursor:crosshair}
 .dem2 .dem-kpis.dem-kpis4{grid-template-columns:repeat(4,minmax(0,1fr))}
+/* Análisis de la demanda: apartados (N / N-1 y años anteriores) */
+.dem2 nav.dem-secs a{font-weight:700}
+.dem2 nav.dem-subtabs{border-bottom:0;gap:6px;margin:8px 0 2px}
+.dem2 nav.dem-subtabs a{font-size:13px;padding:4px 14px;border:1px solid var(--line);border-radius:999px;border-bottom-width:1px}
+.dem2 nav.dem-subtabs a[aria-current="page"]{background:var(--dem-azul,#7A1F2B);border-color:var(--dem-azul,#7A1F2B);color:#fff}
+.dem2 .dem-ley2{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin:2px 0 6px}
+.dem2 .dem-ley2 i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.dem2 .dem-graf{position:relative}
