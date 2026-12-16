@@ -54,7 +54,7 @@ const MODULOS = [
   { codigo:"datos",        ruta:"datos",    titulo:"Formulario introducción de datos", texto:"Tablas maestras de la empresa: fichas de personas (altas, bajas, ausencias) y estructura de clasificación, departamentos y puestos.", listo:true, tambien:"rrhh" },
   { codigo:"rappels",      ruta:"rappels",  titulo:"Rappels de clientes", texto:"Ficha de condiciones de rappel por grupo o cliente (qué computa y qué devenga) y cálculo mensual con exportación a Excel para comunicarlo.", clase:"buy", listo:true },
   { codigo:"incidencias",  ruta:"incidencias", titulo:"Incidencias SAT", texto:"Expedientes de incidencia de clientes: evolución semanal y mensual frente al año anterior, departamento responsable, motivos, producto, equipo del SAT, abiertos por antigüedad y clientes.", clase:"buy", listo:true },
-  { codigo:"maestro_comercial", ruta:"maestro-comercial", titulo:"Maestro datos", texto:"Tablas maestras comerciales que completa el equipo: zonas comerciales que agrupan las provincias de cada país (filtro «Zona comercial» de la demanda).", clase:"buy", listo:true },
+  { codigo:"maestro_comercial", ruta:"maestro-comercial", titulo:"Maestro datos", texto:"Tablas maestras comerciales que completa el equipo: zonas comerciales que agrupan las provincias de cada país (filtro «Zona comercial» de la demanda) y agrupación de los códigos de agente de una misma persona.", clase:"buy", listo:true },
   { codigo:"crm",          ruta:"crm-plantillas", titulo:"CRM de clientes", texto:"CRM de clientes: tabla de clientes de AX, plantillas y acuerdos en PDF de cada grupo o cliente; más adelante, Vista Cliente y Vista Oportunidad.", clase:"buy", listo:true },
 ];
 
