@@ -9,7 +9,7 @@
 //   pronto:true si todavía no está construido.
 // Explicación de la app avisa de los módulos del menú que no tienen ficha.
 
-export const AYUDA_FECHA = "15/12/2026";
+export const AYUDA_FECHA = "16/12/2026";
 
 export const AREAS = [
   { id:"plan", titulo:"Plan Estratégico",
@@ -164,13 +164,13 @@ export const AREAS = [
     ]},
 
   { id:"comercial", titulo:"Comercial",
-    intro:"Demanda, rappels, incidencias SAT y CRM de clientes.",
+    intro:"Demanda, rappels, incidencias SAT, maestro de datos comerciales y CRM de clientes.",
     modulos:[
       { id:"demanda", titulo:"Análisis de la demanda", rutas:["demanda"],
         origen:"Fichero Diario_Demanda_Cartera de AX de cada año (hojas «AC.Pedidos» y «CarteraPendiente»).",
         resumen:"Cuadro de mando comercial de los pedidos de venta (desde 2023) frente al mismo periodo del año anterior, con el diseño del dashboard comercial de AKSIS, y cartera de pedidos pendientes de servir. Pestañas «Inicio» y «Cartera»; la de objetivos llegará más adelante. Datos: Excel Diario_Demanda_Cartera_v1 AAAA.xlsx (hojas AC.Pedidos y CarteraPendiente)",
         apartados:[
-          { t:"Periodo y filtros", d:"Por defecto, mismo periodo del año anterior (del 1 de enero al último pedido cargado, frente a las mismas fechas del año anterior); también meses cerrados, mes en curso, último mes cerrado, trimestre en curso, últimos 12 meses, años anteriores completos o fechas a medida (máximo un año). Siempre frente al mismo periodo del año anterior; el mes en curso, hasta el mismo día. Filtros de agente, grupo de cliente y país en la cabecera; delegado, provincia de envío, provincia del cliente, UEN, familia, producto y cliente en «Más filtros». Al filtrar por un campo, los demás desplegables solo muestran los valores que quedan (p. ej. con Francia, solo sus agentes y provincias). En cada desplegable, «Seleccionar todo» y se pueden desmarcar los que sobren. Agente y delegado son los que tiene asignados hoy el cliente (hoja ClienteConPais), para toda su historia aunque antes tuviera otro agente, para que la evolución de cada agente sea comparable." },
+          { t:"Periodo y filtros", d:"Por defecto, mismo periodo del año anterior (del 1 de enero al último pedido cargado, frente a las mismas fechas del año anterior); también meses cerrados, mes en curso, último mes cerrado, trimestre en curso, últimos 12 meses, años anteriores completos o fechas a medida (máximo un año). Siempre frente al mismo periodo del año anterior; el mes en curso, hasta el mismo día. Filtros de agente, grupo de cliente y país en la cabecera; delegado, zona comercial (la de la provincia de entrega del pedido, según Comercial › Maestro datos), provincia de envío, provincia del cliente, UEN, familia, producto y cliente en «Más filtros». Al filtrar por un campo, los demás desplegables solo muestran los valores que quedan (p. ej. con Francia, solo sus agentes y provincias). En cada desplegable, «Seleccionar todo» y se pueden desmarcar los que sobren. Agente y delegado son los que tiene asignados hoy el cliente (hoja ClienteConPais), para toda su historia aunque antes tuviera otro agente, para que la evolución de cada agente sea comparable." },
           { t:"Importe o unidades", d:"Al analizar productos se puede ver en unidades pedidas (QTYORDERED): con el filtro de producto puesto aparece arriba el selector «Importe (€) / Unidades», que cambia KPIs, evolución, rankings y detalle; y en la ventana de detalle de un producto hay el mismo selector. Sin filtro de producto todo va en importe, porque sumar unidades de artículos distintos no tiene sentido." },
           { t:"KPIs", d:"Importe de pedidos (o unidades), diferencia con el año anterior, ticket medio y nº de pedidos, clientes con compra, clientes nuevos (primer pedido de su historia) y recuperados (vuelven tras más de un año sin comprar)." },
           { t:"Estado de la cartera de clientes", d:"Clientes en riesgo (más de 6 meses sin comprar), inactivos (más de 12) y perdidos (más de 2 años), contando desde su última compra, con lo que compraban al año (los 12 meses anteriores a su última compra). Pulsando cada estado se ve la lista de clientes." },
@@ -198,6 +198,16 @@ export const AREAS = [
           { t:"Clientes", d:"Por grupo de cliente y cliente, frente al año anterior y por departamento; al elegir un cliente, sus expedientes. Enlace a la ficha del cliente del CRM." },
           { t:"Detalle de expedientes", d:"Buscador y lista de expedientes desplegables a sus órdenes de trabajo, artículos y observaciones. Exportación a Excel de todas las líneas con todos los campos." },
           { t:"Actualización", d:"«Actualizar con Excel» con el fichero b10_Incidencias_v200 (hoja INCIDENCIAS). Se comprueba antes de cargar y se sustituyen todos los datos. La ficha del cliente del CRM lee estos mismos datos." },
+        ]},
+      { id:"maestro_comercial", titulo:"Maestro datos", rutas:["maestro-comercial"],
+        origen:"Se rellena en la propia app (o con su Excel de ida y vuelta). Nombres de provincia oficiales del INE (España) y del INSEE (Francia); ventas de los pedidos del fichero Diario_Demanda_Cartera.",
+        resumen:"Tablas maestras comerciales que completa el equipo y que usan los análisis. Primera pestaña: «Zonas comerciales», que agrupa las provincias de cada país en zonas para poder filtrar la demanda por zona.",
+        apartados:[
+          { t:"Zonas comerciales", d:"Por país (España y Francia precargadas), cada código de provincia de AX —el de la dirección de entrega de los pedidos— con su nombre oficial y la zona comercial a la que pertenece. La zona y el nombre se escriben en la tabla (se guarda al salir de la casilla; al escribir la zona se proponen las ya usadas). Vista en lista o agrupada por zona, desplegable, con las ventas de los últimos 12 meses de cada provincia y su % sobre el país. Búsqueda y «Solo sin zona»." },
+          { t:"Indicadores y avisos", d:"Provincias con y sin zona, zonas creadas y ventas de los últimos 12 meses con zona y sin zona. Aviso de los códigos de provincia que usan los pedidos y no están en el maestro (o que vienen vacíos), con sus ventas: o se añaden o hay que corregir la dirección de entrega en AX." },
+          { t:"Añadir provincias y países", d:"«＋ Añadir provincia» con el código de país y de provincia de AX; un país nuevo se crea al añadir su primera provincia. Una provincia se puede quitar del maestro (sus pedidos salen como «sin zona»)." },
+          { t:"Excel", d:"«Exportar a Excel» descarga todas las provincias de todos los países con su zona y ventas; se pueden rellenar las zonas en Excel y subirlo con «Actualizar con Excel», que añade las nuevas y actualiza las existentes (las que no vienen no se tocan)." },
+          { t:"Uso en la demanda", d:"Filtro «Zona comercial» en «Más filtros» del Análisis de la demanda: va por la provincia de entrega del pedido. «(sin zona)» reúne los pedidos de países o provincias sin zona asignada." },
         ]},
       { id:"crm_clientes", seccion:"CRM de clientes", titulo:"Maestro de clientes", rutas:["crm-clientes"],
         origen:"Fichero RevisionFichaDeClientes de AX (hoja «clientes»). Municipios: tabla de códigos postales del INE. Condiciones de pago: tabla «Detalle de plazos».",
