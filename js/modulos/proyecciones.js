@@ -10,7 +10,7 @@ import { el, toast, exportarVista } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 import { pygDePresupuesto, listaPresupuestos } from "./presupuestos.js";
 
-const Q = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"hip", mes:null, ab:new Map(), def:0, anios:null, metr:new Set(["imp","pct","vp","ve"]) };
+const Q = { lista:null, loading:false, sel:new Set(), anioG:new Map(), cmp:null, det:new Map(), cargando:new Set(), tab:"hip", mes:null, ab:new Map(), def:0, anios:null, metr:new Set(["imp","pct","vp","ve"]) };
 const fz = () => sb.schema("finanzas");
 const MESC = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const VAR = new Set(["C","D","E"]);              // costes variables: hipótesis en % sobre las ventas del año
@@ -33,72 +33,161 @@ function botones(f, dlg, txt){ const a = el("div","actions"); const cn = el("but
 
 // ---------- Entrada ----------
 export function renderProyecciones(app, ruta){
-  const m = /^proyeccion-(\d+)$/.exec(ruta);
+  const m = /^proyeccion-(\d+)$/.exec(ruta), c = /^proyecciones-comparar\/([\d,]+)$/.exec(ruta);
   if (ruta !== Q.ultRuta){ Q.ultRuta = ruta; if (m){ Q.det.delete(+m[1]); Q.mes = null; } else Q.lista = null; }
   if (m) return detalle(app, +m[1]);
+  if (c) return comparar(app, c[1].split(",").map(Number));
   return lista(app);
 }
 
-// ---------- Lista ----------
+// ---------- Datos ----------
+// Lee todas las filas de una consulta (Supabase devuelve como mucho 1.000 por petición)
+async function todas(q){
+  const out = [];
+  for (let d = 0; ; d += 1000){ const r = await q().range(d, d + 999); if (r.error) throw r.error; out.push(...r.data); if (r.data.length < 1000) return out; }
+}
+const normLinea = x => ({ modo:x.modo, valor:x.valor == null ? null : +x.valor, dist:Array.isArray(x.dist) ? x.dist.map(Number) : null });
+const montaX = (pr, base, filas) => ({ pr, base, lineas:new Map(filas.map(x => [x.anio + "|" + x.clave, normLinea(x)])), arbol:arbol(base.G) });
+
+// ---------- Lista de escenarios (agrupados por año base, como Presupuestos) ----------
 async function cargarLista(){
   Q.loading = true;
   try{
-    const [r, p] = await Promise.all([fz().from("proyecciones").select("*").order("actualizado_en", { ascending:false }), listaPresupuestos()]);
+    const [r, p] = await Promise.all([fz().from("proyecciones").select("*").order("es_base", { ascending:false }).order("nombre"), listaPresupuestos()]);
     if (r.error) throw r.error;
-    Q.lista = r.data; Q.ptos = p;
-  } catch(e){ console.error(e); toast("No se han podido cargar las proyecciones. ¿Está ejecutada la migración 76?"); Q.lista = []; Q.ptos = Q.ptos || []; }
+    Q.ptos = p;
+    const lin = r.data.length ? await todas(() => fz().from("proy_lineas").select("proyeccion_id,anio,clave,modo,valor,dist").order("id")) : [];
+    const bases = new Map();
+    for (const pid of [...new Set(r.data.map(x => x.presupuesto_id))]){ try { bases.set(pid, await pygDePresupuesto(pid)); } catch(e){ console.error(e); bases.set(pid, null); } }
+    Q.res = new Map();
+    for (const x of r.data){ const b = bases.get(x.presupuesto_id); if (!b) continue;
+      const X = montaX(x, b, lin.filter(l => l.proyeccion_id === x.id)); Q.res.set(x.id, { X, C:calcular(X) }); }
+    Q.lista = r.data;
+  } catch(e){ console.error(e); toast("No se han podido cargar las proyecciones. ¿Están ejecutadas las migraciones 76 y 77?"); Q.lista = []; Q.ptos = Q.ptos || []; Q.res = new Map(); }
   Q.loading = false; render();
+}
+const anioBase = x => { const r = Q.res && Q.res.get(x.id); if (r) return r.X.base.p.anio; const p = (Q.ptos || []).find(p => p.id === x.presupuesto_id); return p ? p.anio : null; };
+// Cifras de un escenario en un año (mismos conceptos que la lista de Presupuestos)
+function resumen(C, y){
+  const i = C.anios.indexOf(y); if (i < 0) return null; const v = C.cols[i];
+  const n = x => -x || 0;   // gastos en positivo (y sin «-0»)
+  return { ventas:v.A, consumo:n(v.C), mod:n(v.D), cvar:n(v.E), mg:v.MCo, est:n(v.F), gas:n(v.G), ebitda:v.EBITDA };
 }
 function lista(app){
   document.title = "Proyecciones";
-  cabecera(app, "Proyecciones", "Proyección de la cuenta de resultados analítica a varios años, partiendo de un presupuesto.", { txt:"Finanzas › Presupuestos" }, "presupuestos");
+  cabecera(app, "Proyecciones", "Escenarios de la cuenta de resultados analítica a varios años, cada uno a partir de un presupuesto. Uno es el escenario base del año; los demás se comparan con él.", { txt:"Finanzas › Presupuestos" }, "presupuestos");
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
   if (!Q.lista){ if (!Q.loading) cargarLista(); box.append(el("div","card empty","Cargando proyecciones…")); return; }
   const ctl = el("div","ctrl"), acc = el("div","acc");
+  for (const id of [...Q.sel]) if (!Q.lista.some(x => x.id === id)) Q.sel.delete(id);
+  if (Q.sel.size >= 2){ const cb = el("button","btn","Comparar seleccionados (" + Q.sel.size + ")"); cb.addEventListener("click", () => { location.hash = "proyecciones-comparar/" + [...Q.sel].join(","); }); acc.append(cb); }
   if (puedeEd()){ const nb = el("button","btn primary","Nueva proyección"); nb.addEventListener("click", () => dlgProy()); acc.append(nb); }
   ctl.append(acc); box.append(ctl);
   if (!Q.lista.length){ box.append(el("div","card empty", puedeEd() ? "Todavía no hay proyecciones. Crea una con «Nueva proyección» eligiendo el presupuesto de partida." : "Todavía no hay proyecciones.")); return; }
-  const w = el("div","tblwrap"), t = el("table","tbl pto-lista"); w.append(t); box.append(w);
-  const hr = el("tr"); for (const h of ["Proyección","Presupuesto base","Años proyectados","Modificada",""]) hr.append(el("th",null,h)); t.createTHead().append(hr);
-  const tb = el("tbody"); t.append(tb);
-  for (const x of Q.lista){
-    const pb = Q.ptos.find(p => p.id === x.presupuesto_id), tr = el("tr");
-    const lk = el("a",null,x.nombre); lk.href = "#proyeccion-" + x.id; const tdn = el("td"); tdn.append(lk); if (x.descripcion) tdn.append(el("small","pto-desc", x.descripcion));
-    const ac = el("td","pto-acc");
-    if (puedeEd()){ const del = el("button","btn small danger","Eliminar"); del.addEventListener("click", () => eliminar(x)); ac.append(del); }
-    tr.append(tdn, el("td",null, pb ? `${pb.nombre} · ${pb.anio}` : "—"), el("td",null, pb ? `${pb.anio + 1} – ${pb.anio + x.anios} (${x.anios})` : String(x.anios)),
-      el("td",null, new Date(x.actualizado_en).toLocaleDateString("es-ES", { day:"2-digit", month:"2-digit", year:"numeric" })), ac);
-    tb.append(tr);
+  const grupos = [...new Set(Q.lista.map(anioBase))].sort((a, b) => (b || 0) - (a || 0));
+  for (const a of grupos){
+    const L = Q.lista.filter(x => anioBase(x) === a);
+    const anios = [...new Set(L.flatMap(x => { const r = Q.res.get(x.id); return r ? r.C.anios.slice(1) : []; }))].sort((p, q) => p - q);
+    let y = Q.anioG.get(a); if (!anios.includes(y)) y = anios[anios.length - 1];
+    const cab = el("div","pry-gcab"); cab.append(el("h2","pto-anio", a ? `Base ${a}` : "Sin presupuesto base"));
+    if (anios.length){ const sg = el("div","seg"); for (const z of anios){ const b = el("button",null,String(z)); b.type = "button"; b.setAttribute("aria-pressed", String(z === y)); b.addEventListener("click", () => { Q.anioG.set(a, z); render(); }); sg.append(b); }
+      const f = el("div","fld"); f.append(el("span",null,"Cifras del año"), sg); cab.append(f); }
+    box.append(cab);
+    const w = el("div","tblwrap"), t = el("table","tbl pto-lista"); w.append(t); box.append(w);
+    const hr = el("tr"); for (const [h, n, title] of [["",0],["Proyección",0],["",0],["Presupuesto base",0],["Ventas",1,"Cifra de negocio del año elegido"],["Consumos",1],["M.O.D",1,"Mano de obra directa, con ETT"],["Costes variables",1,"Comisiones, transportes de ventas y promociones"],["Mg. contribución",1,"Ventas − consumos − M.O.D − costes variables"],["M.O.E",1,"Personal de estructura: M.O.E y M.O.I"],["Gastos de explotación",1,"Otros gastos de la explotación (62x)"],["EBITDA",1,"Mg. contribución − M.O.E − gastos de explotación"],["Dif. EBITDA con la base",1,"Con el escenario base del grupo, en el mismo año"],["Modificado",0],["",0]]){ const th = el("th", n ? "n" : null, h); if (title) th.title = title; hr.append(th); }
+    t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+    const base = L.find(x => x.es_base), rB = base && Q.res.get(base.id) ? resumen(Q.res.get(base.id).C, y) : null;
+    for (const x of L){
+      const tr = el("tr", x.es_base ? "pto-base" : null), r = Q.res.get(x.id), R = r ? resumen(r.C, y) : null;
+      const ck = el("input"); ck.type = "checkbox"; ck.checked = Q.sel.has(x.id); ck.title = "Seleccionar para comparar"; ck.setAttribute("aria-label","Seleccionar " + x.nombre + " para comparar");
+      ck.addEventListener("change", () => { if (ck.checked) Q.sel.add(x.id); else Q.sel.delete(x.id); render(); });
+      const tdc = el("td"); tdc.append(ck);
+      const lk = el("a",null,x.nombre); lk.href = "#proyeccion-" + x.id; const tdn = el("td"); tdn.append(lk); if (x.descripcion) tdn.append(el("small","pto-desc", x.descripcion));
+      const tags = el("td"); if (x.es_base) tags.append(el("span","tag neutral","Base")); if (x.oficial) tags.append(el("span","tag ok","Oficial"));
+      const pb = Q.ptos.find(p => p.id === x.presupuesto_id), tdb = el("td",null, pb ? pb.nombre : "—");
+      if (r) tdb.append(el("small","pto-desc", `${r.X.base.p.anio + 1} – ${r.X.base.p.anio + x.anios}`));
+      tr.append(tdc, tdn, tags, tdb);
+      const imp = (v, cls, pct) => { const td = el("td","n" + (cls ? " " + cls : ""), R ? eur(v) : ""); if (R && pct && R.ventas) td.append(el("small","pto-pctl", pctf(Math.round(v / R.ventas * 1000) / 10))); return td; };
+      if (!R) tr.append(...Array.from({ length:9 }, (_, k) => el("td","n hint", k === 0 ? (r ? `no llega a ${y}` : "sin presupuesto base") : "")));
+      else { const dif = rB && !x.es_base ? R.ebitda - rB.ebitda : null;
+        tr.append(imp(R.ventas), imp(R.consumo, null, true), imp(R.mod, null, true), imp(R.cvar, null, true), imp(R.mg, "pto-b", true), imp(R.est), imp(R.gas), imp(R.ebitda, "pto-b" + (R.ebitda < 0 ? " pto-neg" : ""), true),
+          el("td","n" + (dif == null || Math.abs(dif) < 0.5 ? "" : dif > 0 ? " pto-up" : " pto-down"), dif == null ? "" : Math.abs(dif) < 0.5 ? "0" : (dif > 0 ? "+" : "") + eur(dif))); }
+      tr.append(el("td",null, new Date(x.actualizado_en).toLocaleDateString("es-ES", { day:"2-digit", month:"2-digit", year:"numeric" })));
+      const ac = el("td","pto-acc");
+      if (puedeEd()){
+        const dup = el("button","btn small","Duplicar"); dup.addEventListener("click", () => duplicar(x)); ac.append(dup);
+        if (!x.es_base){ const mb = el("button","btn small","Marcar base"); mb.title = "Escenario base del grupo: con él se comparan los demás"; mb.addEventListener("click", () => marcar(x, "es_base", true)); ac.append(mb); }
+        const of = el("button","btn small", x.oficial ? "Quitar oficial" : "Marcar oficial"); of.title = "El oficial es el escenario aprobado (solo puede haber uno por año base)"; of.addEventListener("click", () => marcar(x, "oficial", !x.oficial)); ac.append(of);
+        const del = el("button","btn small danger","Eliminar"); del.addEventListener("click", () => eliminar(x)); ac.append(del);
+      }
+      tr.append(ac); tb.append(tr);
+    }
   }
+  box.append(el("p","hint","Importes anuales en euros del año elegido arriba de cada grupo. Ventas = cifra de negocio. Costes variables = comisiones, transportes de ventas y promociones. Mg. contribución = ventas − consumos − M.O.D − costes variables. M.O.E = personal de estructura (M.O.E y M.O.I). Gastos de explotación = otros gastos de la explotación. EBITDA = Mg. contribución − M.O.E − gastos de explotación. Debajo, el % sobre las ventas. Dif. EBITDA con la base: con el escenario base del grupo; positiva (verde) = mejor. Marca dos o más escenarios para compararlos."));
+}
+async function marcar(x, campo, v){
+  // Solo un escenario base y un oficial por año base: al marcar uno se desmarcan los demás del grupo
+  const otros = v ? Q.lista.filter(o => o.id !== x.id && o[campo] && anioBase(o) === anioBase(x)).map(o => o.id) : [];
+  if (otros.length){ const r = await fz().from("proyecciones").update({ [campo]:false }).in("id", otros); if (r.error){ console.error(r.error); return toast("No se ha podido cambiar. ¿Está ejecutada la migración 77?"); } }
+  const r = await fz().from("proyecciones").update({ [campo]:v }).eq("id", x.id).select("id");
+  if (r.error || !r.data.length){ console.error(r.error); return toast("No se ha podido cambiar. ¿Está ejecutada la migración 77 y tienes permiso de edición?"); }
+  Q.lista = null; render();
 }
 async function eliminar(x){
   if (!confirm(`¿Eliminar la proyección «${x.nombre}» con todas sus hipótesis?\n\nEl presupuesto base no se toca. No se puede deshacer.`)) return;
   const { error } = await fz().from("proyecciones").delete().eq("id", x.id);
   if (error){ console.error(error); return toast("No se ha podido eliminar"); }
-  Q.det.delete(x.id); Q.lista = null; toast("Proyección eliminada"); render();
+  Q.sel.delete(x.id); Q.det.delete(x.id); Q.lista = null; toast("Proyección eliminada"); render();
+}
+// Duplicar: nueva proyección con el mismo presupuesto base, años e hipótesis
+function duplicar(x){
+  const { dlg, f } = dialogo("dlgProyDup", "Duplicar proyección", `Copia «${x.nombre}» con todas sus hipótesis, para hacer otro escenario.`);
+  const nom = el("input"); nom.value = x.nombre + " (copia)"; const des = el("input"); des.value = x.descripcion || "";
+  f.append(campo("Nombre", nom), campo("Descripción", des)); const err = el("span","err"); f.append(err); botones(f, dlg, "Duplicar");
+  f.addEventListener("submit", async ev => { ev.preventDefault(); const n = nom.value.trim(); if (!n){ err.textContent = "Pon un nombre."; return; }
+    try{
+      const { data, error } = await fz().from("proyecciones").insert({ nombre:n, descripcion:des.value.trim() || null, presupuesto_id:x.presupuesto_id, anios:x.anios }).select("id").single(); if (error) throw error;
+      const L = await todas(() => fz().from("proy_lineas").select("anio,clave,modo,valor,dist").eq("proyeccion_id", x.id).order("id"));
+      for (let k = 0; k < L.length; k += 500){ const r = await fz().from("proy_lineas").insert(L.slice(k, k + 500).map(l => ({ ...l, proyeccion_id:data.id }))); if (r.error) throw r.error; }
+      dlg.close(); Q.lista = null; toast("Proyección duplicada"); render();
+    } catch(e){ console.error(e); err.textContent = "No se ha podido duplicar (¿permiso de edición?)."; }
+  });
+  dlg.showModal(); nom.select();
 }
 async function dlgProy(X){
-  let ptos = Q.ptos; if (!ptos){ try { ptos = Q.ptos = await listaPresupuestos(); } catch(e){ console.error(e); return toast("No se han podido leer los presupuestos"); } }
+  let ptos; try { ptos = Q.ptos = await listaPresupuestos(); } catch(e){ console.error(e); return toast("No se han podido leer los presupuestos"); }   // siempre al día
   if (!X && !ptos.length) return toast("Primero hay que crear algún presupuesto");
   const { dlg, f } = dialogo("dlgProy", X ? "Datos de la proyección" : "Nueva proyección", X ? null : "Parte de un presupuesto (año base) y proyecta los años siguientes.");
   const nom = el("input"); nom.value = X ? X.pr.nombre : ""; const des = el("input"); des.value = X ? X.pr.descripcion || "" : "";
   const sel = el("select"); for (const p of ptos){ const o = el("option",null, `${p.anio} · ${p.nombre}${p.es_base ? " (base)" : ""}${p.oficial ? " · oficial" : ""}`); o.value = p.id; sel.append(o); }
-  if (X){ sel.value = X.pr.presupuesto_id; sel.disabled = true; }
+  if (X) sel.value = X.pr.presupuesto_id;
   const an = el("input"); an.type = "number"; an.min = 1; an.max = 10; an.value = X ? X.pr.anios : 3;
-  f.append(campo("Nombre", nom), campo("Descripción", des), campo("Presupuesto base", sel, X ? "El presupuesto base no se cambia: las hipótesis van ligadas a sus partidas." : "Su cuenta de resultados analítica es el año de partida."),
+  f.append(campo("Nombre", nom), campo("Descripción", des), campo("Presupuesto base", sel, X ? "Si lo cambias, se recalcula todo con las mismas hipótesis: los % se aplican a las cifras del nuevo presupuesto y los importes escritos se mantienen. Si el nuevo es de otro año, las hipótesis se mueven con él (las del 1.er año proyectado siguen en el 1.er año)." : "Su cuenta de resultados analítica es el año de partida."),
     campo("Años a proyectar", an, "De 1 a 10 años siguientes al del presupuesto base." + (X ? " Si se reducen, las hipótesis de los años que sobran se borran." : "")));
   const err = el("span","err"); f.append(err); botones(f, dlg, X ? "Guardar" : "Crear");
   f.addEventListener("submit", async ev => { ev.preventDefault();
-    const n = nom.value.trim(), a = +an.value; if (!n){ err.textContent = "Pon un nombre."; return; } if (!(a >= 1 && a <= 10) || a % 1){ err.textContent = "Años: de 1 a 10."; return; }
+    const n = nom.value.trim(), a = +an.value, pid = +sel.value; if (!n){ err.textContent = "Pon un nombre."; return; } if (!(a >= 1 && a <= 10) || a % 1){ err.textContent = "Años: de 1 a 10."; return; }
     if (X){
-      let r = await fz().from("proyecciones").update({ nombre:n, descripcion:des.value.trim() || null, anios:a }).eq("id", X.pr.id).select("id");
-      if (r.error || !r.data.length){ console.error(r.error); err.textContent = "No se ha podido guardar (¿permiso de edición?)."; return; }
-      if (a < X.pr.anios){ r = await fz().from("proy_lineas").delete().eq("proyeccion_id", X.pr.id).gt("anio", X.base.p.anio + a); if (r.error) console.error(r.error); }
+      const pNuevo = ptos.find(p => p.id === pid), delta = pNuevo ? pNuevo.anio - X.base.p.anio : 0;
+      if (pid !== X.pr.presupuesto_id && !confirm(`¿Cambiar el presupuesto base a «${pNuevo.nombre}» (${pNuevo.anio})?\n\nSe recalcula toda la proyección con las hipótesis que tiene.` + (delta ? `\nLas hipótesis se mueven ${Math.abs(delta)} año(s) ${delta > 0 ? "adelante" : "atrás"}.` : ""))) return;
+      try{
+        // Si el año base cambia, las hipótesis se mueven con él (en orden, para no chocar con la clave única proyección-año-partida)
+        if (pid !== X.pr.presupuesto_id && delta){
+          const anios = [...new Set([...X.lineas.keys()].map(k => +k.split("|")[0]))].sort((p, q) => delta > 0 ? q - p : p - q);
+          for (const y of anios){ const r = await fz().from("proy_lineas").update({ anio:y + delta }).eq("proyeccion_id", X.pr.id).eq("anio", y); if (r.error) throw r.error; }
+        }
+        let r = await fz().from("proyecciones").update({ nombre:n, descripcion:des.value.trim() || null, anios:a, presupuesto_id:pid }).eq("id", X.pr.id).select("id");
+        if (r.error || !r.data.length) throw r.error || new Error("sin permiso");
+        const bNueva = (pNuevo ? pNuevo.anio : X.base.p.anio);
+        r = await fz().from("proy_lineas").delete().eq("proyeccion_id", X.pr.id).gt("anio", bNueva + a); if (r.error) console.error(r.error);
+      } catch(e){ console.error(e); err.textContent = "No se ha podido guardar (¿permiso de edición?)."; Q.det.delete(X.pr.id); return; }
       dlg.close(); Q.det.delete(X.pr.id); Q.lista = null; render(); return;
     }
-    const { data, error } = await fz().from("proyecciones").insert({ nombre:n, descripcion:des.value.trim() || null, presupuesto_id:+sel.value, anios:a }).select("id").single();
-    if (error){ console.error(error); err.textContent = "No se ha podido crear (¿está ejecutada la migración 76 y tienes permiso de edición?)."; return; }
-    dlg.close(); Q.lista = null; location.hash = "proyeccion-" + data.id; });
+    const pNuevo = ptos.find(p => p.id === pid), haySin = !(Q.lista || []).some(o => anioBase(o) === (pNuevo && pNuevo.anio));
+    let r = await fz().from("proyecciones").insert({ nombre:n, descripcion:des.value.trim() || null, presupuesto_id:pid, anios:a, ...(haySin ? { es_base:true } : {}) }).select("id").single();
+    if (r.error && haySin){ console.warn(r.error); r = await fz().from("proyecciones").insert({ nombre:n, descripcion:des.value.trim() || null, presupuesto_id:pid, anios:a }).select("id").single(); }   // sin la migración 77
+    if (r.error){ console.error(r.error); err.textContent = "No se ha podido crear (¿está ejecutada la migración 76 y tienes permiso de edición?)."; return; }
+    dlg.close(); Q.lista = null; location.hash = "proyeccion-" + r.data.id; });
   dlg.showModal(); nom.focus();
 }
 
@@ -109,9 +198,8 @@ async function cargarDet(id){
     const { data:pr, error } = await fz().from("proyecciones").select("*").eq("id", id).maybeSingle(); if (error) throw error;
     if (!pr){ Q.det.set(id, { noExiste:true }); return; }
     const base = await pygDePresupuesto(pr.presupuesto_id); if (!base){ Q.det.set(id, { sinBase:true, pr }); return; }
-    const l = await fz().from("proy_lineas").select("*").eq("proyeccion_id", id); if (l.error) throw l.error;
-    const lineas = new Map(l.data.map(x => [x.anio + "|" + x.clave, { modo:x.modo, valor:x.valor == null ? null : +x.valor, dist:Array.isArray(x.dist) ? x.dist.map(Number) : null }]));
-    Q.det.set(id, { pr, base, lineas, arbol:arbol(base.G) });
+    const l = await todas(() => fz().from("proy_lineas").select("*").eq("proyeccion_id", id).order("id"));
+    Q.det.set(id, montaX(pr, base, l));
   } catch(e){ console.error(e); toast("No se ha podido cargar la proyección."); Q.det.set(id, { error:true }); }
   finally { Q.cargando.delete(id); render(); }
 }
@@ -126,7 +214,9 @@ function arbol(G){
     const vistos = new Map();
     for (const h of src.hijos){
       let lab = h.lab || "(sin nombre)"; const c = (vistos.get(lab) || 0) + 1; vistos.set(lab, c); if (c > 1) lab += " (" + c + ")";
-      const corta = L === "F" && niv === 1, n = add({ key:padre.key + "›" + lab, lab, L, niv, nota:h.nota, padre, hijos:[] }); padre.hijos.push(n);
+      // En G la clave va por el código (621, 621000001…): así las hipótesis siguen valiendo si cambia el nombre de la cuenta o el presupuesto base
+      const seg = L === "G" && / · /.test(lab) ? lab.split(" · ")[0] : lab;
+      const corta = L === "F" && niv === 1, n = add({ key:padre.key + "›" + seg, lab, L, niv, nota:h.nota, padre, hijos:[] }); padre.hijos.push(n);
       if (h.hijos && h.hijos.length && !corta){
         baja(h, n, L, niv + 1);
         const dif = h.meses.map((v, i) => (v || 0) - h.hijos.reduce((s, x) => s + (x.meses[i] || 0), 0));
@@ -225,7 +315,7 @@ function detalle(app, id){
   cabecera(app, pr.nombre, `${pr.descripcion ? pr.descripcion + " · " : ""}Base: presupuesto «${b.nombre}» ${b.anio} · proyección ${b.anio + 1} – ${b.anio + pr.anios}`, { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos");
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
   const hdr = app.querySelector("header.top"), acc = el("div","pto-hacc");
-  if (puedeEd()){ const rn = el("button","btn","Nombre y años"); rn.addEventListener("click", () => dlgProy(X)); acc.append(rn); }
+  if (puedeEd()){ const rn = el("button","btn","Nombre, base y años"); rn.title = "Cambiar el nombre, el presupuesto base (se recalcula todo) o los años"; rn.addEventListener("click", () => dlgProy(X)); acc.append(rn); }
   const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, "Proyección " + pr.nombre)); acc.append(ex);
   const vb = el("a","btn","Ver presupuesto base"); vb.href = "#presupuesto-" + b.id; acc.append(vb);
   const vl = el("a","btn","‹ Todas las proyecciones"); vl.href = "#proyecciones"; acc.append(vl);
@@ -233,6 +323,11 @@ function detalle(app, id){
   const tabs = el("nav","tabs");
   for (const [k, t] of [["hip","Hipótesis"],["evo","Evolución anual"]]){ const a = el("a",null,t); a.href = "#proyeccion-" + id; if (Q.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); Q.tab = k; Q.mes = null; render(); }); tabs.append(a); }
   box.append(tabs);
+  // Hipótesis que no encuentran su partida (p. ej. tras cambiar el presupuesto base): no cuentan; se avisa y se pueden borrar
+  const huer = [...X.lineas.keys()].filter(k => { const [y, c] = [+k.split("|")[0], k.slice(k.indexOf("|") + 1)]; return y > b.anio && y <= b.anio + pr.anios && !X.arbol.porKey.has(c); });
+  if (huer.length){ const av = el("div","card pry-aviso"); av.append(el("span",null,`${huer.length} hipótesis no encuentran su partida en el presupuesto base «${b.nombre}» (por ejemplo, una cuenta que ese presupuesto no tiene) y no se están aplicando.`));
+    if (puedeEd()){ const bb = el("button","btn small","Borrar esas hipótesis"); bb.addEventListener("click", () => { if (confirm("¿Borrar las " + huer.length + " hipótesis sin partida? No se puede deshacer.")) guardarLineas(X, null, huer.map(k => [+k.split("|")[0], k.slice(k.indexOf("|") + 1)])); }); av.append(bb); }
+    box.append(av); }
   const ctl = el("div","ctrl"), ac2 = el("div","acc");
   const d1 = el("button","btn small","Desplegar todo"); d1.type = "button"; d1.addEventListener("click", () => { Q.ab = new Map(); Q.def = 99; render(); });
   const d2 = el("button","btn small","Agrupar todo"); d2.type = "button"; d2.addEventListener("click", () => { Q.ab = new Map(); Q.def = 0; render(); });
@@ -368,4 +463,38 @@ function tabEvolucion(box, X, C){
     tb.append(tr);
   }
   box.append(el("p","hint","Solo lectura: las cifras se cambian en Hipótesis. % s/ ventas = peso de cada partida sobre la cifra de negocio del año. Var. % = cuánto crece la partida sobre el año anterior (en un gasto, +5 % = el gasto sube un 5 %); Var. € = diferencia en la cuenta de resultados (los gastos van en negativo). En verde lo que mejora el resultado y en rojo lo que lo empeora. En las filas de %, la variación va en puntos porcentuales. Con «Columnas» eliges qué años y qué datos ver."));
+}
+
+// ---------- Comparar escenarios (por grupos de la cuenta analítica, en un año) ----------
+function comparar(app, ids){
+  document.title = "Comparar proyecciones";
+  cabecera(app, "Comparar proyecciones", "Cuenta de resultados analítica de cada escenario en el año elegido. La diferencia es con el primero.", { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos");
+  const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
+  const hdr = app.querySelector("header.top"), vl = el("a","btn","‹ Todas las proyecciones"); vl.href = "#proyecciones"; if (hdr){ const acc = el("div","pto-hacc"); acc.append(vl); hdr.append(acc); } else box.append(vl);
+  if (!Q.lista){ if (!Q.loading) cargarLista(); box.append(el("div","card empty","Cargando proyecciones…")); return; }
+  const E = ids.map(id => ({ x:Q.lista.find(x => x.id === id), r:Q.res.get(id) })).filter(e => e.x && e.r);
+  if (E.length < 2){ box.append(el("div","card empty","Hacen falta al menos dos proyecciones que existan y tengan su presupuesto base.")); return; }
+  const anios = [...new Set(E.flatMap(e => e.r.C.anios.slice(1)))].sort((a, b) => a - b);
+  if (!anios.includes(Q.cmpAnio)) Q.cmpAnio = anios.find(y => E.every(e => e.r.C.anios.includes(y))) ?? anios[0];
+  const y = Q.cmpAnio, ctl = el("div","ctrl"), sg = el("div","seg");
+  for (const z of anios){ const b = el("button",null,String(z)); b.type = "button"; b.setAttribute("aria-pressed", String(z === y)); b.addEventListener("click", () => { Q.cmpAnio = z; render(); }); sg.append(b); }
+  const f = el("div","fld"); f.append(el("span",null,"Año"), sg); ctl.append(f);
+  const ex = el("button","btn small","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, "Comparar proyecciones " + y)); const acc = el("div","acc"); acc.append(ex); ctl.append(acc); box.append(ctl);
+  const col = E.map(e => { const i = e.r.C.anios.indexOf(y); return i < 0 ? null : e.r.C.cols[i]; });
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pry-tbl"); w.append(t); box.append(w);
+  const h1 = el("tr"), h2 = el("tr"), th0 = el("th",null,"Cuenta de resultados analítica " + y); th0.rowSpan = 2; h1.append(th0);
+  E.forEach((e, k) => { const th = el("th","pry-anio"); th.colSpan = k ? 3 : 2; const a = el("a",null,e.x.nombre); a.href = "#proyeccion-" + e.x.id; th.append(a); h1.append(th);
+    h2.append(el("th","n pry-sep","Importe"), el("th","n","% s/ ventas")); if (k) h2.append(el("th","n","Dif. con " + E[0].x.nombre)); });
+  t.createTHead().append(h1, h2); const tb = el("tbody"); t.append(tb);
+  const fila = (lab, cls, val, pct) => { const tr = el("tr", cls); tr.append(el("td",null,lab));
+    col.forEach((c, k) => { const v = c ? val(c) : null, A = c ? c.A : 0;
+      tr.append(el("td","n pry-sep", c ? (pct ? (v == null ? "" : pctf(v * 100)) : eur(v)) : "—"), el("td","n", !c || pct || !A ? "" : pctf(v / A * 100)));
+      if (k){ const b0 = col[0] ? val(col[0]) : null, d = v != null && b0 != null ? v - b0 : null;
+        tr.append(el("td","n" + (d == null || Math.abs(d) < (pct ? 0.0005 : 0.5) ? "" : d > 0 ? " pto-up" : " pto-down"), d == null ? "" : pct ? pp(d * 100) : (Math.abs(d) < 0.5 ? "0" : (d > 0 ? "+" : "") + eur(d)))); } });
+    tb.append(tr); };
+  for (const g of PYG_GRUPOS){ const L = g[0];
+    PYG_CALC.filter(c => c.antes === L).forEach(c => fila(c.lab, c.pct ? "cie-pct" : "cie-calc", v => v[c.id], c.pct));
+    fila(g, "wk", v => v[L]);
+    PYG_CALC.filter(c => c.tras === L).forEach(c => fila(c.lab, c.pct ? "cie-pct" : "cie-calc", v => v[c.id], c.pct)); }
+  box.append(el("p","hint","— = ese escenario no llega a ese año. Dif.: en verde lo que mejora el resultado frente al primer escenario. Para ver el detalle por cuenta, entra en cada proyección."));
 }
