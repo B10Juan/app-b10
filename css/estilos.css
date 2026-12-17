@@ -1824,3 +1824,6 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .pry-fcaja fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .pry-fcaja legend{font-weight:600;font-size:12px;color:var(--ink-2);margin-bottom:4px}
 .pry-fcaja label{font-size:13px;white-space:nowrap;cursor:pointer}
+.pry-gcab{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:18px 0 8px}
+.pry-gcab h2.pto-anio{margin:0}
+.pry-aviso{display:flex;align-items:center;gap:12px;justify-content:space-between;border-left:4px solid var(--warn,#c9a227);margin-bottom:10px}
