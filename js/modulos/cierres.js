@@ -81,11 +81,32 @@ async function cargarAnio(a){
 }
 const carga = a => (C.cargas || []).find(c => c.anio === a) || null;
 const D = a => C.datos.get(a) || null;
-const pyg = (a, inm = C.inm) => { const d = D(a); if (!d) return null; const k = inm ? "con" : "sin"; return d.pyg[k] || (d.pyg[k] = pygAnio(d.saldos, d.cuentas, inm)); };
+// PyG analítica de un año. Si no es el año en pantalla, sus cuentas se agrupan con la estructura (G1/G2) del año en pantalla
+// cuando la cuenta existe en los dos: así la comparación no separa el mismo concepto si el nombre del grupo cambió entre ficheros
+// (p. ej. «2. Alquieres» en un año y «2. Alquileres» en otro).
+// Las cuentas que solo están en ese año pasan al grupo/subgrupo al que fueron la mayoría de las cuentas que tenían su misma agrupación.
+const estructuraDe = (a, ref) => {
+  const d = D(a), r = ref !== a ? D(ref) : null; if (!r) return d.cuentas;
+  const votos = new Map();
+  for (const [c, x] of d.cuentas){ const y = r.cuentas.get(c); if (!x.g1 || !y || !y.g1) continue; const k = x.g1 + "|" + x.g2, n = y.g1 + "|" + y.g2, v = votos.get(k) || new Map(); v.set(n, (v.get(n) || 0) + 1); votos.set(k, v); }
+  const destino = new Map([...votos].map(([k, v]) => [k, [...v].sort((p, q) => q[1] - p[1])[0][0]]));
+  const m = new Map();
+  for (const [c, x] of d.cuentas){
+    const y = r.cuentas.get(c);
+    if (y && y.g1) m.set(c, { ...x, g1:y.g1, g2:y.g2 });
+    else if (x.g1 && destino.has(x.g1 + "|" + x.g2)){ const [g1, g2] = destino.get(x.g1 + "|" + x.g2).split("|"); m.set(c, { ...x, g1, g2 }); }
+    else m.set(c, x);
+  }
+  return m;
+};
+const pyg = (a, inm = C.inm) => { const d = D(a); if (!d) return null; const ref = D(C.anio) ? C.anio : a, k = (inm ? "con" : "sin") + "|" + ref; return d.pyg[k] || (d.pyg[k] = pygAnio(d.saldos, estructuraDe(a, ref), inm)); };
 const bal = a => { const d = D(a); if (!d) return null; return d.bal || (d.bal = balanceAnio(d.saldos)); };
 const cta = (a, c) => { const d = D(a); return (d && d.cuentas.get(c)) || {}; };
 // Cuenta: nombre de este año o, si no está, del año anterior
 const nomCta = c => { const x = cta(C.anio, c).nombre || cta(C.anio - 1, c).nombre || ""; return `${c} · ${x.trim()}`; };
+
+// Nombres de partidas del PGC abreviados para que quepan en una línea (el nombre completo sale al pasar el ratón)
+const abrev = t => String(t || "").replace(/\bempresas\b/gi, "emp.").replace(/\bcorto plazo\b/gi, "c/p").replace(/\blargo plazo\b/gi, "l/p");
 
 // ---------- Árbol plegable ----------
 // filas: { key, niv, lab, vals[], cls, fmt:"pct", click, nota } · los grupos se pliegan; abierto por defecto si niv < defNiv
@@ -116,6 +137,7 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
         render();
       }); td.append(b); }
     else td.style.paddingLeft = (8 + 16 * niv + 24) + "px";
+    if (f.labLargo && f.labLargo !== f.lab) td.title = f.labLargo;
     if (f.click){ const a = el("a","cie-lnk", f.lab); a.href = "#"; a.title = f.titleClick || "Ver los apuntes"; a.addEventListener("click", e => { e.preventDefault(); f.click(); }); td.append(a); }
     else td.append(document.createTextNode(f.lab));
     if (f.nota) td.append(el("small","cie-nota", f.nota));
@@ -375,7 +397,7 @@ function tabBalPGC(box, Y, H){
   for (const b of BAL){
     const v = E.map(e => e.val.get(b.id) || 0);
     if (!C.pgcVacias && b.niv > 0 && v.every(x => Math.abs(x) < 0.5)) continue;
-    filas.push({ key:"bp|" + b.id, niv:b.niv, lab:b.lab, vals:ext(v), cls: b.niv === 0 ? "cie-calc" : b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null, abrir:true });
+    filas.push({ key:"bp|" + b.id, niv:b.niv, lab:abrev(b.lab), labLargo:b.lab, vals:ext(v), cls: b.niv === 0 ? "cie-calc" : b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null, abrir:true });
     if (hojaNiv.has(b.id)){
       const ctas = new Map(); E.forEach((e, i) => { for (const x of e.det.get(b.id) || []){ const key = /^[67]/.test(x.cuenta) ? "PYG" : x.cuenta; const a = ctas.get(key) || [0, 0]; a[i] += x.v; ctas.set(key, a); } });
       const lst = [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((a, b) => a[0].localeCompare(b[0]));
@@ -409,7 +431,7 @@ function tabPygPGC(box, Y, H){
   for (const r of PG){
     const v = vals(r.id), nE = E.length;
     if (!r.suma && !C.pgcVacias && v.slice(0, nE).every(x => Math.abs(x) < 0.5)) continue;
-    filas.push({ key:"pp|" + r.id, niv:r.niv, lab:r.lab, vals:v, cls: r.suma ? "cie-calc" : r.niv === 0 ? "wk" : null, calc: !!r.suma, abrir: conSub.has(r.id) });
+    filas.push({ key:"pp|" + r.id, niv:r.niv, lab:abrev(r.lab), labLargo:r.lab, vals:v, cls: r.suma ? "cie-calc" : r.niv === 0 ? "wk" : null, calc: !!r.suma, abrir: conSub.has(r.id) });
     if (r.suma || conSub.has(r.id)) continue;
     const ctas = new Map(); E.forEach((e, i) => { for (const x of e.det.get(r.id) || []){ const a = ctas.get(x.cuenta) || Array(nE).fill(0); a[i] += x.v; ctas.set(x.cuenta, a); } });
     const lst = [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((a, b) => a[0].localeCompare(b[0]));
@@ -513,7 +535,7 @@ function tabComparativa(box, Y, H){
       } else vals.push({ t: Math.abs(dlt) < 0.5 ? "" : signo(dlt) }, { t:pctS(vr) });
     }
     const abrir = pyg ? false : f.niv <= 1 || ["PNC.II","PC.III","PC.V"].includes(f.id);
-    return { key:`cmp|${C.compEst}|${f.id}`, niv:f.niv, lab:f.lab, vals, abrir: f.hijos ? abrir : undefined, calc: pyg && f.suma,
+    return { key:`cmp|${C.compEst}|${f.id}`, niv:f.niv, lab:abrev(f.lab), labLargo:f.lab, vals, abrir: f.hijos ? abrir : undefined, calc: pyg && f.suma,
       cls: pyg ? (f.suma ? "cie-calc" : f.niv === 0 ? "wk" : null) : (f.niv === 0 ? "cie-calc" : f.niv === 1 ? "wk" : f.niv === 2 ? "cie-n2" : null) };
   });
   tablaArbol(box, null, cols, out, defNiv, { lab0: pyg ? "Cuenta de pérdidas y ganancias" : "Balance", grupos, tab:"comp" + C.compEst, cls:"cie-pgc cie-comp cie-estrecha" });
@@ -818,7 +840,7 @@ function tabFM(box, Y, H){
   for (const b of BAL.filter(dentro)){
     const v = ix.map(i => EB[i].val.get(b.id) || 0);
     if (b.niv > 1 && v.every(x => Math.abs(x) < 0.5)) continue;
-    r2.filas.push({ key:"fmp|" + b.id, niv:b.niv - 1, lab:b.lab, vals:v, cls: b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null });
+    r2.filas.push({ key:"fmp|" + b.id, niv:b.niv - 1, lab:abrev(b.lab), labLargo:b.lab, vals:v, cls: b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null });
     if (!hojaB.has(b.id)) continue;
     const ctas = new Map(); EB.forEach((e, i) => { for (const x of e.det.get(b.id) || []){ const a = ctas.get(x.cuenta) || Array(H + 1).fill(0); a[i] += x.v; ctas.set(x.cuenta, a); } });
     const s2 = b.lado === "A" ? 1 : -1;
