@@ -1010,7 +1010,7 @@ async function dlgCuenta(o){
   const nom = nomCta(o.cuenta), d = D(o.anio);
   const nAp = d.saldos.filter(s => s.cuenta === o.cuenta && s.tipo === "E" && s.mes <= o.hasta).reduce((s, x) => s + (+x.apuntes || 0), 0);
   const st = { mes: nAp > 4000 ? o.hasta : 0, datos:new Map(), abiertos:new Set(), q:"" };
-  const { dlg, f } = dialogo("dlgCieCta", nom, `${o.anio} · apuntes ${o.pyg ? "de la cuenta de resultados (gastos en negativo)" : o.signo < 0 ? "(saldo acreedor en positivo)" : "(debe en positivo)"}${o.pyg && !C.inm ? " · sin la venta del inmueble" : ""}.`);
+  const { dlg, f } = dialogo("dlgCieCta", nom, `${o.anio} · apuntes ${o.pyg ? "de la cuenta de resultados (gastos en negativo)" : o.signo < 0 ? "(saldo acreedor en positivo)" : "(debe en positivo)"}${o.pyg && !C.inm ? " · sin la venta del inmueble" : ""}.`, "1680px");
   const cuerpo = el("div"); f.append(cuerpo); dlg.showModal();
   const pinta = async () => {
     cuerpo.textContent = "";
@@ -1107,6 +1107,9 @@ async function dlgCuenta(o){
     }
     if (!orden.length) cuerpo.append(el("p","hint","No hay apuntes" + (qq ? " con ese texto." : ".")));
     else {
+      // Gráfico mensual (barras) y acumulado (líneas) frente al año anterior, como en Análisis de demanda
+      const Yg = o.cmp || o.anio - 1, Pg = o.pyg && !qq && meses.length > 1 ? (o.cmp ? Pc : pyg(Yg)) : null;
+      if (Pg){ const bb = Array(13).fill(0); for (const m of meses) bb[m] = suma(Pg.m.get("C|" + o.cuenta), m, m); cuerpo.append(graficoCmp(tot, bb, o.anio, Yg, o.hasta)); }
       cuerpo.append(w);
       // Mismo bloque con los datos acumulados desde enero, en una tabla aparte
       if (Pc && meses.length > 1){
@@ -1135,7 +1138,7 @@ function dlgGrupoCmp(Y, Yp, H, f){
   const valY = (k, d0, h) => suma(P.m.get(k), d0, h), valP = (k, d0, h) => suma(Pp.m.get(k), d0, h);
   const totY = (d0, h) => f.sumaDe ? f.sumaDe.reduce((t, k) => t + valY(k, d0, h), 0) : valY(key, d0, h);
   const totP = (d0, h) => f.sumaDe ? f.sumaDe.reduce((t, k) => t + valP(k, d0, h), 0) : valP(key, d0, h);
-  const { dlg, f:cu } = dialogo("dlgCieGr", f.lab, `${Y} frente a ${Yp} · importes de la cuenta de resultados (gastos en negativo)${C.inm ? "" : " · sin la venta del inmueble"}. Pulsa una cuenta para ver sus apuntes.`);
+  const { dlg, f:cu } = dialogo("dlgCieGr", f.lab, `${Y} frente a ${Yp} · importes de la cuenta de resultados (gastos en negativo)${C.inm ? "" : " · sin la venta del inmueble"}. Pulsa una cuenta para ver sus apuntes.`, "1680px");
   const abiertos = new Set();
   const celda = (v, fmt, extra) => { let txt = "", c = "n" + (extra || ""); if (v == null || !isFinite(v)) txt = ""; else if (fmt === "var"){ txt = (v > 0 ? "+" : "") + pctf(v); if (Math.abs(v) >= 0.0005) c += v > 0 ? " up" : " down"; } else if (fmt === "dif"){ txt = Math.abs(v) >= 0.5 ? (v > 0 ? "+" : "") + eur(v) : ""; if (Math.abs(v) >= 0.5) c += v > 0 ? " up" : " down"; } else txt = eur(v); return el("td", c, txt); };
   const fila = (tb, lab, vals, total, cls, fmt, nodoLab) => { const tr = el("tr", cls); const td = el("td"); if (nodoLab) td.append(nodoLab); else td.append(document.createTextNode(lab)); tr.append(td); for (const m of meses) tr.append(celda(vals[m], fmt)); tr.append(celda(total, fmt, " cie-acu")); tb.append(tr); return tr; };
@@ -1172,9 +1175,61 @@ function dlgGrupoCmp(Y, Yp, H, f){
   const pinta = () => {
     cuerpo.textContent = "";
     const bar = el("div","cie-dlgbar"); const exb = el("button","btn small","Exportar a Excel"); exb.type = "button"; exb.addEventListener("click", () => exportarVista(cuerpo, `${f.lab} ${Y} frente a ${Yp}`)); bar.append(exb); cuerpo.append(bar);
-    cuerpo.append(tabla(false), el("h3","cie-h3", `Acumulado desde enero: ${Y} frente a ${Yp}`), tabla(true));
+    const ga = Array(13).fill(0), gb = Array(13).fill(0); for (const m of meses){ ga[m] = totY(m, m); gb[m] = totP(m, m); }
+    cuerpo.append(graficoCmp(ga, gb, Y, Yp, H), tabla(false), el("h3","cie-h3", `Acumulado desde enero: ${Y} frente a ${Yp}`), tabla(true));
   };
   pinta(); dlg.showModal();
+}
+// Gráfico comparativo (como en Análisis de demanda): arriba barras por mes de los dos años; abajo el acumulado desde enero en líneas.
+// Si los importes son gastos (negativos), se dibujan en positivo para leerlos como barras; con signos mezclados el eje incluye el cero.
+function graficoCmp(a0, b0, Y, Yp, H){
+  const meses = Array.from({ length:H }, (_, i) => i + 1);
+  const tA = meses.reduce((t, m) => t + (a0[m] || 0), 0), tB = meses.reduce((t, m) => t + (b0[m] || 0), 0);
+  const gasto = tA + tB < 0, sg = gasto ? -1 : 1, a = a0.map(v => sg * (v || 0)), b = b0.map(v => sg * (v || 0));
+  const C1 = "var(--dem-azul, #7A1F2B)", C0 = "#B9B2AB", INK = "var(--ink-2, #555)", GRID = "var(--line, #E6E1DB)";
+  const W = 1500, L = 76, R = 24, pw = W - L - R, n = H, cw = pw / n;
+  const ca = [0], cb = [0]; for (const m of meses){ ca[m] = ca[m - 1] + a[m]; cb[m] = cb[m - 1] + b[m]; }
+  const kf = v => { const x = Math.abs(v); return x >= 1e6 ? (v / 1e6).toLocaleString("es-ES", { maximumFractionDigits:2 }) + " M" : x >= 1e3 ? Math.round(v / 1e3).toLocaleString("es-ES") + " k" : Math.round(v).toLocaleString("es-ES"); };
+  const eje = (lo, hi) => { const span = Math.max(1, hi - lo), p = Math.pow(10, Math.floor(Math.log10(span))), q = span / p, st = (q <= 2 ? 0.5 : q <= 5 ? 1 : 2) * p; return { paso:st, lo:Math.floor(lo / st) * st, hi:Math.max(st, Math.ceil(hi / st) * st) }; };
+  const vb = meses.flatMap(m => [a[m], b[m]]), vc = meses.flatMap(m => [ca[m], cb[m]]);
+  const eB = eje(Math.min(0, ...vb), Math.max(0, ...vb)), eC = eje(Math.min(0, ...vc), Math.max(0, ...vc));
+  const txt = (x, y, t, an = "middle", ex = "") => `<text x="${x}" y="${y}" text-anchor="${an}" font-size="11" fill="${INK}" ${ex}>${t}</text>`;
+  const t1 = 34, h1 = 170, t2 = t1 + h1 + 56, h2 = 150, alto = t2 + h2 + 30;
+  let s = "";
+  const yb = v => t1 + h1 - ((v - eB.lo) / (eB.hi - eB.lo)) * h1, y0 = yb(0);
+  for (let v = eB.lo; v <= eB.hi + 1e-9; v += eB.paso) s += `<line x1="${L}" x2="${L + pw}" y1="${yb(v)}" y2="${yb(v)}" stroke="${GRID}"/>` + txt(L - 8, yb(v) + 4, kf(v), "end");
+  const bw = Math.min(26, (cw - 12) / 2);
+  for (const m of meses){ const cx = L + (m - 0.5) * cw;
+    const barra = (x, v, c) => `<rect x="${x}" y="${Math.min(yb(v), y0)}" width="${bw}" height="${Math.abs(yb(v) - y0)}" rx="3" fill="${c}"/>`;
+    s += barra(cx - bw - 1, b[m], C0) + barra(cx + 1, a[m], C1) + txt(cx, t1 + h1 + 16, MESES[m - 1]); }
+  s += `<line x1="${L}" x2="${L + pw}" y1="${y0}" y2="${y0}" stroke="${INK}"/>` + txt(L, t1 - 14, "Mensual" + (gasto ? " (gasto, en positivo)" : ""), "start", 'font-weight="700"');
+  const yc = v => t2 + h2 - ((v - eC.lo) / (eC.hi - eC.lo)) * h2;
+  for (let v = eC.lo; v <= eC.hi + 1e-9; v += eC.paso) s += `<line x1="${L}" x2="${L + pw}" y1="${yc(v)}" y2="${yc(v)}" stroke="${GRID}"/>` + txt(L - 8, yc(v) + 4, kf(v), "end");
+  const pts = arr => meses.map(m => `${L + (m - 0.5) * cw},${yc(arr[m])}`).join(" ");
+  s += `<polyline points="${pts(cb)}" fill="none" stroke="${C0}" stroke-width="2.5" stroke-dasharray="6 4"/><polyline points="${pts(ca)}" fill="none" stroke="${C1}" stroke-width="2.5"/>`;
+  for (const m of meses){ const x = L + (m - 0.5) * cw;
+    s += `<circle cx="${x}" cy="${yc(cb[m])}" r="4" fill="#fff" stroke="${C0}" stroke-width="2"/><circle cx="${x}" cy="${yc(ca[m])}" r="4" fill="${C1}" stroke="#fff" stroke-width="1.5"/>` + txt(x, t2 + h2 + 18, MESES[m - 1]); }
+  s += txt(L, t2 - 14, "Acumulado desde enero" + (gasto ? " (gasto, en positivo)" : ""), "start", 'font-weight="700"');
+  s += txt(L + (n - 0.5) * cw, yc(ca[n]) - 10, `${Y}: ${kf(ca[n])} €`, "end", 'font-weight="700"') + txt(L + (n - 0.5) * cw - 8, Math.min(yc(cb[n]) + 20, t2 + h2 - 6), `${Yp}: ${kf(cb[n])} €`, "end");
+  for (const m of meses){ const x = L + (m - 1) * cw;
+    s += `<rect class="dem-hit" data-m="${m}" data-k="m" x="${x}" y="${t1}" width="${cw}" height="${h1}" fill="transparent"/><rect class="dem-hit" data-m="${m}" data-k="c" x="${x}" y="${t2}" width="${cw}" height="${h2}" fill="transparent"/>`; }
+  const lg = `<g transform="translate(${L + pw - 470},8)"><rect width="14" height="10" rx="2" fill="${C1}"/>${txt(20,9,`${Y} (barras)`,"start")}<rect x="104" width="14" height="10" rx="2" fill="${C0}"/>${txt(124,9,`${Yp} (barras)`,"start")}<line x1="212" x2="234" y1="5" y2="5" stroke="${C1}" stroke-width="2.5"/>${txt(240,9,`${Y} acumulado`,"start")}<line x1="342" x2="364" y1="5" y2="5" stroke="${C0}" stroke-width="2.5" stroke-dasharray="6 4"/>${txt(370,9,`${Yp} acumulado`,"start")}</g>`;
+  const w = el("div","dem-graf");
+  w.innerHTML = `<svg viewBox="0 0 ${W} ${alto}" width="100%" role="img" aria-label="Gráfico: ${Y} frente a ${Yp}, mensual y acumulado (los datos están en las tablas)" style="display:block">${lg}${s}</svg>`;
+  // Ventanita con los importes reales (con su signo de la cuenta de resultados) del mes
+  const tip = el("div","dem-tip"); tip.hidden = true; w.append(tip);
+  w.addEventListener("mousemove", ev => {
+    const r = ev.target.closest && ev.target.closest(".dem-hit"); if (!r){ tip.hidden = true; return; }
+    const m = +r.dataset.m, ac = r.dataset.k === "c", va = sg * (ac ? ca[m] : a[m]), vbb = sg * (ac ? cb[m] : b[m]), v = varf(va, vbb);
+    tip.textContent = ""; tip.append(el("b",null, ac ? `Acumulado a fin de ${MESES_L[m - 1].toLowerCase()}` : MESES_L[m - 1]));
+    for (const [yy, vv, c] of [[Y, va, "c1"], [Yp, vbb, "c0"]]){ const d = el("div"); d.append(el("i", c), document.createTextNode(`${yy}: ${eur(vv)} €`)); tip.append(d); }
+    if (v != null && isFinite(v)) tip.append(el("div", v > 0 ? "up" : v < 0 ? "down" : null, `Variación: ${va - vbb > 0 ? "+" : ""}${eur(va - vbb)} € (${v > 0 ? "+" : ""}${pctf(v)})`));
+    tip.hidden = false;
+    const bx = w.getBoundingClientRect(); let x = ev.clientX - bx.left + 14, y = ev.clientY - bx.top + 14;
+    if (x + 260 > bx.width) x = ev.clientX - bx.left - 270; tip.style.left = x + "px"; tip.style.top = y + "px";
+  });
+  w.addEventListener("mouseleave", () => { tip.hidden = true; });
+  return w;
 }
 // Asientos de la venta del inmueble de los años en pantalla
 async function dlgInmueble(Y, Yp){
