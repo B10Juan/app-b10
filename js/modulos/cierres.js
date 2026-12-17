@@ -1120,6 +1120,7 @@ async function dlgCuenta(o){
       }
     }
     if (fuera.length) cuerpo.append(el("p","hint", `No se muestran ${fuera.length} apuntes de la venta del inmueble (${eur(fuera.reduce((s, r) => s + r.v, 0))} €): está excluida.`));
+    textoCompleto(cuerpo);
   };
   pinta();
 }
@@ -1129,11 +1130,17 @@ function dlgGrupoCmp(Y, Yp, H, f){
   const P = pyg(Y), Pp = pyg(Yp);
   const key = f.grupo ? "G|" + f.grupo : f.key;
   const ctasDe = (g1, g2) => { const s = new Set(); for (const X of [P, Pp]) if (X) for (const [c, v] of X.cta) if (v.g1 === g1 && (g2 == null || v.g2 === g2)) s.add(c); return [...s].sort(); };
-  // Filas de detalle: grupo → subgrupos (desplegables a sus cuentas); subgrupo → cuentas; grupo 629 → sus cuentas
+  // Filas de detalle: grupo → subgrupos → (agrupación de la 629, si la hay) → cuentas; subgrupo → (agrupación) → cuentas; grupo 629 → cuentas
+  const nodosDe = ctas => {
+    const porG = new Map(), sueltas = [];
+    for (const c of ctas){ const gr = grupoDe(Y, c) || grupoDe(Yp, c) || (necesitaGrupo(c) ? "Sin agrupar" : null); if (gr){ if (!porG.has(gr)) porG.set(gr, []); porG.get(gr).push(c); } else sueltas.push(c); }
+    const gs = [...porG.keys()].sort((a, b) => (a === "Sin agrupar") - (b === "Sin agrupar") || a.localeCompare(b, "es"));
+    return [...gs.map(g => ({ lab:g, id:"A|" + g, hijos:porG.get(g).map(c => ({ cuenta:c })) })), ...sueltas.map(c => ({ cuenta:c }))];
+  };
   let det;
-  if (f.grupo){ const subs = new Set(); for (const X of [P, Pp]) if (X) for (const k of X.m.keys()) if (k.startsWith(`S|${f.grupo}|`)) subs.add(k.slice(f.grupo.length + 3)); det = [...subs].sort((a, b) => a.localeCompare(b, "es", { numeric:true })).map(s => ({ lab:s, key:`S|${f.grupo}|${s}`, hijos:ctasDe(f.grupo, s) })); }
+  if (f.grupo){ const subs = new Set(); for (const X of [P, Pp]) if (X) for (const k of X.m.keys()) if (k.startsWith(`S|${f.grupo}|`)) subs.add(k.slice(f.grupo.length + 3)); det = [...subs].sort((a, b) => a.localeCompare(b, "es", { numeric:true })).map(s => ({ lab:s, id:`S|${f.grupo}|${s}`, key:`S|${f.grupo}|${s}`, hijos:nodosDe(ctasDe(f.grupo, s)) })); }
   else if (f.sumaDe) det = f.sumaDe.map(k => ({ cuenta:k.slice(2) }));
-  else { const [, g1, g2] = f.key.split("|"); det = ctasDe(g1, g2).map(c => ({ cuenta:c })); }
+  else { const [, g1, g2] = f.key.split("|"); det = nodosDe(ctasDe(g1, g2)); }
   const meses = Array.from({ length:H }, (_, i) => i + 1);
   const valY = (k, d0, h) => suma(P.m.get(k), d0, h), valP = (k, d0, h) => suma(Pp.m.get(k), d0, h);
   const totY = (d0, h) => f.sumaDe ? f.sumaDe.reduce((t, k) => t + valY(k, d0, h), 0) : valY(key, d0, h);
@@ -1142,21 +1149,25 @@ function dlgGrupoCmp(Y, Yp, H, f){
   const abiertos = new Set();
   const celda = (v, fmt, extra) => { let txt = "", c = "n" + (extra || ""); if (v == null || !isFinite(v)) txt = ""; else if (fmt === "var"){ txt = (v > 0 ? "+" : "") + pctf(v); if (Math.abs(v) >= 0.0005) c += v > 0 ? " up" : " down"; } else if (fmt === "dif"){ txt = Math.abs(v) >= 0.5 ? (v > 0 ? "+" : "") + eur(v) : ""; if (Math.abs(v) >= 0.5) c += v > 0 ? " up" : " down"; } else txt = eur(v); return el("td", c, txt); };
   const fila = (tb, lab, vals, total, cls, fmt, nodoLab) => { const tr = el("tr", cls); const td = el("td"); if (nodoLab) td.append(nodoLab); else td.append(document.createTextNode(lab)); tr.append(td); for (const m of meses) tr.append(celda(vals[m], fmt)); tr.append(celda(total, fmt, " cie-acu")); tb.append(tr); return tr; };
-  const lnk = (c, pad) => { const sp = el("span"); if (pad) sp.style.paddingLeft = pad; const a = el("a","cie-lnk", nomCta(c)); a.href = "#"; a.addEventListener("click", e => { e.preventDefault(); dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:-1, pyg:true, cmp:Yp }); }); sp.append(a); return sp; };
+  const lnk = (c, pad) => { const sp = el("span"); if (pad) sp.style.paddingLeft = pad; const a = el("a","cie-lnk", nomCta(c)); a.title = nomCta(c); a.href = "#"; a.addEventListener("click", e => { e.preventDefault(); dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:-1, pyg:true, cmp:Yp }); }); sp.append(a); return sp; };
   const tabla = (acum) => {
     const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl"); w.append(t);
     const hr = el("tr"); hr.append(el("th",null, acum ? "Acumulado a fin de" : "Detalle")); for (const m of meses) hr.append(el("th","n", mesTxt(m, Y))); hr.append(el("th","n cie-acu","Total")); t.createTHead().append(hr);
     const tb = el("tbody"); t.append(tb);
     const rango = m => acum ? [1, m] : [m, m];
     // Detalle de un año (val = valores de ese año); pref separa el estado desplegado de cada año
-    const detalle = (val, pref) => {
-      for (const d of det){
-        if (d.cuenta){ const v = Array(13).fill(null); for (const m of meses) v[m] = val("C|" + d.cuenta, m, m); if (v.every(x => !x) && !val("C|" + d.cuenta, 1, H)) continue; fila(tb, "", v, val("C|" + d.cuenta, 1, H), "cie-lin", null, lnk(d.cuenta, "22px")); continue; }
-        const kk = pref + d.key, ab = abiertos.has(kk), v = Array(13).fill(null); for (const m of meses) v[m] = val(d.key, m, m);
-        if (v.every(x => !x) && !val(d.key, 1, H)) continue;
-        const sp = el("span"); sp.style.paddingLeft = "22px"; const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { if (ab) abiertos.delete(kk); else abiertos.add(kk); pinta(); }); sp.append(b, document.createTextNode(d.lab));
-        fila(tb, "", v, val(d.key, 1, H), "cie-n2", null, sp);
-        if (ab) for (const c of d.hijos){ const vc = Array(13).fill(null); for (const m of meses) vc[m] = val("C|" + c, m, m); if (vc.every(x => !x) && !val("C|" + c, 1, H)) continue; fila(tb, "", vc, val("C|" + c, 1, H), "cie-lin", null, lnk(c, "44px")); }
+    // Valor de un nodo: el de su clave o la suma de sus cuentas
+    const cuentasDe = d => d.cuenta ? [d.cuenta] : d.hijos.flatMap(cuentasDe);
+    const valN = (val, d, d0, h) => d.cuenta ? val("C|" + d.cuenta, d0, h) : d.key ? val(d.key, d0, h) : cuentasDe(d).reduce((t, c) => t + val("C|" + c, d0, h), 0);
+    const detalle = (val, pref, lista = det, niv = 1) => {
+      for (const d of lista){
+        const v = Array(13).fill(null); for (const m of meses) v[m] = valN(val, d, m, m);
+        const tot = valN(val, d, 1, H); if (v.every(x => !x) && !tot) continue;
+        if (d.cuenta){ fila(tb, "", v, tot, "cie-lin", null, lnk(d.cuenta, (niv * 22) + "px")); continue; }
+        const kk = pref + d.id, ab = abiertos.has(kk);
+        const sp = el("span"); sp.style.paddingLeft = (niv * 22) + "px"; const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { if (ab) abiertos.delete(kk); else abiertos.add(kk); pinta(); }); sp.append(b, document.createTextNode(d.lab));
+        fila(tb, "", v, tot, niv === 1 ? "cie-n2" : "cie-n3", null, sp);
+        if (ab) detalle(val, pref, d.hijos, niv + 1);
       }
     };
     const a = Array(13).fill(null), b = Array(13).fill(null); for (const m of meses){ const [d0, h] = rango(m); a[m] = totY(d0, h); b[m] = totP(d0, h); }
@@ -1172,14 +1183,17 @@ function dlgGrupoCmp(Y, Yp, H, f){
     return w;
   };
   const cuerpo = el("div"); cu.append(cuerpo);
-  const pinta = () => {
+  let pinta = () => {
     cuerpo.textContent = "";
     const bar = el("div","cie-dlgbar"); const exb = el("button","btn small","Exportar a Excel"); exb.type = "button"; exb.addEventListener("click", () => exportarVista(cuerpo, `${f.lab} ${Y} frente a ${Yp}`)); bar.append(exb); cuerpo.append(bar);
     const ga = Array(13).fill(0), gb = Array(13).fill(0); for (const m of meses){ ga[m] = totY(m, m); gb[m] = totP(m, m); }
     cuerpo.append(graficoCmp(ga, gb, Y, Yp, H), tabla(false), el("h3","cie-h3", `Acumulado desde enero: ${Y} frente a ${Yp}`), tabla(true));
   };
+  const pinta0 = pinta; pinta = () => { pinta0(); textoCompleto(cuerpo); };
   pinta(); dlg.showModal();
 }
+// Desgloses: la primera columna va en una sola línea (cortada con «…»); al pasar el ratón se ve el texto completo
+function textoCompleto(raiz){ for (const td of raiz.querySelectorAll(".cie-tbl tbody td:first-child")) if (!td.title) td.title = td.textContent.replace(/\s+/g, " ").trim(); }
 // Gráfico comparativo (como en Análisis de demanda): arriba barras por mes de los dos años; abajo el acumulado desde enero en líneas.
 // Si los importes son gastos (negativos), se dibujan en positivo para leerlos como barras; con signos mezclados el eje incluye el cero.
 function graficoCmp(a0, b0, Y, Yp, H){
