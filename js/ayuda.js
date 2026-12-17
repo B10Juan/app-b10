@@ -88,8 +88,10 @@ export const AREAS = [
         ]},
       { id:"proyecciones", seccion:"Presupuestos", titulo:"Proyecciones", rutas:["proyecci*"],
         origen:"Se introducen en la propia app partiendo de uno de los presupuestos (año base).",
-        resumen:"Proyecta la cuenta de resultados analítica a varios años: por partida y año se escribe un % o un importe y se ve cómo evolucionan los márgenes y el EBITDA.",
+        resumen:"Proyecta la cuenta de resultados analítica a varios años: por partida y año se escribe un % o un importe y se ve cómo evolucionan los márgenes y el EBITDA. Se pueden tener varios escenarios.",
         apartados:[
+          { t:"Escenarios", d:"Lista agrupada por año base con ventas, márgenes y EBITDA del año elegido; uno es el escenario base (con el que se comparan los demás) y uno puede ser el oficial. Se pueden duplicar y comparar." },
+          { t:"Cambiar el presupuesto base", d:"Desde «Nombre, base y años»: se recalcula todo con las mismas hipótesis sobre las cifras del nuevo presupuesto." },
           { t:"Hipótesis", d:"Por cada año, % de incremento sobre el año anterior (o % sobre ventas en consumos, M.O.D y costes de ventas) o importe anual; manda lo último que se escribe. Se puede escribir en un grupo o bajar hasta la cuenta." },
           { t:"Distribución mensual", d:"Cada año se abre por meses. Si se cambia un mes, el anual pasa a ser la suma; si después se cambia el anual, se reparte con el mismo peso por mes." },
           { t:"Evolución anual", d:"Solo lectura: importe, % sobre ventas y variación en % y en euros con el año anterior, eligiendo qué años y qué datos ver." },
