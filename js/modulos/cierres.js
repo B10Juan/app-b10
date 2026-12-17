@@ -1203,7 +1203,7 @@ function graficoCmp(a0, b0, Y, Yp, H){
   const C1 = "var(--dem-azul, #7A1F2B)", C0 = "#B9B2AB", INK = "var(--ink-2, #555)", GRID = "var(--line, #E6E1DB)";
   const W = 1500, L = 76, R = 24, pw = W - L - R, n = H, cw = pw / n;
   const ca = [0], cb = [0]; for (const m of meses){ ca[m] = ca[m - 1] + a[m]; cb[m] = cb[m - 1] + b[m]; }
-  const kf = v => { const x = Math.abs(v); return x >= 1e6 ? (v / 1e6).toLocaleString("es-ES", { maximumFractionDigits:2 }) + " M" : x >= 1e3 ? Math.round(v / 1e3).toLocaleString("es-ES") + " k" : Math.round(v).toLocaleString("es-ES"); };
+  const kf = v => { if (Math.abs(v) < 0.5) return "0"; const x = Math.abs(v); return x >= 1e6 ? (v / 1e6).toLocaleString("es-ES", { maximumFractionDigits:2 }) + " M" : x >= 1e3 ? Math.round(v / 1e3).toLocaleString("es-ES") + " k" : Math.round(v).toLocaleString("es-ES"); };
   const eje = (lo, hi) => { const span = Math.max(1, hi - lo), p = Math.pow(10, Math.floor(Math.log10(span))), q = span / p, st = (q <= 2 ? 0.5 : q <= 5 ? 1 : 2) * p; return { paso:st, lo:Math.floor(lo / st) * st, hi:Math.max(st, Math.ceil(hi / st) * st) }; };
   const vb = meses.flatMap(m => [a[m], b[m]]), vc = meses.flatMap(m => [ca[m], cb[m]]);
   const eB = eje(Math.min(0, ...vb), Math.max(0, ...vb)), eC = eje(Math.min(0, ...vc), Math.max(0, ...vc));
@@ -1228,7 +1228,8 @@ function graficoCmp(a0, b0, Y, Yp, H){
   for (const m of meses){ const x = L + (m - 1) * cw;
     s += `<rect class="dem-hit" data-m="${m}" data-k="m" x="${x}" y="${t1}" width="${cw}" height="${h1}" fill="transparent"/><rect class="dem-hit" data-m="${m}" data-k="c" x="${x}" y="${t2}" width="${cw}" height="${h2}" fill="transparent"/>`; }
   const lg = `<g transform="translate(${L + pw - 470},8)"><rect width="14" height="10" rx="2" fill="${C1}"/>${txt(20,9,`${Y} (barras)`,"start")}<rect x="104" width="14" height="10" rx="2" fill="${C0}"/>${txt(124,9,`${Yp} (barras)`,"start")}<line x1="212" x2="234" y1="5" y2="5" stroke="${C1}" stroke-width="2.5"/>${txt(240,9,`${Y} acumulado`,"start")}<line x1="342" x2="364" y1="5" y2="5" stroke="${C0}" stroke-width="2.5" stroke-dasharray="6 4"/>${txt(370,9,`${Yp} acumulado`,"start")}</g>`;
-  const w = el("div","dem-graf");
+  s += `<line x1="0" x2="${W}" y1="${t1 + h1 + 30}" y2="${t1 + h1 + 30}" stroke="${GRID}"/>`; // separa el mensual del acumulado
+  const w = el("div","dem-graf cie-grafbox");
   w.innerHTML = `<svg viewBox="0 0 ${W} ${alto}" width="100%" role="img" aria-label="Gráfico: ${Y} frente a ${Yp}, mensual y acumulado (los datos están en las tablas)" style="display:block">${lg}${s}</svg>`;
   // Ventanita con los importes reales (con su signo de la cuenta de resultados) del mes
   const tip = el("div","dem-tip"); tip.hidden = true; w.append(tip);
