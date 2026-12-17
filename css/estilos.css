@@ -1827,3 +1827,7 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .pry-gcab{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:18px 0 8px}
 .pry-gcab h2.pto-anio{margin:0}
 .pry-aviso{display:flex;align-items:center;gap:12px;justify-content:space-between;border-left:4px solid var(--warn,#c9a227);margin-bottom:10px}
+/* Cierres: desgloses con la primera columna en una sola línea («…» y texto completo al pasar el ratón) */
+.cie-dlg .cie-tbl{table-layout:fixed;width:100%}
+.cie-dlg .cie-tbl th:first-child{width:360px}
+.cie-dlg .cie-tbl td:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
