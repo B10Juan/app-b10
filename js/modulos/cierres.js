@@ -106,7 +106,8 @@ const cta = (a, c) => { const d = D(a); return (d && d.cuentas.get(c)) || {}; };
 const nomCta = c => { const x = cta(C.anio, c).nombre || cta(C.anio - 1, c).nombre || ""; return `${c} · ${x.trim()}`; };
 
 // Nombres de partidas del PGC abreviados para que quepan en una línea (el nombre completo sale al pasar el ratón)
-const abrev = t => String(t || "").replace(/\bempresas\b/gi, "emp.").replace(/\bcorto plazo\b/gi, "c/p").replace(/\blargo plazo\b/gi, "l/p");
+const abrev = t => String(t || "").replace(/\bempresas\b/gi, "emp.").replace(/\bcorto plazo\b/gi, "c/p").replace(/\blargo plazo\b/gi, "l/p")
+  .replace(/de inmovilizado no financiero/gi, "de inmov. no financiero").replace(/enajenaciones de instrumentos financieros/gi, "enajen. de instr. financieros");
 
 // ---------- Árbol plegable ----------
 // filas: { key, niv, lab, vals[], cls, fmt:"pct", click, nota } · los grupos se pliegan; abierto por defecto si niv < defNiv
