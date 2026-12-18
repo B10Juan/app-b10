@@ -162,7 +162,8 @@ async function cargarDet(id){
     const [vv, vu] = await Promise.all([fz().from("pto_ventas").select("*").eq("presupuesto_id", id).maybeSingle(), fz().from("pto_ventas_uen").select("*").eq("presupuesto_id", id).order("orden").order("id")]);
     if (vv.error) throw vv.error; if (vu.error) throw vu.error;
     const ventas = { v: vv.data ? normVentas(vv.data) : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])), est };
-    P.det.set(id, { p, ventas, gastos:g.data.map(x => { numRow(x, ["base_anual","pct","importe_manual"]); x.distrib = x.distrib || "constante"; x.distrib_pct = Array.isArray(x.distrib_pct) ? x.distrib_pct.map(v => v == null ? null : +v) : null; return x; }), detalle:det, personas, totales, base });
+    const extra = await cargarExtra(id, p.anio);
+    P.det.set(id, { p, ventas, extra, gastos:g.data.map(x => { numRow(x, ["base_anual","pct","importe_manual"]); x.distrib = x.distrib || "constante"; x.distrib_pct = Array.isArray(x.distrib_pct) ? x.distrib_pct.map(v => v == null ? null : +v) : null; return x; }), detalle:det, personas, totales, base });
   } catch(e){ console.error(e); toast("No se ha podido cargar el presupuesto."); P.det.set(id, { error:true }); }
   finally { P.cargando.delete(id); render(); }
 }
@@ -176,6 +177,79 @@ export async function pygDePresupuesto(id){
   return { p:D.p, G:pygPresupuesto(D) };
 }
 export const listaPresupuestos = async () => { const r = await fz().from("presupuestos").select("id,nombre,anio,es_base,oficial").order("anio", { ascending:false }).order("es_base", { ascending:false }).order("nombre"); if (r.error) throw r.error; return r.data; };
+// ---------- K. Resultados extraordinarios por cuenta (migración 79) ----------
+// Cuentas del grupo K de la cuenta analítica (finanzas.cierre_cuentas) con su real de los dos años anteriores (finanzas.real_pyg)
+const signoK = c => String(c).startsWith("7") ? 1 : -1;   // 7xx = ingreso; el resto, gasto
+async function cargarExtra(id, anio){
+  try{
+    const [ex, kc, kr] = await Promise.all([
+      fz().from("pto_extraordinarios").select("*").eq("presupuesto_id", id),
+      fz().from("cierre_cuentas").select("anio,cuenta,nombre,g2").like("g1", "K.%").order("anio"),
+      fz().from("real_pyg").select("anio,cuenta,cuenta_nombre,g2,importe").like("g1", "K.%").in("anio", [anio - 2, anio - 1]).range(0, 9999),
+    ]);
+    if (ex.error) throw ex.error;
+    const cu = new Map();
+    for (const c of kc.data || []) cu.set(c.cuenta, { cuenta:c.cuenta, nombre:(c.nombre || "").trim(), g2:c.g2 || "(sin subgrupo)" });   // la del último año manda
+    const real = new Map();
+    for (const r of kr.data || []){ if (!cu.has(r.cuenta)) cu.set(r.cuenta, { cuenta:r.cuenta, nombre:(r.cuenta_nombre || "").trim(), g2:r.g2 || "(sin subgrupo)" });
+      const x = real.get(r.cuenta) || {}; x[r.anio] = (x[r.anio] || 0) + (+r.importe || 0); real.set(r.cuenta, x); }
+    const lineas = new Map(ex.data.map(x => [x.cuenta, { ...x, importe_anual:+x.importe_anual || 0 }]));
+    for (const l of lineas.values()) if (!cu.has(l.cuenta)) cu.set(l.cuenta, { cuenta:l.cuenta, nombre:l.nombre || "", g2:"(sin subgrupo)" });
+    return { lineas, real, cuentas:[...cu.values()].sort((a, b) => a.g2.localeCompare(b.g2) || a.cuenta.localeCompare(b.cuenta)) };
+  } catch(e){ console.warn("Extraordinarios por cuenta no disponibles (¿migración 79?)", e); return { lineas:new Map(), real:new Map(), cuentas:[], error:true }; }
+}
+function tablaExtraCuentas(box, D){
+  const p = D.p, X = D.extra, ed = puedeEd(), a1 = p.anio - 2, a2 = p.anio - 1;
+  if (!X || X.error){ box.append(el("p","hint","El importe anual por cuenta necesita la migración 79.")); return; }
+  const usada = c => X.lineas.has(c.cuenta) || Object.values(X.real.get(c.cuenta) || {}).some(v => Math.abs(v) >= 0.5);
+  const vis = P.extraTodas ? X.cuentas : X.cuentas.filter(usada);
+  const bar = el("div","pto-dbar"); bar.append(el("h4","pto-h4","Importe anual por cuenta"));
+  const lb = el("label","pto-chk"), ck = el("input"); ck.type = "checkbox"; ck.checked = !!P.extraTodas; ck.addEventListener("change", () => { P.extraTodas = ck.checked; render(); });
+  lb.append(ck, document.createTextNode(` Ver todas las cuentas del grupo (${X.cuentas.length})`)); bar.append(lb); box.append(bar);
+  if (!vis.length){ box.append(el("p","hint", X.cuentas.length ? "Ninguna cuenta del grupo tiene movimientos en los dos años anteriores. Marca «Ver todas las cuentas del grupo»." : "No hay cuentas del grupo K en los cierres cargados.")); return; }
+  const t = el("table","tbl pto-ven pto-ext"), hr = el("tr");
+  for (const [h, n] of [["Cuenta",0],[`Real ${a1}`,1],[`Real ${a2}`,1],[`Importe anual ${p.anio}`,1],["Por mes",1],["En la cuenta de resultados",1]]) hr.append(el("th", n ? "n" : null, h));
+  t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+  let tot = 0;
+  for (const g2 of [...new Set(vis.map(c => c.g2))]){
+    // Subgrupos desplegables (▾ / ▸); el total del subgrupo se ve también plegado
+    P.plegExt = P.plegExt || new Set(); const pleg = P.plegExt.has(g2), Cs = vis.filter(c => c.g2 === g2);
+    const totG = Cs.reduce((s, c) => { const l = X.lineas.get(c.cuenta); return s + (l && l.importe_anual ? signoK(c.cuenta) * l.importe_anual : 0); }, 0);
+    const gr = el("tr","wk"), td = el("td"), bt = el("button","pto-tog", pleg ? "▸" : "▾"); bt.type = "button"; bt.title = pleg ? "Desplegar" : "Agrupar"; bt.setAttribute("aria-expanded", String(!pleg));
+    bt.addEventListener("click", () => { if (pleg) P.plegExt.delete(g2); else P.plegExt.add(g2); render(); });
+    tot += totG; td.append(bt, document.createTextNode(g2)); td.colSpan = 4; gr.append(td, el("td","n", totG ? eur(totG / 12) : ""), el("td","n", totG ? eur(totG) : "")); tb.append(gr);
+    for (const c of pleg ? [] : Cs){
+      const l = X.lineas.get(c.cuenta), v = l ? l.importe_anual : null, r = X.real.get(c.cuenta) || {}, sg = signoK(c.cuenta);
+      const tr = el("tr"); tr.append(el("td","pto-desc2", `${c.cuenta} · ${c.nombre}`), el("td","n", r[a1] ? eur(r[a1]) : ""), el("td","n", r[a2] ? eur(r[a2]) : ""));
+      const tdi = el("td","n");
+      if (ed){ const i = el("input","pin"); i.style.width = "110px"; i.value = v == null ? "" : eur(v); i.dataset.k = "kx" + c.cuenta; i.title = (sg > 0 ? "Ingreso" : "Gasto") + ": escríbelo en positivo. Vacío = sin importe";
+        i.addEventListener("focus", () => i.select());
+        i.addEventListener("change", () => { const n = parseNum(i.value); if (Number.isNaN(n)){ toast("Importe mal escrito"); i.value = v == null ? "" : eur(v); return; } guardarExtra(D, c, n == null || n === 0 ? null : Math.abs(n)); });
+        tdi.append(i); }
+      else tdi.textContent = v == null ? "" : eur(v);
+      const pyg = v ? sg * v : 0;
+      tr.append(tdi, el("td","n", v ? eur(sg * v / 12) : ""), el("td","n", v ? eur(pyg) : "")); tb.append(tr);
+    }
+  }
+  const ft = el("tr","wk"); ft.append(el("td",null,"Total por cuenta"), el("td"), el("td"), el("td"), el("td","n", tot ? eur(tot / 12) : ""), el("td","n", eur(tot))); tb.append(ft);
+  const w = el("div","tblwrap"); w.append(t); box.append(w,
+    el("p","hint","Importe anual de cada cuenta, en positivo: las cuentas 7xx son ingresos (suman) y las demás gastos (restan). Se reparte a partes iguales en los 12 meses. El real de los dos años anteriores (de los cierres) sirve de referencia. Se suma a lo que se escriba mes a mes en la tabla de abajo."));
+}
+async function guardarExtra(D, c, v){
+  const X = D.extra;
+  if (v == null){
+    if (!X.lineas.has(c.cuenta)) return;
+    const r = await fz().from("pto_extraordinarios").delete().eq("presupuesto_id", D.p.id).eq("cuenta", c.cuenta).select("id");
+    if (r.error || !r.data.length){ console.error(r.error); toast("No se ha podido guardar (¿permiso de edición?)"); return recargarDet(D.p.id); }
+    X.lineas.delete(c.cuenta);
+  } else {
+    const row = { presupuesto_id:D.p.id, cuenta:c.cuenta, nombre:c.nombre || null, importe_anual:v, actualizado_en:new Date().toISOString() };
+    const r = await fz().from("pto_extraordinarios").upsert(row, { onConflict:"presupuesto_id,cuenta" }).select("*");
+    if (r.error || !r.data.length){ console.error(r.error); toast("No se ha podido guardar: " + ((r.error && r.error.message) || "sin permiso de edición en Presupuestos")); return recargarDet(D.p.id); }
+    X.lineas.set(c.cuenta, { ...r.data[0], importe_anual:+r.data[0].importe_anual || 0 });
+  }
+  P.lista = null; render();
+}
 const recargarDet = id => { P.det.delete(id); P.lista = null; cargarDet(id); };
 
 async function guardar(tabla, id, patch, D){
@@ -415,7 +489,14 @@ function pygPresupuesto(D){
   }
   // I. Amortizaciones: importe anual a partes iguales; K. Extraordinarios: importe de cada mes escrito a mano
   if (V.v && V.v.amort_anual) G.I = nodo(null, null, [nodo("Amortizaciones", Array(12).fill(-V.v.amort_anual / 12), [], "importe anual / 12")]);
-  if (V.v && V.v.extra_mes && V.v.extra_mes.some(x => x != null && x !== 0)) G.K = nodo(null, null, [nodo("Resultados extraordinarios", V.v.extra_mes.map(x => +x || 0), [], "a mano")]);
+  // K. Extraordinarios: importe anual por cuenta (anual / 12, por subgrupo) y lo escrito a mano mes a mes
+  const kh = [], EX = D.extra;
+  if (EX && EX.lineas.size){
+    const subs = [...new Set(EX.cuentas.map(c => c.g2))].sort();
+    for (const g2 of subs){ const hs = EX.cuentas.filter(c => c.g2 === g2 && EX.lineas.has(c.cuenta) && EX.lineas.get(c.cuenta).importe_anual).map(c => nodo(`${c.cuenta} · ${c.nombre}`, Array(12).fill(signoK(c.cuenta) * EX.lineas.get(c.cuenta).importe_anual / 12), [], "importe anual / 12")); if (hs.length) kh.push(nodo(g2, null, hs)); }
+  }
+  if (V.v && V.v.extra_mes && V.v.extra_mes.some(x => x != null && x !== 0)) kh.push(nodo("Otros (a mano, mes a mes)", V.v.extra_mes.map(x => +x || 0), [], "a mano"));
+  if (kh.length) G.K = nodo(null, null, kh);
   return G;
 }
 
@@ -435,9 +516,11 @@ function tabOtros(box, D){
   // Extraordinarios
   const s2 = el("div","card pto-var"); box.append(s2);
   s2.append(el("h3","pto-h3","K. Resultados extraordinarios"));
+  tablaExtraCuentas(s2, D);
+  s2.append(el("h4","pto-h4","Otros, a mano mes a mes"));
   const ex = v.extra_mes ? v.extra_mes.slice() : Array(12).fill(null);
   const t2 = el("table","tbl pto-meses pto-ven"), h2 = el("tr"); h2.append(el("th",null,"")); for (let m = 0; m < 12; m++) h2.append(el("th","n", mesAno(m))); h2.append(el("th","n","Total")); t2.createTHead().append(h2);
-  const b2 = el("tbody"); t2.append(b2); const r2 = el("tr","wk"); r2.append(el("td",null,"Extraordinarios"));
+  const b2 = el("tbody"); t2.append(b2); const r2 = el("tr","wk"); r2.append(el("td",null,"Otros"));
   ex.forEach((x, i) => { const td = el("td","n");
     if (ed){ const ii = el("input","pin pin-m"); ii.style.width = "78px"; ii.value = x == null ? "" : eur(x); ii.dataset.k = "ext" + i; ii.title = "Ingreso en positivo, gasto en negativo; vacío = 0";
       ii.addEventListener("change", () => { const n = ii.value.trim() === "" ? null : parseNum(ii.value); if (Number.isNaN(n)){ toast("Importe mal escrito"); ii.value = x == null ? "" : eur(x); return; }
