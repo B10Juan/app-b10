@@ -85,6 +85,7 @@ export const AREAS = [
           { t:"Personal de estructura", d:"Coste de cada persona por meses, con el real del año anterior como referencia." },
           { t:"Gastos de explotación", d:"Cuentas 62x con su reparto mensual (constante, personalizado o como el año anterior)." },
           { t:"Amortizaciones y extraordinarios", d:"La amortización anual se reparte en doce meses. Los extraordinarios, por importe anual en cada cuenta contable del grupo K (con el real de los dos años anteriores como referencia; se reparte en doce meses) y, además, a mano mes a mes." },
+          { t:"Comparar", d:"Marcando dos o más presupuestos en la lista. Pestaña «Importes»: la cuenta de resultados analítica de cada uno, desplegable hasta la cuenta y la persona, con la diferencia frente al primero. Pestaña «Diferencias»: cada dato escrito que no es igual (parámetros, % y meses, personas, cuentas y su detalle por proveedor, extraordinarios), para detectar cambios hechos en uno y no en otro." },
         ]},
       { id:"proyecciones", seccion:"Presupuestos", titulo:"Proyecciones", rutas:["proyecci*"],
         origen:"Se introducen en la propia app partiendo de uno de los presupuestos (año base).",
