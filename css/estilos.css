@@ -1855,3 +1855,14 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .tbl.pto-dif td.pto-desc2{font-weight:600;color:var(--ink)}
 .pto-difres{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
 .tbl.pto-dif tr.pto-difcalc td{font-style:italic;color:var(--ink-2)}
+/* Comparar presupuestos y extraordinarios: cabeceras en una línea y columnas del mismo ancho */
+.tbl.pto-cmp th,.tbl.pto-ext th{white-space:nowrap}
+.tbl.pto-cmp th.pto-ci,.tbl.pto-cmp td.pto-ci{min-width:150px;width:150px}
+.tbl.pto-cmp th.pto-cd,.tbl.pto-cmp td.pto-cd{min-width:150px;width:150px}
+.tbl.pto-cmp th.pto-cp,.tbl.pto-cmp td.pto-cp{min-width:70px;width:70px}
+.tbl.pto-ext th.n,.tbl.pto-ext td.n{min-width:120px;width:120px}
+/* Comparar → abrir la partida en su presupuesto */
+.tbl a.pto-ir-lk{color:inherit;text-decoration:none;border-bottom:1px dotted var(--ink-3)}
+.tbl a.pto-ir-lk:hover{color:var(--steel,#2f5d8a);border-bottom-style:solid}
+.tbl tr.pto-ir td{background:color-mix(in srgb,var(--amber,#c9a227) 28%,transparent)!important;transition:background .6s}
+.card.pto-ir{box-shadow:0 0 0 3px color-mix(in srgb,var(--amber,#c9a227) 60%,transparent);transition:box-shadow .6s}
