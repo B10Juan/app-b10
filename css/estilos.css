@@ -1843,3 +1843,10 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 /* Barras de filtros: los botones y las fechas con la misma altura y letra que el resto de controles (18/12/2026) */
 .ctrl > .btn.small,.ctrl .fld > .btn.small{height:36px;font-size:14px;padding:0 12px}
 .ctrl .fld input[type=date],.ctrl .fld input[type=month],.ctrl .fld input[type=number],.ctrl .fld input[type=text]{height:36px;border:1px solid var(--line-strong);border-radius:6px;padding:0 10px;background:var(--surface);font-size:14px;font-family:inherit;color:var(--ink)}
+
+/* Barras de herramientas del planificador (búsqueda por artículo, proveedor, pedidos, pagos, evolución del stock):
+   la misma altura de 36 px que las barras de filtros del resto de módulos (.ctrl), para que buscador, desplegables y botones queden alineados */
+.toolbar > input[type=search],.toolbar > select,.busart .search,.rctl .rbusq{height:36px;box-sizing:border-box;border:1px solid var(--line-strong);border-radius:6px;padding:0 10px;background:var(--surface);font:inherit;font-size:14px}
+.toolbar > .btn,.toolbar > .btn.small,.rctl > .btn.small{height:36px;box-sizing:border-box;display:inline-flex;align-items:center;padding:0 12px;font-size:14px}
+.toolbar > details.rowsdd > summary{height:36px;box-sizing:border-box;display:flex;align-items:center;padding-top:0;padding-bottom:0}
+.toolbar .seg button{height:36px;padding-top:0;padding-bottom:0}
