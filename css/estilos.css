@@ -1834,3 +1834,5 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 
 /* Gráfico comparativo de los desgloses de Cierres: enmarcado como las tablas */
 .dem-graf.cie-grafbox{border:1px solid var(--line);border-radius:8px;background:var(--surface,#fff);padding:10px 12px 4px;margin:4px 0 16px}
+/* Desplegables de selección múltiple: «Seleccionar todo» (v0.70.6) */
+.ddp .dd-all{font-weight:700;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:2px}
