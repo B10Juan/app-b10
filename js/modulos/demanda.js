@@ -17,7 +17,7 @@ const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov"
 // Agente y delegado son los que tiene asignados HOY el cliente (no los de cada pedido): así la historia de un cliente
 // que cambia de agente cuenta entera para su agente actual y la evolución es comparable.
 const FILTROS = [["grupo","Agente"],["tipo_cliente","Grupo de cliente"],["pais","País"],
-  ["delegado","Delegado"],["zona_comercial","Zona comercial"],["provincia","Provincia de envío"],["provincia_cliente","Provincia cliente"],["uen","UEN"],["familia","Familia"],["producto","Producto"],["cliente","Cliente"]];
+  ["delegado_app","Delegado APP"],["delegado","Delegado"],["zona_comercial","Zona comercial"],["provincia","Provincia de envío"],["provincia_cliente","Provincia cliente"],["uen","UEN"],["familia","Familia"],["producto","Producto"],["cliente","Cliente"]];
 const ETIQ_F = Object.fromEntries(FILTROS);
 const NINGUNO = "__ninguno__";   // en un desplegable: todo desmarcado
 const PRINCIPALES = 3;   // los tres primeros filtros van en la cabecera; el resto, en «Más filtros»
@@ -93,14 +93,14 @@ const optKey = dim => { const p = params(); delete p[dim]; return "opt|" + dim +
 function opcionesDim(dim){
   const p = params(); delete p[dim];
   // Zona comercial: sale del maestro de zonas (Comercial › Maestro datos), con su propia función
-  const e = cached(optKey(dim), () => dim === "zona_comercial" ? rpc("demanda_opciones_zona", { p }) : rpc("demanda_opciones_f", { dim, p }));
+  const e = cached(optKey(dim), () => dim === "zona_comercial" ? rpc("demanda_opciones_zona", { p }) : dim === "delegado_app" ? rpc("demanda_opciones_delegado_app", { p }) : rpc("demanda_opciones_f", { dim, p }));
   if (!e.data) return e.loading ? [{ v:"__", l:"Cargando…", sub:"" }] : [];
   // En orden alfabético (antes iban por importe), para encontrar cada valor sin buscar
   return e.data.filter(x => x.clave != null).map(x => ({ v:x.clave, l:x.nombre || x.clave || etiqueta(dim, x.clave), sub:(dim === "cliente" || dim === "grupo" ? x.clave + " · " : "") + nf(+x.importe) + " €" }))
     .sort((a, b) => a.l.localeCompare(b.l, "es", { numeric:true, sensitivity:"base" }));
 }
 const etiqueta = (k, v, nombre) => {
-  if (v === "" || v == null) return k === "grupo" || k === "agente" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : k === "uen" ? "(sin UEN)" : k === "pais" ? "(sin país)" : k === "zona_comercial" ? "(sin zona)" : "(sin dato)";
+  if (v === "" || v == null) return k === "grupo" || k === "agente" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : k === "uen" ? "(sin UEN)" : k === "pais" ? "(sin país)" : k === "zona_comercial" ? "(sin zona)" : k === "delegado_app" ? "(sin delegado APP)" : "(sin dato)";
   return nombre || v;
 };
 const NOMBRES = new Map();
