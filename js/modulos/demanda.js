@@ -17,12 +17,13 @@ const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov"
 // Agente y delegado son los que tiene asignados HOY el cliente (no los de cada pedido): así la historia de un cliente
 // que cambia de agente cuenta entera para su agente actual y la evolución es comparable.
 const FILTROS = [["grupo","Agente"],["tipo_cliente","Grupo de cliente"],["pais","País"],
-  ["delegado_app","Delegado APP"],["delegado","Delegado"],["zona_comercial","Zona comercial"],["provincia","Provincia de envío"],["provincia_cliente","Provincia cliente"],["uen","UEN"],["familia","Familia"],["producto","Producto"],["cliente","Cliente"]];
+  ["delegado_app","Delegado APP"],["zona_comercial","Zona comercial"],["uen","UEN"],["familia","Familia"],["producto","Producto"],["cliente","Cliente"],
+  ["provincia","Provincia de envío"],["provincia_cliente","Provincia cliente"]];   // sin «Delegado» de AX (18/12): se usa el Delegado APP
 const ETIQ_F = Object.fromEntries(FILTROS);
 const NINGUNO = "__ninguno__";   // en un desplegable: todo desmarcado
-const PRINCIPALES = 3;   // los tres primeros filtros van en la cabecera; el resto, en «Más filtros»
+const PRINCIPALES = 9;   // los nueve primeros filtros van en la cabecera; las provincias, en «Más filtros»
 // Grupos del ranking: clave en el resultado de demanda_inicio → filtro equivalente
-const GRUPOS = [["agente","Agentes","grupo","Agente"],["grupo","Grupos de cliente","tipo_cliente","Grupo de cliente"],["cliente","Clientes","cliente","Cliente"],
+const GRUPOS = [["agente","Agentes","grupo","Agente"],["delegado_app","Delegados APP","delegado_app","Delegado APP"],["grupo","Grupos de cliente","tipo_cliente","Grupo de cliente"],["cliente","Clientes","cliente","Cliente"],
   ["uen","UEN","uen","UEN"],["familia","Familias de producto","familia","Familia"],["pais","Países","pais","País"]];
 const ESTADOS = [["riesgo","En riesgo","Más de 6 meses sin comprar"],
   ["inactivo","Inactivo","Más de 12 meses sin comprar"],
@@ -77,11 +78,13 @@ function limpiarCache(){ C.clear(); INFO = null; }
 async function cargarInfo(){
   infoLoading = true;
   try{
-    const [i, c] = await Promise.all([
+    const [i, c, ad] = await Promise.all([
       rpc("demanda_info", {}),
       sb.schema("core").from("cargas").select("tipo,fichero,periodo,cargado_en,fecha_datos").in("tipo",["pedidos_venta","cartera"]).order("cargado_en",{ ascending:false }).limit(20),
+      sb.schema("comercial").from("agentes_delegado").select("agente,delegado"),
     ]);
     INFO = { anios:i.map(x => x.anio), cargas:c.data || [] };
+    DAPP = new Map((ad && !ad.error ? ad.data || [] : []).map(x => [x.agente, x.delegado]));
     INFO.hasta = i.length ? i[i.length - 1].hasta : null; INFO.desde = i.length ? i[0].desde : null;
   } catch(e){ console.error(e); toast("No se han podido leer los datos de la demanda."); INFO = { anios:[], cargas:[], error:errTxt(e) }; }
   infoLoading = false; render();
@@ -104,6 +107,10 @@ const etiqueta = (k, v, nombre) => {
   return nombre || v;
 };
 const NOMBRES = new Map();
+const minus = t => t.toLowerCase().replace(/\bapp\b/, "APP");   // «delegado APP»
+// Delegado APP de cada agente agrupado (comercial.agentes_delegado, migración 78); clave = nombre del agente en mayúsculas
+let DAPP = new Map();
+const delApp = ag => DAPP.get(String(ag || "").trim().replace(/\s+/g, " ").toUpperCase()) || "";
 function guardarNombres(dim){ for (const x of dim || []) if (x.nombre && (x.d === "agente" || x.d === "cliente")) NOMBRES.set((x.d === "agente" ? "grupo" : "cliente") + "|" + x.clave, x.nombre); }
 const nombreDe = (k, v) => NOMBRES.get(k + "|" + v) || null;
 
@@ -218,6 +225,7 @@ function tabInicio(box, cont){
 
   const dim = d => R.dim.filter(x => x.d === d).map(x => ({ clave:x.clave, nombre:x.nombre, padre:x.padre, a: UDS() ? +(x.ua || 0) : +x.a, b: UDS() ? +(x.ub || 0) : +x.b }));
   const D = Object.fromEntries(GRUPOS.map(([g]) => [g, dim(g)]));
+  { const m = new Map(); for (const x of D.agente){ const k = delApp(x.clave); const o = m.get(k) || { clave:k, nombre:k || null, a:0, b:0 }; o.a += x.a; o.b += x.b; m.set(k, o); } D.delegado_app = [...m.values()]; }
   D.cliente = D.cliente.filter(x => x.clave !== "");
   const portes = D.familia.filter(x => PORTES.test(x.clave)); D.familia = D.familia.filter(x => !PORTES.test(x.clave));
 
@@ -231,7 +239,7 @@ function tabInicio(box, cont){
   cont.append(el("p","hint", "Pulsa una fila del ranking para ver su evolución mensual frente al año anterior. " +
     "Pedido con compra: importe neto positivo. Ticket medio: importe del periodo / nº de pedidos. Cliente con compra: importe neto positivo en el periodo. " +
     "Nuevo: su primer pedido con compra (desde 2023) cae en el periodo. Recuperado: compra en el periodo, ya había comprado antes y no tenía pedidos con compra en los 365 días anteriores al inicio del periodo. " +
-    "Agente y delegado: los que tiene asignados hoy cada cliente (hoja ClienteConPais), para toda su historia aunque antes tuviera otro. " +
+    "Agente: el que tiene asignado hoy cada cliente (hoja ClienteConPais), para toda su historia aunque antes tuviera otro; Delegado APP: el asignado a ese agente en Maestro datos › Delegados. " +
     "Estado de los clientes según su última compra: en riesgo, más de 6 meses sin comprar; inactivo, más de 12; perdido, más de 2 años. €/año: lo que compraron en los 12 meses anteriores a su último pedido. El estado es el de hoy (no depende del periodo), pero sí de los filtros."));
 }
 
@@ -301,11 +309,11 @@ function tarjetasEstado(box, est){
   const xb = el("button","btn small","Cerrar"); xb.type = "button"; xb.addEventListener("click", () => { S.estado = null; render(); }); hd.append(xb); card.append(hd);
   const max = 25, todo = S.verTodo.has("est"), vis = todo ? arr : arr.slice(0, max);
   const w = el("div","tblwrap inc-miniwrap"), tb = el("table","tbl dem-tbl"); w.append(tb);
-  const hr = el("tr"); for (const [h, n] of [["Cliente"],["Agente"],["Última compra",1],["Días sin comprar",1],["€/año",1]]) hr.append(el("th", n ? "n" : null, h));
+  const hr = el("tr"); for (const [h, n] of [["Cliente"],["Agente"],["Delegado APP"],["Última compra",1],["Días sin comprar",1],["€/año",1]]) hr.append(el("th", n ? "n" : null, h));
   tb.createTHead().append(hr); const tbody = el("tbody"); tb.append(tbody);
   for (const x of vis){
     const tr = el("tr","dem-fila"); tr.title = "Ver su evolución mensual";
-    tr.append(el("td",null, `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`), el("td",null, x.agente || "(sin agente)"), el("td","n", fec(x.ultimo)), el("td","n", nf(x.dias)), el("td","n", eur(x.importe_12m)));
+    tr.append(el("td",null, `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`), el("td",null, x.agente || "(sin agente)"), el("td",null, delApp(x.agente)), el("td","n", fec(x.ultimo)), el("td","n", nf(x.dias)), el("td","n", eur(x.importe_12m)));
     tr.addEventListener("click", () => detalle("cliente", x.cliente_id, `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`));
     tbody.append(tr);
   }
@@ -400,7 +408,7 @@ function ranking(box, D, P, est, R){
   const L = D[g].filter(x => x.a || x.b).sort((x, y) => y.a - x.a || y.b - x.b);
   const card = el("div","card dem-card dem-rank"); box.append(card);
   const hd = el("div","dem-ch"), ht = el("div");
-  ht.append(el("h3",null,"Ranking"), el("p","dem-sub", (g === "cliente" ? `Los 15 clientes con más ${UDS() ? "unidades" : "pedidos"} en el periodo` : `${UDS() ? "Unidades" : "Pedidos"} por ${col.toLowerCase()} · ${L.length} registros`)));
+  ht.append(el("h3",null,"Ranking"), el("p","dem-sub", (g === "cliente" ? `Los 15 clientes con más ${UDS() ? "unidades" : "pedidos"} en el periodo` : `${UDS() ? "Unidades" : "Pedidos"} por ${minus(col)} · ${L.length} registros`)));
   const sg = el("div","seg dem-seg"); for (const [k, t] of GRUPOS){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String(k === S.grp)); b.addEventListener("click", () => { S.grp = k; render(); }); sg.append(b); }
   const ex = el("button","btn small","Exportar a Excel"); ex.type = "button";
   hd.append(ht, sg, ex); card.append(hd);
@@ -493,13 +501,13 @@ function tabClientesNR(box, cont, tipo){
   const ex = el("button","btn small","Exportar a Excel"); ex.type = "button"; hd.append(ht, ex); card.append(hd);
   const id = "nr|" + tipo, max = 25, todo = S.verTodo.has(id), vis = todo ? L : L.slice(0, max), tope = Math.max(1, ...L.map(x => x.importe));
   const t = el("table","tbl dem-tbl dem-rk"), hr = el("tr");
-  const cols = nue ? [["Cliente"],["Agente"],["Grupo"],["País"],["Primera compra",1]] : [["Cliente"],["Agente"],["Grupo"],["Última compra anterior",1],["Meses sin comprar",1],["Compraba antes (12 meses)",1]];
+  const cols = nue ? [["Cliente"],["Agente"],["Delegado APP"],["Grupo"],["País"],["Primera compra",1]] : [["Cliente"],["Agente"],["Delegado APP"],["Grupo"],["Última compra anterior",1],["Meses sin comprar",1],["Compraba antes (12 meses)",1]];
   for (const [h, n] of cols) hr.append(el("th", n ? "n" : null, h));
   hr.append(el("th","dem-barh"), el("th","n","Pedidos"), el("th","n","Importe del periodo")); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
   for (const x of vis){
     const lab = `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`, tr = el("tr","dem-fila"); tr.title = "Ver su evolución mensual";
-    tr.append(el("td","dem-nom", lab), el("td",null, x.agente || "(sin agente)"), el("td",null, x.tipo_cliente || ""));
+    tr.append(el("td","dem-nom", lab), el("td",null, x.agente || "(sin agente)"), el("td",null, delApp(x.agente)), el("td",null, x.tipo_cliente || ""));
     if (nue) tr.append(el("td",null, x.pais || ""), el("td","n", fec(x.primero)));
     else tr.append(el("td","n", fec(x.ultima_ant)), el("td","n", x.dias_sin == null ? "" : nf(Math.round(x.dias_sin / 30.4))), el("td","n dem-ant", x.importe_ant == null ? "" : eurT(x.importe_ant)));
     const bc = el("td","dem-bar"), tk = el("span","trk"), f = el("i"); f.style.width = Math.max(0, x.importe / tope * 100) + "%"; tk.append(f); bc.append(tk);
@@ -622,7 +630,7 @@ function tabCartera(box, cont){
   if (S.csel) pedidosCartera(cont, L, hoy);
   cont.append(el("p","hint", "Datos de la hoja CarteraPendiente del Excel Diario_Demanda_Cartera (la misma cartera de la ficha del cliente del CRM). Importe = importe pendiente de servir. " +
     "Vencida: líneas cuya fecha de entrega solicitada por el cliente es anterior a hoy. «Meses según» reparte la cartera por la fecha de entrega solicitada o por la fecha del pedido. " +
-    "UEN, familia, producto y cliente salen de la línea de cartera; agente y delegado, los asignados hoy al cliente; grupo de cliente, país y provincias, del último pedido del cliente en el diario de pedidos."));
+    "UEN, familia, producto y cliente salen de la línea de cartera; agente, el asignado hoy al cliente (y su Delegado APP); grupo de cliente, país y provincias, del último pedido del cliente en el diario de pedidos."));
 }
 
 // Tabla de grupos de cliente de la cartera: barra (vencida en rojo), cartera, % del total, % acumulado y vencida
@@ -733,7 +741,7 @@ async function detalle(fk, clave, lab, extra, opt){
   const ponSub = () => { sub.textContent = `${UDS() ? "Unidades pedidas" : "Pedidos (€)"} de ${Y} frente a ${Yp}${actual ? ` (hasta el ${fec(U).slice(0,5)})` : ""}` + (otros.length ? " · con los filtros del cuadro" : ""); };
   ponSub();
   const bar = el("div","cie-dlgbar"), cuerpo = el("div");
-  const fb = el("button","btn small", !S.f[fk] ? "" : S.f[fk].length === 1 && S.f[fk][0] === clave ? "Quitar el filtro del cuadro" : "Filtrar el cuadro por " + tipo.toLowerCase()); fb.type = "button";
+  const fb = el("button","btn small", !S.f[fk] ? "" : S.f[fk].length === 1 && S.f[fk][0] === clave ? "Quitar el filtro del cuadro" : "Filtrar el cuadro por " + minus(tipo)); fb.type = "button";
   fb.addEventListener("click", () => { S.f[fk] = S.f[fk].length === 1 && S.f[fk][0] === clave ? [] : [clave]; dlg.close(); render(); });
   const eb = el("button","btn small","Exportar a Excel"); eb.type = "button"; eb.addEventListener("click", () => exportarVista(cuerpo, `${tipo} ${lab} ${UDS() ? "unidades " : ""}${Y} frente a ${Yp}`));
   if (S.f[fk]) bar.append(fb); bar.append(eb);
@@ -980,7 +988,7 @@ function tabAnios(box, cont){
   tc.append(w);
   // Clientes perdidos para recuperar
   perdidosAnios(cont, p, anios, col);
-  cont.append(el("p","hint", `Años cerrados (sin ${Uy}). Pedidos por fecha de creación de la línea; las anulaciones restan. Agente y delegado: los asignados hoy al cliente. ` +
+  cont.append(el("p","hint", `Años cerrados (sin ${Uy}). Pedidos por fecha de creación de la línea; las anulaciones restan. Agente: el asignado hoy al cliente; Delegado APP: el de ese agente (Maestro datos › Delegados). ` +
     "Clientes perdidos: más de 2 años sin comprar desde su última compra (mismo criterio que el apartado N / N-1)."));
 }
 function leyendaAnios(anios, col){ const d = el("div","dem-ley2"); for (const a of anios){ const s = el("span"); const i = el("i"); i.style.background = col(a); s.append(i, document.createTextNode(String(a))); d.append(s); } return d; }
@@ -1043,13 +1051,13 @@ function perdidosAnios(cont, p, anios, col){
   if (!L.length){ card.append(el("p","hint","No hay clientes perdidos con estos filtros.")); return; }
   const id = "perd", max = 25, todo = S.verTodo.has(id), vis = todo ? L : L.slice(0, max), tope = Math.max(1, ...L.map(x => x.total));
   const t = el("table","tbl dem-tbl dem-rk"), hr = el("tr");
-  for (const [h, n] of [["Cliente"],["Agente"],["Grupo"],["País"],["Última compra",1],["Meses sin comprar",1]]) hr.append(el("th", n ? "n" : null, h));
+  for (const [h, n] of [["Cliente"],["Agente"],["Delegado APP"],["Grupo"],["País"],["Última compra",1],["Meses sin comprar",1]]) hr.append(el("th", n ? "n" : null, h));
   for (const a of anios) hr.append(el("th","n", String(a)));
   hr.append(el("th","dem-barh"), el("th","n","Total")); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
   for (const x of vis){
     const lab = `${x.cliente_nombre || x.cliente_id} (${x.cliente_id})`, tr = el("tr","dem-fila"); tr.title = "Ver su evolución mensual";
-    tr.append(el("td","dem-nom", lab), el("td",null, x.agente || "(sin agente)"), el("td",null, x.tipo_cliente || ""), el("td",null, x.pais || ""), el("td","n", fec(x.ultimo)), el("td","n", nf(Math.round((x.dias || 0) / 30.4))));
+    tr.append(el("td","dem-nom", lab), el("td",null, x.agente || "(sin agente)"), el("td",null, delApp(x.agente)), el("td",null, x.tipo_cliente || ""), el("td",null, x.pais || ""), el("td","n", fec(x.ultimo)), el("td","n", nf(Math.round((x.dias || 0) / 30.4))));
     for (const a of anios){ const v = +(x.pa[a] || 0); tr.append(el("td","n dem-ant", v ? eur(v) : "")); }
     const bc = el("td","dem-bar"), tk = el("span","trk"); let acc = 0;
     for (const a of anios){ const v = Math.max(0, +(x.pa[a] || 0)); const f = el("i"); f.style.left = (acc / tope * 100) + "%"; f.style.width = (v / tope * 100) + "%"; f.style.background = col(a); f.style.borderRadius = "0"; tk.append(f); acc += v; }
