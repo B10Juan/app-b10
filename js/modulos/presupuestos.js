@@ -267,7 +267,7 @@ export function renderPresupuestos(app, ruta){
   // presupuesto-<id>[/<pestaña>[/<cuenta, grupo o persona>]]: desde Comparar se abre el presupuesto en la partida (ver irA)
   const m = /^presupuesto-(\d+)(?:\/(\w+)(?:\/(.+))?)?$/.exec(ruta), c = /^presupuestos-comparar\/([\d,]+)$/.exec(ruta);
   // Al entrar en una pantalla (no en cada repintado) se vuelven a leer los datos: así se ven los cambios que hayan guardado otros usuarios
-  if (ruta !== P.ultRuta){ P.ultRuta = ruta; if (m){ P.det.delete(+m[1]); P.ir = m[2] ? { tab:m[2], clave:m[3] || null, ruta } : null; } else if (c){ for (const x of c[1].split(",")) P.det.delete(+x); P.abC = null; } else P.lista = null; }
+  if (ruta !== P.ultRuta){ P.ultRuta = ruta; if (m){ P.det.delete(+m[1]); P.ir = m[2] ? { tab:m[2], clave:m[3] || null, ruta, solo:!!m[3] } : null; } else if (c){ for (const x of c[1].split(",")) P.det.delete(+x); P.abC = null; } else P.lista = null; }
   if (m) return detalle(app, +m[1]);
   if (c) return comparar(app, c[1].split(",").map(Number));
   return lista(app);
@@ -416,10 +416,10 @@ function detalle(app, id){
   const tabs = el("nav","tabs");
   for (const [k, t] of [["resumen","Resumen analítico"],["ventas","Ventas"],["variables","Gastos variables"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"],["otros","Amortizaciones y extraordinarios"]]){
     const a = el("a",null,t); a.href = "#presupuesto-" + id; if (P.tab === k) a.setAttribute("aria-current","page");
-    a.addEventListener("click", e => { e.preventDefault(); P.tab = k; render(); }); tabs.append(a);
+    a.addEventListener("click", e => { e.preventDefault(); P.tab = k; if (P.ir) P.ir.solo = false; render(); }); tabs.append(a);
   }
   box.append(tabs);
-  if (P.ir && !P.ir.hecho) setTimeout(() => irA(box), 60);
+  if (P.ir && (!P.ir.hecho || P.ir.solo)) setTimeout(() => irA(box), 0);
   if (P.tab === "ventas") tabVentas(box, D);
   else if (P.tab === "variables") tabVariables(box, D);
   else if (P.tab === "estructura") tabEstructura(box, D);
@@ -1527,14 +1527,33 @@ function destinoPyg(L, labs){
 }
 // Al abrir con destino: lleva la vista a la fila de la partida y la resalta
 function irA(box){
-  const I = P.ir; if (!I || I.hecho) return;
-  let fila = null;
+  const I = P.ir; if (!I || (I.hecho && !I.solo)) return;
+  let fila = null, bloque = false;
   if (I.clave){ const k = I.clave.trim();
     for (const tr of box.querySelectorAll("tbody tr")){ const t = [...tr.cells].map(td => td.textContent.replace(/^[▾▸]\s*/, "").trim());
       if (t.some(x => x === k || x.startsWith(k + " ") || x.startsWith(k + " ·") || x.startsWith(k + "\u00a0"))){ fila = tr; break; } } }
-  if (!fila && I.clave){ const h = [...box.querySelectorAll("h3")].find(x => x.textContent.replace(/^[▾▸]\s*/, "").trim().startsWith(I.clave.trim())); if (h) fila = h.closest(".card") || h; }   // bloques con título (Gastos variables)
+  if (!fila && I.clave){ const h = [...box.querySelectorAll("h3")].find(x => x.textContent.replace(/^[▾▸]\s*/, "").trim().startsWith(I.clave.trim())); if (h){ fila = h.closest(".card") || h; bloque = true; } }   // bloques con título (Gastos variables)
+  if (!fila){ if (!I.hecho && I.clave) toast(`No encuentro «${I.clave}» en esta pestaña`); I.hecho = true; I.solo = false; return; }
+  // Solo la partida pinchada (con la cabecera de su tabla); «Ver todo el presupuesto» lo quita
+  if (I.solo){
+    const tarjeta = fila.closest(".card");
+    for (const c of box.querySelectorAll(".card")) if (c !== tarjeta && !c.contains(fila) && !c.classList.contains("pry-aviso")) c.style.display = "none";
+    for (const x of box.querySelectorAll("p.hint, .pto-dbar")) if (!bloque && !(tarjeta && tarjeta.contains(x) && x.classList.contains("pto-dbar"))) x.style.display = "none";
+    if (!bloque){
+      const tb = fila.parentElement, quedan = new Set([fila]);
+      // Grupo de 3 dígitos: también sus cuentas (hasta el grupo siguiente)
+      if (/^\d{3}$/.test(I.clave.trim())) for (let r = fila.nextElementSibling; r && !/^[▾▸]?\s*\d{3} ·/.test((r.cells[0] || {}).textContent || ""); r = r.nextElementSibling) quedan.add(r);
+      for (const r of tb.rows) if (!quedan.has(r)) r.style.display = "none";
+      for (const h of box.querySelectorAll("h4")) if (!h.closest(".pto-dbar")) h.style.display = "none";
+      for (const t of box.querySelectorAll("table")) if (!t.contains(fila)) { const w = t.closest(".tblwrap") || t; if (!w.contains(fila)) w.style.display = "none"; }
+    }
+    const bar = el("div","pto-solo"), b = el("button","btn small","Ver todo el presupuesto");
+    b.addEventListener("click", () => { I.solo = false; render(); });
+    bar.append(el("span",null,`Solo se muestra «${I.clave}», que has abierto desde Comparar.`), b);
+    const tabs = box.querySelector("nav.tabs"); if (tabs) tabs.after(bar); else box.prepend(bar);
+  }
+  if (I.hecho) return;
   I.hecho = true;
-  if (!fila){ if (I.clave) toast(`No encuentro «${I.clave}» en esta pestaña`); return; }
   fila.classList.add("pto-ir"); fila.scrollIntoView({ block:"center" });
   const i = fila.querySelector("input:not([disabled])"); if (i) i.focus({ preventScroll:true });
   setTimeout(() => fila.classList.remove("pto-ir"), 4000);
