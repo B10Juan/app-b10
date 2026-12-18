@@ -214,8 +214,8 @@ function arbol(G){
     const vistos = new Map();
     for (const h of src.hijos){
       let lab = h.lab || "(sin nombre)"; const c = (vistos.get(lab) || 0) + 1; vistos.set(lab, c); if (c > 1) lab += " (" + c + ")";
-      // En G la clave va por el código (621, 621000001…): así las hipótesis siguen valiendo si cambia el nombre de la cuenta o el presupuesto base
-      const seg = L === "G" && / · /.test(lab) ? lab.split(" · ")[0] : lab;
+      // En G y K la clave va por el código (621, 621000001…): así las hipótesis siguen valiendo si cambia el nombre de la cuenta o el presupuesto base
+      const seg = (L === "G" || L === "K") && / · /.test(lab) ? lab.split(" · ")[0] : lab;
       const corta = L === "F" && niv === 1, n = add({ key:padre.key + "›" + seg, lab, L, niv, nota:h.nota, padre, hijos:[] }); padre.hijos.push(n);
       if (h.hijos && h.hijos.length && !corta){
         baja(h, n, L, niv + 1);
