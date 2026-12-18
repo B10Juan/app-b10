@@ -1850,3 +1850,8 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .toolbar > .btn,.toolbar > .btn.small,.rctl > .btn.small{height:36px;box-sizing:border-box;display:inline-flex;align-items:center;padding:0 12px;font-size:14px}
 .toolbar > details.rowsdd > summary{height:36px;box-sizing:border-box;display:flex;align-items:center;padding-top:0;padding-bottom:0}
 .toolbar .seg button{height:36px;padding-top:0;padding-bottom:0}
+.tbl tr.pto-difrow td:first-child{box-shadow:inset 3px 0 0 var(--amber,#c9a227)}
+.tbl.pto-dif td.pto-difv{background:color-mix(in srgb,var(--amber,#c9a227) 18%,transparent);font-weight:600}
+.tbl.pto-dif td.pto-desc2{font-weight:600;color:var(--ink)}
+.pto-difres{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.tbl.pto-dif tr.pto-difcalc td{font-style:italic;color:var(--ink-2)}
