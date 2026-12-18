@@ -1831,3 +1831,6 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .cie-dlg .cie-tbl{table-layout:fixed;width:100%}
 .cie-dlg .cie-tbl th:first-child{width:360px}
 .cie-dlg .cie-tbl td:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Gráfico comparativo de los desgloses de Cierres: enmarcado como las tablas */
+.dem-graf.cie-grafbox{border:1px solid var(--line);border-radius:8px;background:var(--surface,#fff);padding:10px 12px 4px;margin:4px 0 16px}
