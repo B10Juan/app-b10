@@ -264,9 +264,10 @@ async function guardar(tabla, id, patch, D){
 
 // ---------- Entrada ----------
 export function renderPresupuestos(app, ruta){
-  const m = /^presupuesto-(\d+)$/.exec(ruta), c = /^presupuestos-comparar\/([\d,]+)$/.exec(ruta);
+  // presupuesto-<id>[/<pestaña>[/<cuenta, grupo o persona>]]: desde Comparar se abre el presupuesto en la partida (ver irA)
+  const m = /^presupuesto-(\d+)(?:\/(\w+)(?:\/(.+))?)?$/.exec(ruta), c = /^presupuestos-comparar\/([\d,]+)$/.exec(ruta);
   // Al entrar en una pantalla (no en cada repintado) se vuelven a leer los datos: así se ven los cambios que hayan guardado otros usuarios
-  if (ruta !== P.ultRuta){ P.ultRuta = ruta; if (m) P.det.delete(+m[1]); else if (c){ for (const x of c[1].split(",")) P.det.delete(+x); P.abC = null; } else P.lista = null; }
+  if (ruta !== P.ultRuta){ P.ultRuta = ruta; if (m){ P.det.delete(+m[1]); P.ir = m[2] ? { tab:m[2], clave:m[3] || null, ruta } : null; } else if (c){ for (const x of c[1].split(",")) P.det.delete(+x); P.abC = null; } else P.lista = null; }
   if (m) return detalle(app, +m[1]);
   if (c) return comparar(app, c[1].split(",").map(Number));
   return lista(app);
@@ -408,12 +409,17 @@ function detalle(app, id){
   const vl = el("a","btn","‹ Todos los presupuestos"); vl.href = "#presupuestos"; acc.append(vl);
   if (hdr) hdr.append(acc); else box.append(acc);
 
+  if (P.ir && !P.ir.listo){ P.ir.listo = true; P.tab = P.ir.tab;   // primera vez: pestaña y grupos desplegados para que se vea la partida
+    if (P.ir.tab === "gastos" && P.ir.clave) P.plegGas.delete(P.ir.clave.slice(0, 3));
+    if (P.ir.tab === "estructura") P.plegEst.clear();
+    if (P.ir.tab === "otros"){ if (P.plegExt) P.plegExt.clear(); if (P.ir.clave) P.extraTodas = true; } }
   const tabs = el("nav","tabs");
   for (const [k, t] of [["resumen","Resumen analítico"],["ventas","Ventas"],["variables","Gastos variables"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"],["otros","Amortizaciones y extraordinarios"]]){
     const a = el("a",null,t); a.href = "#presupuesto-" + id; if (P.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); P.tab = k; render(); }); tabs.append(a);
   }
   box.append(tabs);
+  if (P.ir && !P.ir.hecho) setTimeout(() => irA(box), 60);
   if (P.tab === "ventas") tabVentas(box, D);
   else if (P.tab === "variables") tabVariables(box, D);
   else if (P.tab === "estructura") tabEstructura(box, D);
@@ -1503,14 +1509,44 @@ function comparar(app, ids){
   if (P.cmpTab === "dif") cmpDiferencias(box, Ds); else cmpImportes(box, Ds);
 }
 const nomPto = D => `${D.p.anio} · ${D.p.nombre}`;
+// Enlace desde Comparar a la partida en su presupuesto (pestaña nueva del navegador, para modificarla)
+// destino: { tab, clave } — clave = cuenta (9 dígitos), grupo (3 dígitos) o nombre de la persona
+function enlaceIr(txt, D, dst){
+  if (!dst) return document.createTextNode(txt);
+  const a = el("a","pto-ir-lk", txt); a.href = `#presupuesto-${D.p.id}/${dst.tab}${dst.clave ? "/" + encodeURIComponent(dst.clave) : ""}`; a.target = "_blank"; a.rel = "noopener";
+  a.title = `Abrir «${D.p.nombre}» en una pestaña nueva, en esta partida, para modificarla`; return a;
+}
+// Destino a partir de la ruta de etiquetas del árbol de la cuenta analítica (letra › … › hoja)
+function destinoPyg(L, labs){
+  const tab = { A:"ventas", C:"variables", D:"variables", E:"variables", F:"estructura", G:"gastos", I:"otros", K:"otros" }[L]; if (!tab) return null;
+  const ult = labs[labs.length - 1] || "", cod = /^(\d{3,})\s·/.exec(ult);
+  if ((L === "G" || L === "K") && cod) return { tab, clave:cod[1] };
+  if (L === "F" && labs.length >= 3) return { tab, clave:ult };   // persona (sección › departamento › persona)
+  if ("CDE".includes(L) && labs.length) return { tab, clave:ult };   // consumos, M.O.D, comisiones…: su bloque en Gastos variables
+  return { tab };
+}
+// Al abrir con destino: lleva la vista a la fila de la partida y la resalta
+function irA(box){
+  const I = P.ir; if (!I || I.hecho) return;
+  let fila = null;
+  if (I.clave){ const k = I.clave.trim();
+    for (const tr of box.querySelectorAll("tbody tr")){ const t = [...tr.cells].map(td => td.textContent.replace(/^[▾▸]\s*/, "").trim());
+      if (t.some(x => x === k || x.startsWith(k + " ") || x.startsWith(k + " ·") || x.startsWith(k + "\u00a0"))){ fila = tr; break; } } }
+  if (!fila && I.clave){ const h = [...box.querySelectorAll("h3")].find(x => x.textContent.replace(/^[▾▸]\s*/, "").trim().startsWith(I.clave.trim())); if (h) fila = h.closest(".card") || h; }   // bloques con título (Gastos variables)
+  I.hecho = true;
+  if (!fila){ if (I.clave) toast(`No encuentro «${I.clave}» en esta pestaña`); return; }
+  fila.classList.add("pto-ir"); fila.scrollIntoView({ block:"center" });
+  const i = fila.querySelector("input:not([disabled])"); if (i) i.focus({ preventScroll:true });
+  setTimeout(() => fila.classList.remove("pto-ir"), 4000);
+}
 
 // Pestaña Importes: la cuenta de resultados analítica de cada uno, en anual, desplegable hasta la cuenta / persona
 function cmpImportes(box, Ds){
   const n = Ds.length, raiz = new Map();
   // Árbol común: misma etiqueta en el mismo sitio = misma partida
-  const mete = (mapa, nodo, i, ruta) => { for (const h of nodo.hijos){ const k = ruta + "›" + h.lab; let x = mapa.get(h.lab); if (!x){ x = { lab:h.lab, key:k, vals:Array(n).fill(0), hijos:new Map() }; mapa.set(h.lab, x); } x.vals[i] += sum(h.meses, v => v); mete(x.hijos, h, i, k); } };
+  const mete = (mapa, nodo, i, ruta, labs) => { for (const h of nodo.hijos){ const k = ruta + "›" + h.lab; let x = mapa.get(h.lab); if (!x){ x = { lab:h.lab, key:k, labs:[...labs, h.lab], vals:Array(n).fill(0), hijos:new Map() }; mapa.set(h.lab, x); } x.vals[i] += sum(h.meses, v => v); mete(x.hijos, h, i, k, x.labs); } };
   const tot = {};
-  Ds.forEach((D, i) => { const G = pygPresupuesto(D); for (const g of PYG_GRUPOS){ const L = g[0]; if (!raiz.has(L)) raiz.set(L, new Map()); if (G[L]){ (tot[L] = tot[L] || Array(n).fill(0))[i] = sum(G[L].meses, v => v); mete(raiz.get(L), G[L], i, L); } } });
+  Ds.forEach((D, i) => { const G = pygPresupuesto(D); for (const g of PYG_GRUPOS){ const L = g[0]; if (!raiz.has(L)) raiz.set(L, new Map()); if (G[L]){ (tot[L] = tot[L] || Array(n).fill(0))[i] = sum(G[L].meses, v => v); mete(raiz.get(L), G[L], i, L, []); } } });
   const cols = Array.from({ length:n }, (_, i) => calcColumna(g => (tot[g[0]] || [])[i] || 0));
   const ctl = el("div","ctrl"), acc = el("div","acc");
   const lc = el("label","chk"), cc = el("input"); cc.type = "checkbox"; cc.checked = !!P.cmpSoloDif; cc.addEventListener("change", () => { P.cmpSoloDif = cc.checked; render(); }); lc.append(cc, " Solo partidas con diferencias"); ctl.append(lc);
@@ -1519,30 +1555,31 @@ function cmpImportes(box, Ds){
   acc.append(d1, d2); ctl.append(acc); box.append(ctl);
   const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pto-cmp"); w.append(t); box.append(w);
   const hr = el("tr"); hr.append(el("th",null,"Cuenta de resultados analítica (anual)"));
-  Ds.forEach((D, i) => { hr.append(el("th","n" + (i ? "" : " cie-acu"), nomPto(D))); if (i) hr.append(el("th","n","Dif."), el("th","n","%")); });
+  Ds.forEach((D, i) => { hr.append(el("th","n pto-ci" + (i ? "" : " cie-acu"), nomPto(D))); if (i) hr.append(el("th","n pto-cd","Dif."), el("th","n pto-cp","%")); });
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
   const hayDif = v => v.some(x => Math.abs(x - v[0]) >= 0.5);
-  const celdas = (tr, v, pct) => v.forEach((x, i) => { tr.append(el("td","n" + (i ? "" : " cie-acu"), pct ? (x == null ? "" : pctf(Math.round(x * 1000) / 10)) : eur(x)));
+  const p1 = (x, signo) => (signo && x > 0 ? "+" : "") + x.toLocaleString("es-ES", { minimumFractionDigits:1, maximumFractionDigits:1 });   // siempre un decimal
+  const celdas = (tr, v, pct, dst) => v.forEach((x, i) => { const tdv = el("td","n pto-ci" + (i ? "" : " cie-acu")); tdv.append(pct ? document.createTextNode(x == null ? "" : p1(Math.round(x * 1000) / 10) + " %") : enlaceIr(eur(x), Ds[i], dst)); tr.append(tdv);
     if (i){ const d = x != null && v[0] != null ? x - v[0] : null, ok = d != null && Math.abs(d) >= (pct ? 0.0005 : 0.5);
-      tr.append(el("td","n" + (ok ? (d > 0 ? " pto-up" : " pto-down") : ""), !ok ? "" : pct ? (d > 0 ? "+" : "") + (Math.round(d * 1000) / 10).toLocaleString("es-ES") + " p.p." : (d > 0 ? "+" : "") + eur(d)), el("td","n", pct || !ok || !v[0] ? "" : pctf(Math.round((x - v[0]) / v[0] * 1000) / 10))); } });   // % de variación de la partida (en un gasto, + = sube el gasto)
+      tr.append(el("td","n pto-cd" + (ok ? (d > 0 ? " pto-up" : " pto-down") : ""), !ok ? "" : pct ? p1(Math.round(d * 1000) / 10, true) + " p.p." : (d > 0 ? "+" : "") + eur(d)), el("td","n pto-cp", pct || !ok || !v[0] ? "" : p1(Math.round((x - v[0]) / v[0] * 1000) / 10, true) + " %")); } });   // % de variación de la partida (en un gasto, + = sube el gasto)
   const abierto = (k, niv) => P.abC && P.abC.has(k) ? P.abC.get(k) : niv < (P.defC ?? 1);
   const baja = (mapa, niv) => { for (const x of mapa.values()){
     const dif = hayDif(x.vals); if (P.cmpSoloDif && !dif) continue;
     const hijos = x.hijos.size > 0, ab = hijos && abierto(x.key, niv);
     const tr = el("tr", (niv === 1 ? "cie-n2" : niv >= 3 ? "cie-lin" : "") + (dif ? " pto-difrow" : "")), td = el("td"); td.style.paddingLeft = (8 + 16 * niv + (hijos ? 0 : 24)) + "px";
     if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Agrupar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab)); b.addEventListener("click", () => { P.abC = P.abC || new Map(); P.abC.set(x.key, !ab); render(); }); td.append(b); }
-    td.append(document.createTextNode(x.lab)); tr.append(td); celdas(tr, x.vals); tb.append(tr);
+    td.append(document.createTextNode(x.lab)); tr.append(td); celdas(tr, x.vals, false, destinoPyg(x.key[0], x.labs)); tb.append(tr);
     if (ab) baja(x.hijos, niv + 1); } };
   for (const g of PYG_GRUPOS){ const L = g[0];
     for (const c of PYG_CALC.filter(c => c.antes === L)){ const tr = el("tr", c.pct ? "cie-pct" : "cie-calc"); tr.append(el("td",null,c.lab)); celdas(tr, cols.map(v => v[c.id]), c.pct); tb.append(tr); }
     const v = tot[L] || Array(n).fill(0), m = raiz.get(L), hijos = m && m.size > 0, ab = hijos && abierto(L, 0);
     const tr = el("tr","wk" + (hayDif(v) ? " pto-difrow" : "")), td = el("td"); td.style.paddingLeft = (8 + (hijos ? 0 : 24)) + "px";
     if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.setAttribute("aria-expanded", String(ab)); b.addEventListener("click", () => { P.abC = P.abC || new Map(); P.abC.set(L, !ab); render(); }); td.append(b); }
-    td.append(document.createTextNode(g)); if (!hijos) td.append(el("small","cie-nota","sin presupuesto")); tr.append(td); celdas(tr, v); tb.append(tr);
+    td.append(document.createTextNode(g)); if (!hijos) td.append(el("small","cie-nota","sin presupuesto")); tr.append(td); celdas(tr, v, false, hijos ? destinoPyg(L, []) : null); tb.append(tr);
     if (ab) baja(m, 1);
     for (const c of PYG_CALC.filter(c => c.tras === L)){ const tr = el("tr", c.pct ? "cie-pct" : "cie-calc"); tr.append(el("td",null,c.lab)); celdas(tr, cols.map(v => v[c.id]), c.pct); tb.append(tr); }
   }
-  box.append(el("p","hint","Importes anuales con el signo de la cuenta de resultados (gastos en negativo). Dif. = este presupuesto menos el primero: en verde mejora el resultado, en rojo lo empeora. % = cuánto varía la partida (en un gasto, +3 % = el gasto sube un 3 %). Las filas con diferencias van marcadas. Para ver qué dato escrito provoca cada diferencia, pestaña «Diferencias»."));
+  box.append(el("p","hint","Importes anuales con el signo de la cuenta de resultados (gastos en negativo). Dif. = este presupuesto menos el primero: en verde mejora el resultado, en rojo lo empeora. Pulsando una cifra se abre ese presupuesto en una pestaña nueva, en esa partida, para modificarla. % = cuánto varía la partida (en un gasto, +3 % = el gasto sube un 3 %). Las filas con diferencias van marcadas. Para ver qué dato escrito provoca cada diferencia, pestaña «Diferencias»."));
 }
 
 // Pestaña Diferencias: cada dato escrito en los presupuestos (parámetros, %, meses, personas, cuentas, detalle por proveedor…)
@@ -1612,6 +1649,15 @@ function difPresupuestos(Ds){
     add("Amortizaciones y extraordinarios", `K. ${cta}${l0.nombre ? " · " + l0.nombre : ""}`, "Importe anual", ls.map(l => l ? l.importe_anual : null), "eur", ls.map(l => l ? l.importe_anual : 0), false, signoK(cta)); }
   return out;
 }
+// Destino de una fila de Diferencias (pestaña del presupuesto y partida)
+function destinoDif(x){
+  const tab = { "Generales":"resumen", "Ventas":"ventas", "Gastos variables":"variables", "Personal de estructura":"estructura", "Gastos de explotación":"gastos", "Amortizaciones y extraordinarios":"otros" }[x.sec];
+  if (!tab) return null;
+  const cod = /^(?:K\.\s*)?(\d{6,})/.exec(x.partida);
+  if (cod) return { tab, clave:cod[1] };
+  if ((tab === "estructura" && !/^Total/.test(x.partida)) || tab === "variables") return { tab, clave:x.partida };
+  return { tab };
+}
 function cmpDiferencias(box, Ds){
   const L = difPresupuestos(Ds).filter(x => P.difCalc || !x.calc), q = normTxt(P.cmpQ || "").trim();
   const F = q ? L.filter(x => normTxt(x.sec + " " + x.partida + " " + x.campo).includes(q)) : L;
@@ -1626,7 +1672,7 @@ function cmpDiferencias(box, Ds){
   const res = el("div","pto-difres"); for (const s of secs){ const c = L.filter(x => x.sec === s).length; const b = el("span","tag neutral", `${s}: ${c}`); res.append(b); } box.append(res);
   P.difPleg = P.difPleg || new Set();
   const w = el("div","tblwrap"), t = el("table","tbl pto-cmp pto-dif"); w.append(t); box.append(w);
-  const hr = el("tr"); hr.append(el("th",null,"Partida"), el("th",null,"Dato")); Ds.forEach((D, i) => { hr.append(el("th","n", nomPto(D))); if (i) hr.append(el("th","n","Efecto en el importe")); }); t.createTHead().append(hr);
+  const hr = el("tr"); hr.append(el("th",null,"Partida"), el("th",null,"Dato")); Ds.forEach((D, i) => { hr.append(el("th","n pto-ci", nomPto(D))); if (i) hr.append(el("th","n pto-cd","Efecto en el importe")); }); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
   const fmt = (v, tipo) => v == null || v === "" ? "—" : tipo === "eur" ? eur(+v, 2) : tipo === "pct" ? pctf(+v) : tipo === "num" ? String(+v) : String(v);
   for (const s of secs){
@@ -1638,10 +1684,11 @@ function cmpDiferencias(box, Ds){
     let ant = null;
     for (const x of X){
       const prevPart = ant, tr = el("tr", x.calc ? "pto-difcalc" : null); tr.append(el("td","pto-desc2", x.partida === ant ? "" : x.partida), el("td",null,x.campo)); ant = x.partida;
-      x.vals.forEach((v, i) => { const td = el("td","n" + (i && !(v == null && x.vals[0] == null) && String(fmt(v, x.tipo)) !== String(fmt(x.vals[0], x.tipo)) ? " pto-difv" : ""), fmt(v, x.tipo)); tr.append(td);
-        if (i){ const e = x.efecto && (x.partida !== prevPart || x.calc) ? x.efecto[i] - x.efecto[0] : null; tr.append(el("td","n" + (e != null && Math.abs(e) >= 0.5 ? ((x.mejor > 0 ? e < 0 : e > 0) ? " pto-mas" : " pto-menos") : ""), e != null && Math.abs(e) >= 0.5 ? (e > 0 ? "+" : "") + eur(e) : "")); } });
+      const dst = destinoDif(x);
+      x.vals.forEach((v, i) => { const td = el("td","n pto-ci" + (i && !(v == null && x.vals[0] == null) && String(fmt(v, x.tipo)) !== String(fmt(x.vals[0], x.tipo)) ? " pto-difv" : "")); td.append(enlaceIr(fmt(v, x.tipo), Ds[i], dst)); tr.append(td);
+        if (i){ const e = x.efecto && (x.partida !== prevPart || x.calc) ? x.efecto[i] - x.efecto[0] : null; tr.append(el("td","n pto-cd" + (e != null && Math.abs(e) >= 0.5 ? ((x.mejor > 0 ? e < 0 : e > 0) ? " pto-mas" : " pto-menos") : ""), e != null && Math.abs(e) >= 0.5 ? (e > 0 ? "+" : "") + eur(e) : "")); } });
       tb.append(tr);
     }
   }
-  box.append(el("p","hint","Cada fila es un dato escrito que no es igual en todos los presupuestos (comparado con el primero; en amarillo, lo que cambia). «—» = no está o está vacío (se usa el valor por defecto: el % del presupuesto, el calculado…). Personas: se emparejan por código de nómina o, si no lo tienen, por nombre; cuentas de gasto, por número de cuenta; el detalle, por proveedor y concepto. Por defecto solo salen datos escritos; con «Incluir importes calculados» salen también los resultados (coste de cada persona, importe de cada cuenta), útil cuando cambia algo general como el % IPC. «Efecto en el importe» (en la primera fila de cada partida): cuánto cambia el importe anual de esa partida respecto al primero (en ventas, más ventas; en gastos, más gasto); en rojo lo que empeora el resultado y en verde lo que lo mejora."));
+  box.append(el("p","hint","Pulsando una cifra se abre ese presupuesto en una pestaña nueva, en esa partida, para modificarla. Cada fila es un dato escrito que no es igual en todos los presupuestos (comparado con el primero; en amarillo, lo que cambia). «—» = no está o está vacío (se usa el valor por defecto: el % del presupuesto, el calculado…). Personas: se emparejan por código de nómina o, si no lo tienen, por nombre; cuentas de gasto, por número de cuenta; el detalle, por proveedor y concepto. Por defecto solo salen datos escritos; con «Incluir importes calculados» salen también los resultados (coste de cada persona, importe de cada cuenta), útil cuando cambia algo general como el % IPC. «Efecto en el importe» (en la primera fila de cada partida): cuánto cambia el importe anual de esa partida respecto al primero (en ventas, más ventas; en gastos, más gasto); en rojo lo que empeora el resultado y en verde lo que lo mejora."));
 }
