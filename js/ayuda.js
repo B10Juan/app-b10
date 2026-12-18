@@ -84,7 +84,7 @@ export const AREAS = [
           { t:"Gastos variables", d:"Consumos, MOD, transportes, comisiones y promociones como % sobre las ventas, con la posibilidad de cambiarlo mes a mes." },
           { t:"Personal de estructura", d:"Coste de cada persona por meses, con el real del año anterior como referencia." },
           { t:"Gastos de explotación", d:"Cuentas 62x con su reparto mensual (constante, personalizado o como el año anterior)." },
-          { t:"Amortizaciones y extraordinarios", d:"La amortización anual se reparte en doce meses y los extraordinarios se meten a mano cada mes." },
+          { t:"Amortizaciones y extraordinarios", d:"La amortización anual se reparte en doce meses. Los extraordinarios, por importe anual en cada cuenta contable del grupo K (con el real de los dos años anteriores como referencia; se reparte en doce meses) y, además, a mano mes a mes." },
         ]},
       { id:"proyecciones", seccion:"Presupuestos", titulo:"Proyecciones", rutas:["proyecci*"],
         origen:"Se introducen en la propia app partiendo de uno de los presupuestos (año base).",
