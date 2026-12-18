@@ -84,7 +84,10 @@ from (values
   ('Pau Losilla','Pau Losilla'),('Carlos Grima Ferrada','Pau Losilla'),('CESAR FERNANDEZ','Pau Losilla'),('Jorge Ortiz','Pau Losilla'),
   ('ANGEL MARTÍN BRAVO','Pau Losilla'),('Antonio Cabello','Pau Losilla'),('Julián Padilla','Pau Losilla'),('Rafael Lucena Hurtado','Pau Losilla')
 ) b(nombre_ax, delegado)
-join comercial.agentes_lista() l on upper(comercial.agente_txt(l.nombre)) = upper(comercial.agente_txt(b.nombre_ax))
+join (select distinct ca.agente_nombre as nombre,   -- se lee de las tablas (agentes_lista() pide usuario de la app)
+             coalesce(comercial.agente_txt(g.grupo), comercial.agente_txt(ca.agente_nombre), ca.agente) as agrupado
+      from ax.clientes_agente ca left join comercial.agentes_grupos g on g.agente = ca.agente) l
+  on upper(comercial.agente_txt(l.nombre)) = upper(comercial.agente_txt(b.nombre_ax))
 on conflict (agente) do nothing;
 
 -- ---------------------------------------------------------------------
