@@ -1594,7 +1594,7 @@ button.inv-ref:hover{text-decoration:underline}
 .dem2 .dem-fil .dd .ddb{height:34px;min-width:170px;max-width:240px;font-size:13.5px;padding:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dem2 .dem-fil > .btn{height:34px}
 .dem2 .dem-mas.on{background:var(--steel-soft)}
-.dem2 .dem-fil2{justify-content:flex-end;margin:-4px 0 12px}
+.dem2 .dem-fil2{justify-content:flex-start;margin:-4px 0 12px}
 .dem2 .dem-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:10px}
 .dem2 .dem-kpi{padding:10px 14px}
 .dem2 .dem-kpi small{display:block;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
