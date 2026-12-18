@@ -1,7 +1,7 @@
 // APP B10 · Planificador de compras de importación, pedidos lanzados y previsión de pagos
 // La lógica de cálculo y las pantallas son las del prototipo validado; aquí se conectan con Supabase.
 import { sb, ctx, render, nivel, puedeEditar } from "../app.js";
-import { toast as toastU, sheet as sheetU, safe as safeU, saveXlsx as saveXlsxU } from "../util.js";
+import { toast as toastU, sheet as sheetU, safe as safeU, saveXlsx as saveXlsxU, ddMulti as ddMultiU } from "../util.js";
 import { logo, conImagen } from "../marca.js";
 
 const $ = s => document.querySelector(s);
@@ -448,27 +448,8 @@ function stockDesglose(p,stk){
   setTimeout(colocarStkp,0);
   return w;
 }
-function ddMulti(id,label,opts,sel,onChange){
-  const w=el("div","dd"); const b=el("button","btn ddb"+(sel.length?" on":"")); b.type="button";
-  b.textContent=`${label}: ${sel.length?(sel.length===1?((opts.find(o=>o.v===sel[0])||{l:"1 seleccionado"}).l):sel.length+" seleccionados"):"Todos"}`;
-  b.setAttribute("aria-expanded",String(state.dd===id)); b.addEventListener("click",e=>{e.stopPropagation(); state.dd=state.dd===id?null:id; state.ddq=""; render();});
-  w.append(b);
-  if(state.dd===id){
-    const pn=el("div","ddp"); pn.addEventListener("click",e=>e.stopPropagation());
-    const q=el("input"); q.type="search"; q.placeholder="Buscar"; q.value=state.ddq; q.dataset.k="ddq-"+id; q.setAttribute("aria-label","Buscar en "+label); q.addEventListener("input",()=>{state.ddq=q.value; render();});
-    const list=el("div","ddl"), qq=state.ddq.trim().toLowerCase();
-    for(const o of opts){if(qq&&!(o.l+" "+(o.sub||"")).toLowerCase().includes(qq)) continue;
-      const lb=el("label"), cb=el("input"); cb.type="checkbox"; cb.checked=sel.includes(o.v); cb.dataset.k=`dd-${id}-${o.v}`;
-      cb.addEventListener("change",()=>onChange(cb.checked?[...sel,o.v]:sel.filter(x=>x!==o.v)));
-      const sp=el("span",null,o.l); if(o.sub) sp.append(el("small",null,o.sub)); lb.append(cb,sp); list.append(lb);}
-    if(!list.childNodes.length) list.append(el("p","secsub","Sin resultados"));
-    const ft=el("div","ddf"); const cl=el("button","btn small","Quitar selección"); cl.type="button"; cl.addEventListener("click",()=>onChange([]));
-    const ok=el("button","btn small primary","Aceptar"); ok.type="button"; ok.addEventListener("click",()=>{state.dd=null; render();}); ft.append(cl,ok);
-    pn.append(q,list,ft); w.append(pn);
-    if(!state.ddq) setTimeout(()=>{const n=document.querySelector(`[data-k="ddq-${id}"]`); if(n&&document.activeElement!==n&&!document.activeElement.closest(".ddp")) n.focus();},0);
-  }
-  return w;
-}
+// Desplegable común (util.js) con «Seleccionar todo»; usa state.dd / state.ddq
+function ddMulti(id,label,opts,sel,onChange){ return ddMultiU(state,id,label,opts,sel,onChange,render); }
 function filterBar(sid,fg){
   const f=ordF(sid), bar=el("div","fbar"); bar.append(el("span","lbl","Filtrar"));
   const all=ordersOf(sid).filter(o=>!isPend(o)).sort((a,b)=>a.eta<b.eta?-1:1);

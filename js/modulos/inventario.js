@@ -5,7 +5,7 @@
 // en unidades o en valor, con filtro de almacenes, búsqueda, orden por columna, análisis de diferencias entre dos cierres
 // y el detalle de dónde sale el coste de cada referencia. Datos en el esquema «finanzas» (migración 59). Permiso: «inventario».
 import { sb, ctx, render, cabecera, nivel } from "../app.js";
-import { el, toast, exportarVista, ddMulti, stamp } from "../util.js";
+import { el, toast, exportarVista, ddMulti, DD_NINGUNO, stamp } from "../util.js";
 
 const MESES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const MESES_L = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
@@ -498,6 +498,7 @@ function tabProv(box, refs){
     return;
   }
   const ult = P.cache.get(key), ys = anios(P.mes), yC = ys[ys.length - 1], mes = P.mes;
+  if (!P.tipos.length){ const c = el("div","card inv-prov-par"); c.append(ddMulti(ctx.ui, "inv-ptipos", "Movimientos que cuentan", TIPOS_MOV.map(v => ({ v, l:v })), [DD_NINGUNO], sel => { P.tipos = !sel.length ? [...TIPOS_MOV] : TIPOS_MOV.filter(t => sel.includes(t)); render(); }, () => render()), el("p","inv-revisar","Elige al menos un tipo de movimiento para calcular la provisión.")); box.append(c); return; }
   // Sin los movimientos de todos los años no se calcula: todo saldría «sin movimiento» y provisionado
   const cargados = new Set((P.cargas || []).map(c => c.anio)), faltanMov = ys.filter(y => !cargados.has(y));
   if (faltanMov.length){
@@ -519,7 +520,8 @@ function tabProv(box, refs){
   // Parámetros
   const par = el("div","card inv-prov-par");
   const fila1 = el("div","inv-prov-fila");
-  fila1.append(ddMulti(ctx.ui, "inv-ptipos", "Movimientos que cuentan", TIPOS_MOV.map(v => ({ v, l:v })), P.tipos, sel => { P.tipos = sel; render(); }, () => render()));
+  const selT = P.tipos.length === TIPOS_MOV.length ? [] : P.tipos.length ? P.tipos : [DD_NINGUNO];
+  fila1.append(ddMulti(ctx.ui, "inv-ptipos", "Movimientos que cuentan", TIPOS_MOV.map(v => ({ v, l:v })), selT, sel => { P.tipos = !sel.length ? [...TIPOS_MOV] : TIPOS_MOV.filter(t => sel.includes(t)); render(); }, () => render()));
   const pc = el("div","inv-prov-pct"); pc.append(el("span",null,"% por cada año sin movimiento:"));
   for (const y of ys){ const i = el("input"); i.type = "number"; i.min = "0"; i.max = "100"; i.step = "1"; i.value = P.pct[y] ?? ""; i.placeholder = "0"; i.dataset.k = "inv-pct-" + y;
     i.addEventListener("input", () => { P.pct[y] = i.value === "" ? 0 : Math.max(0, +i.value); clearTimeout(P.t); P.t = setTimeout(render, 400); });

@@ -1618,7 +1618,7 @@ function tabEvolucion(box){
   const c = el("div","ctrl");
   const iD = el("input"); iD.type = "month"; iD.value = F.desde; iD.addEventListener("change", () => { if (iD.value) { F.desde = iD.value; render(); } });
   const iH = el("input"); iH.type = "month"; iH.value = F.hasta; iH.addEventListener("change", () => { if (iH.value) { F.hasta = iH.value; render(); } });
-  const sm = ddMulti(ctx.ui, "evo-dato", "Dato", MED.map(([v, l]) => ({ v, l })), F.medidas, n => { F.medidas = n.length ? MED.map(m => m[0]).filter(k => n.includes(k)) : ["total"]; render(); }, render);
+  const sm = ddMulti(ctx.ui, "evo-dato", "Dato", MED.map(([v, l]) => ({ v, l })), F.medidas, n => { const all = MED.map(m => m[0]), v = all.filter(k => n.includes(k)); F.medidas = !n.length ? all : v.length ? v : ["total"]; render(); }, render);
   { const bt = sm.querySelector(".ddb"); bt.textContent = bt.textContent.replace(/^Dato: /, ""); const q = sm.querySelector(".ddp input[type=search]"); if (q) q.remove(); }
   c.append(flCtrl("Escala", segCtrl(F, "escala", [["mes","Meses"],["semana","Semanas"]])), flCtrl("Desde", iD), flCtrl("Hasta", iH), flCtrl("Dato", sm), flCtrl("Horas efectivas", segCtrl(F, "horas", [["si","Ver"],["no","Ocultar"]])), flCtrl("Vínculo", segCtrl(F, "vinculo", [["","Todos"],["Nómina","Nómina"],["ETT","ETT"]])));
   const P = periodosMS(F.escala, F.desde, F.hasta).filter(x => !x.futuro);
