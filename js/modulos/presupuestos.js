@@ -264,7 +264,7 @@ async function guardar(tabla, id, patch, D){
 export function renderPresupuestos(app, ruta){
   const m = /^presupuesto-(\d+)$/.exec(ruta), c = /^presupuestos-comparar\/([\d,]+)$/.exec(ruta);
   // Al entrar en una pantalla (no en cada repintado) se vuelven a leer los datos: así se ven los cambios que hayan guardado otros usuarios
-  if (ruta !== P.ultRuta){ P.ultRuta = ruta; if (m) P.det.delete(+m[1]); else if (c) P.cmp = null; else P.lista = null; }
+  if (ruta !== P.ultRuta){ P.ultRuta = ruta; if (m) P.det.delete(+m[1]); else if (c){ for (const x of c[1].split(",")) P.det.delete(+x); P.abC = null; } else P.lista = null; }
   if (m) return detalle(app, +m[1]);
   if (c) return comparar(app, c[1].split(",").map(Number));
   return lista(app);
@@ -1482,48 +1482,164 @@ function dlgCuenta(D, g){
 }
 
 // ---------- Comparar presupuestos ----------
-async function cargarCmp(ids){
-  P.cmp = { ids, loading:true };
-  try{
-    const [p, g, t] = await Promise.all([
-      fz().from("presupuestos").select("*").in("id", ids),
-      fz().from("v_pto_gastos").select("presupuesto_id,grupo,cuenta,descripcion,importe").in("presupuesto_id", ids),
-      fz().from("v_pto_personas_totales").select("*").in("presupuesto_id", ids),
-    ]);
-    for (const r of [p, g, t]) if (r.error) throw r.error;
-    P.cmp = { ids, pres: ids.map(i => p.data.find(x => x.id === i)).filter(Boolean), gastos:g.data, tot:t.data };
-  } catch(e){ console.error(e); toast("No se ha podido cargar la comparación"); P.cmp = { ids, pres:[], gastos:[], tot:[] }; }
-  render();
-}
+// ---------- Comparar presupuestos: importes (cuenta analítica completa) y diferencias en lo escrito ----------
+// Se cargan los presupuestos completos (como en el detalle), así se compara hasta el último dato.
 function comparar(app, ids){
   document.title = "Comparar presupuestos";
-  cabecera(app, "Comparar presupuestos", "Partida a partida; la diferencia es respecto al primero.", { txt:"Finanzas › Presupuestos" }, "presupuestos");
+  cabecera(app, "Comparar presupuestos", "La diferencia es siempre respecto al primero.", { txt:"Finanzas › Presupuestos" }, "presupuestos");
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
-  if (!P.cmp || P.cmp.ids.join() !== ids.join()){ cargarCmp(ids); box.append(el("div","card empty","Cargando…")); return; }
-  if (P.cmp.loading){ box.append(el("div","card empty","Cargando…")); return; }
-  const C = P.cmp, Ps = C.pres; if (Ps.length < 2){ box.append(el("div","card empty","Elige al menos dos presupuestos en la lista.")); return; }
-  const ctl = el("div","ctrl"); const vl = el("a","btn small","‹ Todos los presupuestos"); vl.href = "#presupuestos"; ctl.append(vl);
-  const lc = el("label","chk"); const cc = el("input"); cc.type = "checkbox"; cc.checked = P.cmpCuentas; cc.addEventListener("change", () => { P.cmpCuentas = cc.checked; render(); }); lc.append(cc, " Ver cuentas y departamentos"); ctl.append(lc);
-  const acc = el("div","acc"); const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, "Comparación de presupuestos")); acc.append(ex); ctl.append(acc); box.append(ctl);
-  const w = el("div","tblwrap"), t = el("table","tbl pto-cmp"); w.append(t);
-  const hr = el("tr"); hr.append(el("th",null,"Partida")); Ps.forEach((x, i) => { hr.append(el("th","n",`${x.anio} · ${x.nombre}`)); if (i) hr.append(el("th","n","Dif."), el("th","n","%")); }); t.createTHead().append(hr);
-  const tb = el("tbody"); t.append(tb);
-  const fila = (lab, vals, o = {}) => { const tr = el("tr", o.cls || null); const td = el("td",null,lab); td.style.paddingLeft = (10 + 18 * (o.niv || 0)) + "px"; tr.append(td);
-    vals.forEach((v, i) => { tr.append(el("td","n",eur(v))); if (i) tr.append(difTd(v, vals[0]), el("td","n",varf(v, vals[0]))); }); tb.append(tr); };
-  const est = Ps.map(x => sum(C.tot.filter(r => r.presupuesto_id === x.id), r => r.coste_anual)), gas = Ps.map(x => sum(C.gastos.filter(r => r.presupuesto_id === x.id), r => r.importe));
-  fila("Fijos", est.map((v, i) => v + gas[i]), { cls:"wk" });
-  fila("Personal de estructura", est, { niv:1, cls:"pto-sub" });
-  for (const c of CLASIF){
-    fila(CLASIF_TXT[c], Ps.map(x => sum(C.tot.filter(r => r.presupuesto_id === x.id && r.clasificacion === c), r => r.coste_anual)), { niv:2 });
-    if (P.cmpCuentas) for (const d of [...new Set(C.tot.filter(r => r.clasificacion === c).map(r => r.departamento))].sort())
-      fila(d, Ps.map(x => sum(C.tot.filter(r => r.presupuesto_id === x.id && r.clasificacion === c && r.departamento === d), r => r.coste_anual)), { niv:3 });
+  for (const id of ids) if (!P.det.has(id)) cargarDet(id);
+  if (ids.some(id => !P.det.has(id))){ box.append(el("div","card empty","Cargando los presupuestos…")); return; }
+  const Ds = ids.map(id => P.det.get(id)).filter(D => D && D.p);
+  if (Ds.length < 2){ box.append(el("div","card empty","Elige al menos dos presupuestos que existan en la lista.")); return; }
+  const hdr = app.querySelector("header.top"), hacc = el("div","pto-hacc");
+  const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, P.cmpTab === "dif" ? "Diferencias entre presupuestos" : "Comparación de presupuestos"));
+  const vl = el("a","btn","‹ Todos los presupuestos"); vl.href = "#presupuestos"; hacc.append(ex, vl); if (hdr) hdr.append(hacc); else box.append(hacc);
+  const tabs = el("nav","tabs");
+  for (const [k, t] of [["imp","Importes"],["dif","Diferencias"]]){ const a = el("a",null,t); a.href = location.hash; if ((P.cmpTab || "imp") === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); P.cmpTab = k; render(); }); tabs.append(a); }
+  box.append(tabs);
+  if (P.cmpTab === "dif") cmpDiferencias(box, Ds); else cmpImportes(box, Ds);
+}
+const nomPto = D => `${D.p.anio} · ${D.p.nombre}`;
+
+// Pestaña Importes: la cuenta de resultados analítica de cada uno, en anual, desplegable hasta la cuenta / persona
+function cmpImportes(box, Ds){
+  const n = Ds.length, raiz = new Map();
+  // Árbol común: misma etiqueta en el mismo sitio = misma partida
+  const mete = (mapa, nodo, i, ruta) => { for (const h of nodo.hijos){ const k = ruta + "›" + h.lab; let x = mapa.get(h.lab); if (!x){ x = { lab:h.lab, key:k, vals:Array(n).fill(0), hijos:new Map() }; mapa.set(h.lab, x); } x.vals[i] += sum(h.meses, v => v); mete(x.hijos, h, i, k); } };
+  const tot = {};
+  Ds.forEach((D, i) => { const G = pygPresupuesto(D); for (const g of PYG_GRUPOS){ const L = g[0]; if (!raiz.has(L)) raiz.set(L, new Map()); if (G[L]){ (tot[L] = tot[L] || Array(n).fill(0))[i] = sum(G[L].meses, v => v); mete(raiz.get(L), G[L], i, L); } } });
+  const cols = Array.from({ length:n }, (_, i) => calcColumna(g => (tot[g[0]] || [])[i] || 0));
+  const ctl = el("div","ctrl"), acc = el("div","acc");
+  const lc = el("label","chk"), cc = el("input"); cc.type = "checkbox"; cc.checked = !!P.cmpSoloDif; cc.addEventListener("change", () => { P.cmpSoloDif = cc.checked; render(); }); lc.append(cc, " Solo partidas con diferencias"); ctl.append(lc);
+  const d1 = el("button","btn small","Desplegar todo"); d1.type = "button"; d1.addEventListener("click", () => { P.abC = new Map(); P.defC = 99; render(); });
+  const d2 = el("button","btn small","Agrupar todo"); d2.type = "button"; d2.addEventListener("click", () => { P.abC = new Map(); P.defC = 0; render(); });
+  acc.append(d1, d2); ctl.append(acc); box.append(ctl);
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pto-cmp"); w.append(t); box.append(w);
+  const hr = el("tr"); hr.append(el("th",null,"Cuenta de resultados analítica (anual)"));
+  Ds.forEach((D, i) => { hr.append(el("th","n" + (i ? "" : " cie-acu"), nomPto(D))); if (i) hr.append(el("th","n","Dif."), el("th","n","%")); });
+  t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+  const hayDif = v => v.some(x => Math.abs(x - v[0]) >= 0.5);
+  const celdas = (tr, v, pct) => v.forEach((x, i) => { tr.append(el("td","n" + (i ? "" : " cie-acu"), pct ? (x == null ? "" : pctf(Math.round(x * 1000) / 10)) : eur(x)));
+    if (i){ const d = x != null && v[0] != null ? x - v[0] : null, ok = d != null && Math.abs(d) >= (pct ? 0.0005 : 0.5);
+      tr.append(el("td","n" + (ok ? (d > 0 ? " pto-up" : " pto-down") : ""), !ok ? "" : pct ? (d > 0 ? "+" : "") + (Math.round(d * 1000) / 10).toLocaleString("es-ES") + " p.p." : (d > 0 ? "+" : "") + eur(d)), el("td","n", pct || !ok || !v[0] ? "" : pctf(Math.round((x - v[0]) / v[0] * 1000) / 10))); } });   // % de variación de la partida (en un gasto, + = sube el gasto)
+  const abierto = (k, niv) => P.abC && P.abC.has(k) ? P.abC.get(k) : niv < (P.defC ?? 1);
+  const baja = (mapa, niv) => { for (const x of mapa.values()){
+    const dif = hayDif(x.vals); if (P.cmpSoloDif && !dif) continue;
+    const hijos = x.hijos.size > 0, ab = hijos && abierto(x.key, niv);
+    const tr = el("tr", (niv === 1 ? "cie-n2" : niv >= 3 ? "cie-lin" : "") + (dif ? " pto-difrow" : "")), td = el("td"); td.style.paddingLeft = (8 + 16 * niv + (hijos ? 0 : 24)) + "px";
+    if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Agrupar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab)); b.addEventListener("click", () => { P.abC = P.abC || new Map(); P.abC.set(x.key, !ab); render(); }); td.append(b); }
+    td.append(document.createTextNode(x.lab)); tr.append(td); celdas(tr, x.vals); tb.append(tr);
+    if (ab) baja(x.hijos, niv + 1); } };
+  for (const g of PYG_GRUPOS){ const L = g[0];
+    for (const c of PYG_CALC.filter(c => c.antes === L)){ const tr = el("tr", c.pct ? "cie-pct" : "cie-calc"); tr.append(el("td",null,c.lab)); celdas(tr, cols.map(v => v[c.id]), c.pct); tb.append(tr); }
+    const v = tot[L] || Array(n).fill(0), m = raiz.get(L), hijos = m && m.size > 0, ab = hijos && abierto(L, 0);
+    const tr = el("tr","wk" + (hayDif(v) ? " pto-difrow" : "")), td = el("td"); td.style.paddingLeft = (8 + (hijos ? 0 : 24)) + "px";
+    if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.setAttribute("aria-expanded", String(ab)); b.addEventListener("click", () => { P.abC = P.abC || new Map(); P.abC.set(L, !ab); render(); }); td.append(b); }
+    td.append(document.createTextNode(g)); if (!hijos) td.append(el("small","cie-nota","sin presupuesto")); tr.append(td); celdas(tr, v); tb.append(tr);
+    if (ab) baja(m, 1);
+    for (const c of PYG_CALC.filter(c => c.tras === L)){ const tr = el("tr", c.pct ? "cie-pct" : "cie-calc"); tr.append(el("td",null,c.lab)); celdas(tr, cols.map(v => v[c.id]), c.pct); tb.append(tr); }
   }
-  fila("Gastos de explotación", gas, { niv:1, cls:"pto-sub" });
-  for (const g of [...new Set(C.gastos.map(r => r.grupo))].sort()){
-    fila(`${g} · ${GRUPOS[g] || ""}`, Ps.map(x => sum(C.gastos.filter(r => r.presupuesto_id === x.id && r.grupo === g), r => r.importe)), { niv:2 });
-    if (P.cmpCuentas) for (const cta of [...new Set(C.gastos.filter(r => r.grupo === g).map(r => r.cuenta))].sort()){
-      const ds = C.gastos.find(r => r.cuenta === cta && r.descripcion); fila(`${cta} ${ds ? ds.descripcion : ""}`, Ps.map(x => sum(C.gastos.filter(r => r.presupuesto_id === x.id && r.cuenta === cta), r => r.importe)), { niv:3 });
+  box.append(el("p","hint","Importes anuales con el signo de la cuenta de resultados (gastos en negativo). Dif. = este presupuesto menos el primero: en verde mejora el resultado, en rojo lo empeora. % = cuánto varía la partida (en un gasto, +3 % = el gasto sube un 3 %). Las filas con diferencias van marcadas. Para ver qué dato escrito provoca cada diferencia, pestaña «Diferencias»."));
+}
+
+// Pestaña Diferencias: cada dato escrito en los presupuestos (parámetros, %, meses, personas, cuentas, detalle por proveedor…)
+// que no es igual en todos. Sirve para detectar cambios hechos en uno y no en otro.
+function difPresupuestos(Ds){
+  const n = Ds.length, out = [];
+  const igual = (a, b) => { const na = a == null || a === "", nb = b == null || b === ""; if (na || nb) return na && nb; if (typeof a === "number" || typeof b === "number") return Math.abs(+a - +b) < 1e-6; return String(a) === String(b); };
+  const add = (sec, partida, campo, vals, tipo, efecto, calc, mejor) => { if (vals.every(v => igual(v, vals[0]))) return; out.push({ sec, partida, campo, vals, tipo, efecto, calc:!!calc, mejor:mejor ?? (sec === "Ventas" ? 1 : -1) }); };
+  const addArr = (sec, partida, campo, arrs, tipo, efecto) => { for (let m = 0; m < 12; m++) add(sec, partida, `${campo} · ${MESC[m]}`, arrs.map(a => a ? a[m] : null), tipo, efecto); };
+  // 1. Generales
+  add("Generales", "Presupuesto", "% IPC gastos", Ds.map(D => D.p.ipc_pct), "pct");
+  add("Generales", "Presupuesto", "% incremento salarial", Ds.map(D => D.p.incremento_pct), "pct");
+  // 2. Ventas
+  const V = Ds.map(D => (D.ventas && D.ventas.v) || {});
+  add("Ventas", "Ventas brutas", "Importe anual", V.map(v => v.importe_anual), "eur", Ds.map(D => calcVentas(D.ventas).anual));
+  add("Ventas", "Reparto mensual", "Modo", V.map(v => v.reparto === "dias" ? "Días laborables" : v.importe_anual != null ? "Estacionalidad" : null), "txt");
+  addArr("Ventas", "Reparto mensual", "% estacionalidad escrito", V.map(v => v.estac_pct), "pct");
+  addArr("Ventas", "Reparto mensual", "Días laborables", V.map(v => v.dias), "num");
+  const ruta = (u, L) => { const by = new Map(L.map(x => [x.id, x])), p = []; let x = u; for (let k = 0; x && k < 10; k++){ p.unshift(x.nombre); x = x.padre_id != null ? by.get(x.padre_id) : null; } return p.join(" › "); };
+  const uens = Ds.map(D => new Map(((D.ventas && D.ventas.uen) || []).map(u => [ruta(u, D.ventas.uen), u])));
+  for (const k of [...new Set(uens.flatMap(m => [...m.keys()]))].sort()){ const us = uens.map(m => m.get(k));
+    add("Ventas", "UEN " + k, "Existe", us.map(u => u ? "Sí" : "No"), "txt"); add("Ventas", "UEN " + k, "% de reparto", us.map(u => u ? u.pct : null), "pct"); }
+  // 3. Gastos variables
+  for (const [k, lab] of VARIABLES){
+    add("Gastos variables", lab, "% sobre ventas", V.map(v => v[k + "_pct"]), "pct", Ds.map(D => calcVariable(D.ventas, k).anual));
+    addArr("Gastos variables", lab, "% escrito en el mes", V.map(v => v[k + "_mes"]), "pct");
+  }
+  add("Gastos variables", VARIABLES.find(x => x[0] === "mod")[1], "Reparto mensual", V.map(v => v.mod_reparto === "fijo" ? "Fijo: anual / 12" : "Según las ventas del mes"), "txt");
+  // 4. Personal de estructura (por persona: código de nómina o, si no tiene, el nombre)
+  if (Ds.every(D => D.personas)){
+    const kP = l => l.codigo ? "c:" + l.codigo : "n:" + normTxt(l.nombre);
+    const mapas = Ds.map(D => new Map(D.personas.map(l => [kP(l), l])));
+    const claves = [...new Set(mapas.flatMap(m => [...m.keys()]))];
+    const nombre = k => { for (const m of mapas) if (m.has(k)) return m.get(k).nombre; return k; };
+    for (const k of claves.sort((a, b) => nombre(a).localeCompare(nombre(b)))){
+      const ls = mapas.map(m => m.get(k)), nom = nombre(k), sec = "Personal de estructura", ef = ls.map((l, i) => l ? calcPersona(l, Ds[i].p).anual : 0);
+      add(sec, nom, "Está en el presupuesto", ls.map(l => l ? "Sí" : "No"), "txt", ef);
+      if (ls.filter(Boolean).length < 2) continue;
+      for (const [c, lab, tipo] of [["clasificacion","Clasificación","txt"],["departamento","Departamento","txt"],["ref_periodo","Nómina de referencia","txt"],["bruto_ref","Bruto mensual de referencia","eur"],["ss_ref","SS empresa de referencia","eur"],["tipo_ss_pct","% SS empresa","pct"],["ss_fija","SS fija","txt"],["incremento_pct","% incremento propio","pct"],["bruto_manual","Bruto mensual a mano","eur"],["meses","Meses","num"],["comentario","Comentario","txt"]])
+        add(sec, nom, lab, ls.map(l => !l ? null : c === "ss_fija" ? (l.ss_fija ? "Sí" : "No") : l[c]), tipo, ef);
+      addArr(sec, nom, "Importe del mes a mano", ls.map(l => l && l.importes_mes), "eur", ef);
+      add(sec, nom, "Coste anual (resultado)", ls.map((l, i) => l ? Math.round(calcPersona(l, Ds[i].p).anual * 100) / 100 : null), "eur", ef, true);
+    }
+  } else add("Personal de estructura", "Total (sin permiso de Personas no se ve por persona)", "Coste anual", Ds.map(D => sum(D.totales || [], t => +t.coste_anual || 0)), "eur");
+  // 5. Gastos de explotación (por cuenta y, dentro, por línea de detalle)
+  const gm = Ds.map(D => new Map(D.gastos.map(g => [g.cuenta, g])));
+  for (const cta of [...new Set(gm.flatMap(m => [...m.keys()]))].sort()){
+    const RR = realDe(Ds[0]), nr = RR ? ((RR.c2.get(cta) || RR.c1.get(cta) || [])[0] || {}).cuenta_nombre : null;
+    const gs = gm.map(m => m.get(cta)), g0 = gs.find(Boolean), dsc = (nr || g0.descripcion || "").trim(), part = cta + (dsc ? " · " + dsc : ""), sec = "Gastos de explotación";
+    const imp = gs.map((g, i) => g ? calcGasto(g, Ds[i].p, Ds[i].detalle.get(g.id)).importe : 0);
+    add(sec, part, "Está en el presupuesto", gs.map(g => g ? "Sí" : "No"), "txt", imp);
+    if (gs.filter(Boolean).length < 2) continue;
+    for (const [c, lab, tipo] of [["base_anual","Base anual","eur"],["base_tipo","Base: anual o mensual","txt"],["base_mes","Base mensual","eur"],["usar_detalle","Usa el detalle por proveedor","txt"],["pct","% propio (sobre el IPC)","pct"],["importe_manual","Importe a mano","eur"],["distrib","Distribución mensual","txt"],["comentario","Comentario","txt"]])
+      add(sec, part, lab, gs.map(g => !g ? null : c === "usar_detalle" ? (g.usar_detalle ? "Sí" : "No") : g[c]), tipo, imp);
+    addArr(sec, part, "% del mes (distribución)", gs.map(g => g && g.distrib === "personalizada" ? g.distrib_pct : null), "pct", imp);
+    const dk = d => normTxt((d.proveedor || "") + "|" + (d.concepto || ""));
+    const dm = gs.map((g, i) => new Map(g ? (Ds[i].detalle.get(g.id) || []).map(d => [dk(d), d]) : []));
+    for (const k of [...new Set(dm.flatMap(m => [...m.keys()]))]){ const ds = dm.map(m => m.get(k)), d0 = ds.find(Boolean), nd = [d0.proveedor, d0.concepto].filter(Boolean).join(" · ") || "(sin nombre)";
+      add(sec, part, `Detalle «${nd}»: importe anual`, ds.map(d => d ? d.importe_anual : null), "eur", imp); }
+    add(sec, part, "Importe anual (resultado)", imp.map(v => Math.round(v * 100) / 100), "eur", imp, true);
+  }
+  // 6. Amortizaciones y extraordinarios
+  add("Amortizaciones y extraordinarios", "I. Amortizaciones", "Importe anual", V.map(v => v.amort_anual), "eur", V.map(v => +v.amort_anual || 0));
+  addArr("Amortizaciones y extraordinarios", "K. Otros a mano", "Importe", V.map(v => v.extra_mes), "eur");
+  const em = Ds.map(D => (D.extra && D.extra.lineas) || new Map());
+  for (const cta of [...new Set(em.flatMap(m => [...m.keys()]))].sort()){ const ls = em.map(m => m.get(cta)), l0 = ls.find(Boolean);
+    add("Amortizaciones y extraordinarios", `K. ${cta}${l0.nombre ? " · " + l0.nombre : ""}`, "Importe anual", ls.map(l => l ? l.importe_anual : null), "eur", ls.map(l => l ? l.importe_anual : 0), false, signoK(cta)); }
+  return out;
+}
+function cmpDiferencias(box, Ds){
+  const L = difPresupuestos(Ds).filter(x => P.difCalc || !x.calc), q = normTxt(P.cmpQ || "").trim();
+  const F = q ? L.filter(x => normTxt(x.sec + " " + x.partida + " " + x.campo).includes(q)) : L;
+  const ctl = el("div","ctrl"), f = el("div","fld"), inp = el("input"); inp.type = "search"; inp.placeholder = "Buscar partida, persona, cuenta…"; inp.value = P.cmpQ || ""; inp.dataset.k = "cmpq";
+  inp.addEventListener("input", () => { P.cmpQ = inp.value; render(); }); f.append(el("span",null,"Buscar"), inp); ctl.append(f);
+  const lc = el("label","chk"), cc = el("input"); cc.type = "checkbox"; cc.checked = !!P.difCalc; cc.addEventListener("change", () => { P.difCalc = cc.checked; render(); });
+  lc.append(cc, " Incluir importes calculados"); lc.title = "Además de lo escrito, los importes que salen del cálculo (p. ej. todas las cuentas cambian si cambia el % IPC)"; ctl.append(lc);
+  const acc = el("div","acc"), d1 = el("button","btn small","Desplegar todo"), d2 = el("button","btn small","Agrupar todo");
+  d1.addEventListener("click", () => { P.difPleg = new Set(); render(); }); d2.addEventListener("click", () => { P.difPleg = new Set(L.map(x => x.sec)); render(); }); acc.append(d1, d2); ctl.append(acc); box.append(ctl);
+  if (!L.length){ box.append(el("div","card empty","No hay diferencias: todo lo escrito es igual en los presupuestos elegidos.")); return; }
+  const secs = [...new Set(L.map(x => x.sec))];
+  const res = el("div","pto-difres"); for (const s of secs){ const c = L.filter(x => x.sec === s).length; const b = el("span","tag neutral", `${s}: ${c}`); res.append(b); } box.append(res);
+  P.difPleg = P.difPleg || new Set();
+  const w = el("div","tblwrap"), t = el("table","tbl pto-cmp pto-dif"); w.append(t); box.append(w);
+  const hr = el("tr"); hr.append(el("th",null,"Partida"), el("th",null,"Dato")); Ds.forEach((D, i) => { hr.append(el("th","n", nomPto(D))); if (i) hr.append(el("th","n","Efecto en el importe")); }); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  const fmt = (v, tipo) => v == null || v === "" ? "—" : tipo === "eur" ? eur(+v, 2) : tipo === "pct" ? pctf(+v) : tipo === "num" ? String(+v) : String(v);
+  for (const s of secs){
+    const X = F.filter(x => x.sec === s); if (!X.length) continue;
+    const pleg = P.difPleg.has(s) && !q, tr0 = el("tr","wk"), td0 = el("td"); td0.colSpan = 2 + Ds.length * 2 - 1;
+    const b = el("button","pto-tog", pleg ? "▸" : "▾"); b.type = "button"; b.setAttribute("aria-expanded", String(!pleg)); b.addEventListener("click", () => { if (pleg) P.difPleg.delete(s); else P.difPleg.add(s); render(); });
+    td0.append(b, document.createTextNode(`${s} · ${X.length} diferencia${X.length === 1 ? "" : "s"}`)); tr0.append(td0); tb.append(tr0);
+    if (pleg) continue;
+    let ant = null;
+    for (const x of X){
+      const prevPart = ant, tr = el("tr", x.calc ? "pto-difcalc" : null); tr.append(el("td","pto-desc2", x.partida === ant ? "" : x.partida), el("td",null,x.campo)); ant = x.partida;
+      x.vals.forEach((v, i) => { const td = el("td","n" + (i && !(v == null && x.vals[0] == null) && String(fmt(v, x.tipo)) !== String(fmt(x.vals[0], x.tipo)) ? " pto-difv" : ""), fmt(v, x.tipo)); tr.append(td);
+        if (i){ const e = x.efecto && (x.partida !== prevPart || x.calc) ? x.efecto[i] - x.efecto[0] : null; tr.append(el("td","n" + (e != null && Math.abs(e) >= 0.5 ? ((x.mejor > 0 ? e < 0 : e > 0) ? " pto-mas" : " pto-menos") : ""), e != null && Math.abs(e) >= 0.5 ? (e > 0 ? "+" : "") + eur(e) : "")); } });
+      tb.append(tr);
     }
   }
-  box.append(w, el("p","hint","Importes anuales. Ventas y gastos variables se añadirán cuando estén construidos."));
+  box.append(el("p","hint","Cada fila es un dato escrito que no es igual en todos los presupuestos (comparado con el primero; en amarillo, lo que cambia). «—» = no está o está vacío (se usa el valor por defecto: el % del presupuesto, el calculado…). Personas: se emparejan por código de nómina o, si no lo tienen, por nombre; cuentas de gasto, por número de cuenta; el detalle, por proveedor y concepto. Por defecto solo salen datos escritos; con «Incluir importes calculados» salen también los resultados (coste de cada persona, importe de cada cuenta), útil cuando cambia algo general como el % IPC. «Efecto en el importe» (en la primera fila de cada partida): cuánto cambia el importe anual de esa partida respecto al primero (en ventas, más ventas; en gastos, más gasto); en rojo lo que empeora el resultado y en verde lo que lo mejora."));
 }
