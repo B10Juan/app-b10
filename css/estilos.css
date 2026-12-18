@@ -1839,6 +1839,7 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .mz .md-sel{min-width:200px;border:1px solid var(--line-strong);border-radius:5px;padding:4px 8px;background:var(--surface-2);font:inherit;font-size:13.5px;color:var(--ink)}
 .mz .mz-tbl tr.mz-sin .md-sel{background:var(--amber-soft);border-color:color-mix(in srgb,var(--amber) 35%,transparent)}
 .mz .md-av{color:var(--amber);font-weight:400}
-.pto h4.pto-h4{font-size:14px;margin:14px 0 6px;color:var(--ink-2)}
-.pto-dbar label.pto-chk{font-size:13px;color:var(--ink-2);cursor:pointer;margin-left:auto}
-.tbl.pto-ext td.pto-desc2{white-space:nowrap}
+
+/* Barras de filtros: los botones y las fechas con la misma altura y letra que el resto de controles (18/12/2026) */
+.ctrl > .btn.small,.ctrl .fld > .btn.small{height:36px;font-size:14px;padding:0 12px}
+.ctrl .fld input[type=date],.ctrl .fld input[type=month],.ctrl .fld input[type=number],.ctrl .fld input[type=text]{height:36px;border:1px solid var(--line-strong);border-radius:6px;padding:0 10px;background:var(--surface);font-size:14px;font-family:inherit;color:var(--ink)}
