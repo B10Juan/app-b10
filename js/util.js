@@ -16,29 +16,50 @@ export const stamp = () => key(hoy);
 let tt;
 export function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("show"), 3800); }
 
-// Desplegable de selección múltiple con buscador
+// Desplegable de selección múltiple con buscador y «Seleccionar todo» (como las segmentaciones de Power BI).
+// sel vacío = todos marcados (sin filtro). Desmarcar uno deja «todos menos ese» (la lista explícita del resto);
+// volver a marcarlos todos deja otra vez sel vacío. Desmarcarlos todos deja DD_NINGUNO (no coincide con nada).
+export const DD_NINGUNO = "\u0000ninguno";
 export function ddMulti(ui, id, label, opts, sel, onChange, rerender){
+  const todos = opts.map(o => o.v), ning = sel.length === 1 && sel[0] === DD_NINGUNO;
+  const marcado = v => !ning && (!sel.length || sel.includes(v));
+  const nSel = ning ? 0 : sel.length ? sel.filter(v => todos.includes(v)).length : todos.length;
+  const fuera = todos.filter(v => !marcado(v));
+  const nom = v => (opts.find(o => o.v === v) || { l:String(v) }).l;
+  const txt = ning ? "Ninguno" : !sel.length || !fuera.length ? "Todos"
+    : nSel === 1 ? nom(todos.find(marcado)) : fuera.length <= 2 && nSel > fuera.length ? `Todos menos ${fuera.map(nom).join(", ")}`
+    : nSel > todos.length / 2 ? `Todos menos ${fuera.length}` : `${nSel} seleccionados`;
   const w = el("div","dd"); const b = el("button","btn ddb"+(sel.length?" on":"")); b.type = "button";
-  b.textContent = `${label}: ${sel.length ? (sel.length===1 ? ((opts.find(o=>o.v===sel[0])||{l:"1 seleccionado"}).l) : sel.length+" seleccionados") : "Todos"}`;
+  b.textContent = `${label}: ${txt}`; b.title = b.textContent;
   b.setAttribute("aria-expanded", String(ui.dd===id));
   b.addEventListener("click", e => { e.stopPropagation(); ui.dd = ui.dd===id ? null : id; ui.ddq = ""; rerender(); });
   w.append(b);
   if (ui.dd === id){
+    const fija = n => onChange(!n.length ? [DD_NINGUNO] : todos.length && todos.every(v => n.includes(v)) ? [] : n);
     const pn = el("div","ddp"); pn.addEventListener("click", e => e.stopPropagation());
     const q = el("input"); q.type = "search"; q.placeholder = "Buscar"; q.value = ui.ddq; q.dataset.k = "ddq-"+id; q.setAttribute("aria-label","Buscar en "+label);
     q.addEventListener("input", () => { ui.ddq = q.value; rerender(); });
     const list = el("div","ddl"), qq = ui.ddq.trim().toLowerCase();
-    for (const o of opts){
-      if (qq && !(o.l+" "+(o.sub||"")).toLowerCase().includes(qq)) continue;
-      const lb = el("label"), cb = el("input"); cb.type = "checkbox"; cb.checked = sel.includes(o.v); cb.dataset.k = `dd-${id}-${o.v}`;
-      cb.addEventListener("change", () => onChange(cb.checked ? [...sel, o.v] : sel.filter(x => x!==o.v)));
+    const vis = opts.filter(o => !qq || (o.l+" "+(o.sub||"")).toLowerCase().includes(qq)), visV = vis.map(o => o.v);
+    if (vis.length){
+      const lt = el("label","dd-all"), ct = el("input"); ct.type = "checkbox"; ct.dataset.k = `dd-${id}-__todo`;
+      ct.checked = visV.every(marcado); ct.indeterminate = !ct.checked && visV.some(marcado);
+      ct.addEventListener("change", () => {
+        const base = new Set(ning ? [] : sel.length ? sel : todos);
+        for (const v of visV) ct.checked ? base.add(v) : base.delete(v);
+        fija(todos.filter(v => base.has(v)));
+      });
+      lt.append(ct, el("span",null, qq ? `Seleccionar los ${visV.length} resultados` : "Seleccionar todo")); list.append(lt);
+    }
+    for (const o of vis){
+      const lb = el("label"), cb = el("input"); cb.type = "checkbox"; cb.checked = marcado(o.v); cb.dataset.k = `dd-${id}-${o.v}`;
+      cb.addEventListener("change", () => { const base = ning ? [] : sel.length ? [...sel] : [...todos]; fija(cb.checked ? [...base, o.v] : base.filter(x => x!==o.v)); });
       const sp = el("span",null,o.l); if (o.sub) sp.append(el("small",null,o.sub)); lb.append(cb, sp); list.append(lb);
     }
-    if (!list.childNodes.length) list.append(el("p","secsub","Sin resultados"));
+    if (!vis.length) list.append(el("p","secsub","Sin resultados"));
     const ft = el("div","ddf");
-    const cl = el("button","btn small","Quitar selección"); cl.type = "button"; cl.addEventListener("click", () => onChange([]));
     const ok = el("button","btn small primary","Aceptar"); ok.type = "button"; ok.addEventListener("click", () => { ui.dd = null; rerender(); });
-    ft.append(cl, ok); pn.append(q, list, ft); w.append(pn);
+    ft.append(ok); pn.append(q, list, ft); w.append(pn);
   }
   return w;
 }
