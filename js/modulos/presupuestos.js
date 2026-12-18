@@ -267,7 +267,7 @@ export function renderPresupuestos(app, ruta){
   // presupuesto-<id>[/<pestaña>[/<cuenta, grupo o persona>]]: desde Comparar se abre el presupuesto en la partida (ver irA)
   const m = /^presupuesto-(\d+)(?:\/(\w+)(?:\/(.+))?)?$/.exec(ruta), c = /^presupuestos-comparar\/([\d,]+)$/.exec(ruta);
   // Al entrar en una pantalla (no en cada repintado) se vuelven a leer los datos: así se ven los cambios que hayan guardado otros usuarios
-  if (ruta !== P.ultRuta){ P.ultRuta = ruta; if (m){ P.det.delete(+m[1]); P.ir = m[2] ? { tab:m[2], clave:m[3] || null, ruta, solo:!!m[3] } : null; } else if (c){ for (const x of c[1].split(",")) P.det.delete(+x); P.abC = null; } else P.lista = null; }
+  if (ruta !== P.ultRuta){ P.ultRuta = ruta; if (m){ P.det.delete(+m[1]); const cl = m[3] ? m[3].split("/") : []; P.ir = m[2] ? { tab:m[2], clave:cl[0] || null, nombre:cl.slice(1).join("/") || null, ruta, solo:!!cl[0] } : null; } else if (c){ for (const x of c[1].split(",")) P.det.delete(+x); P.abC = null; } else P.lista = null; }
   if (m) return detalle(app, +m[1]);
   if (c) return comparar(app, c[1].split(",").map(Number));
   return lista(app);
@@ -409,6 +409,23 @@ function detalle(app, id){
   const vl = el("a","btn","‹ Todos los presupuestos"); vl.href = "#presupuestos"; acc.append(vl);
   if (hdr) hdr.append(acc); else box.append(acc);
 
+  // La cuenta pinchada no está en este presupuesto (solo en el otro): se crea vacía para poder completarla
+  if (P.ir && !P.ir.listo && !P.ir.creada && P.ir.clave && /^\d{9}$/.test(P.ir.clave) && puedeEd()){
+    const cta = P.ir.clave, I = P.ir;
+    if (I.tab === "gastos" && !D.gastos.some(g => g.cuenta === cta)){ I.creada = true;
+      const gr = cta.slice(0, 3), mx = Math.max(0, ...D.gastos.filter(g => g.grupo === gr).map(g => +g.orden || 0));
+      fz().from("pto_gastos").insert({ presupuesto_id:id, grupo:gr, cuenta:cta, descripcion:I.nombre || null, base_anual:0, orden:mx + 10 }).then(r => {
+        if (r.error){ console.error(r.error); toast("No se ha podido añadir la cuenta: " + r.error.message); return; }
+        toast(`La cuenta ${cta} no estaba en este presupuesto: se ha añadido a 0 para que la completes`); P.lista = null; recargarDet(id); });
+      box.append(el("div","card empty",`Añadiendo la cuenta ${cta} a este presupuesto…`)); return;
+    }
+    if (I.tab === "otros" && D.extra && !D.extra.error && !D.extra.lineas.has(cta) && !D.extra.cuentas.some(c => c.cuenta === cta)){ I.creada = true;
+      fz().from("pto_extraordinarios").insert({ presupuesto_id:id, cuenta:cta, nombre:I.nombre || null, importe_anual:0 }).then(r => {
+        if (r.error){ console.error(r.error); toast("No se ha podido añadir la cuenta: " + r.error.message); return; }
+        toast(`La cuenta ${cta} no estaba en este presupuesto: se ha añadido a 0 para que la completes`); recargarDet(id); });
+      box.append(el("div","card empty",`Añadiendo la cuenta ${cta} a este presupuesto…`)); return;
+    }
+  }
   if (P.ir && !P.ir.listo){ P.ir.listo = true; P.tab = P.ir.tab;   // primera vez: pestaña y grupos desplegados para que se vea la partida
     if (P.ir.tab === "gastos" && P.ir.clave) P.plegGas.delete(P.ir.clave.slice(0, 3));
     if (P.ir.tab === "estructura") P.plegEst.clear();
@@ -1513,14 +1530,14 @@ const nomPto = D => `${D.p.anio} · ${D.p.nombre}`;
 // destino: { tab, clave } — clave = cuenta (9 dígitos), grupo (3 dígitos) o nombre de la persona
 function enlaceIr(txt, D, dst){
   if (!dst) return document.createTextNode(txt);
-  const a = el("a","pto-ir-lk", txt); a.href = `#presupuesto-${D.p.id}/${dst.tab}${dst.clave ? "/" + encodeURIComponent(dst.clave) : ""}`; a.target = "_blank"; a.rel = "noopener";
+  const a = el("a","pto-ir-lk", txt); a.href = `#presupuesto-${D.p.id}/${dst.tab}${dst.clave ? "/" + encodeURIComponent(dst.clave) + (dst.nombre ? "/" + encodeURIComponent(dst.nombre) : "") : ""}`; a.target = "_blank"; a.rel = "noopener";
   a.title = `Abrir «${D.p.nombre}» en una pestaña nueva, en esta partida, para modificarla`; return a;
 }
 // Destino a partir de la ruta de etiquetas del árbol de la cuenta analítica (letra › … › hoja)
 function destinoPyg(L, labs){
   const tab = { A:"ventas", C:"variables", D:"variables", E:"variables", F:"estructura", G:"gastos", I:"otros", K:"otros" }[L]; if (!tab) return null;
   const ult = labs[labs.length - 1] || "", cod = /^(\d{3,})\s·/.exec(ult);
-  if ((L === "G" || L === "K") && cod) return { tab, clave:cod[1] };
+  if ((L === "G" || L === "K") && cod) return { tab, clave:cod[1], nombre:ult.split(" · ").slice(1).join(" · ").trim() || null };
   if (L === "F" && labs.length >= 3) return { tab, clave:ult };   // persona (sección › departamento › persona)
   if ("CDE".includes(L) && labs.length) return { tab, clave:ult };   // consumos, M.O.D, comisiones…: su bloque en Gastos variables
   return { tab };
@@ -1533,7 +1550,7 @@ function irA(box){
     for (const tr of box.querySelectorAll("tbody tr")){ const t = [...tr.cells].map(td => td.textContent.replace(/^[▾▸]\s*/, "").trim());
       if (t.some(x => x === k || x.startsWith(k + " ") || x.startsWith(k + " ·") || x.startsWith(k + "\u00a0"))){ fila = tr; break; } } }
   if (!fila && I.clave){ const h = [...box.querySelectorAll("h3")].find(x => x.textContent.replace(/^[▾▸]\s*/, "").trim().startsWith(I.clave.trim())); if (h){ fila = h.closest(".card") || h; bloque = true; } }   // bloques con título (Gastos variables)
-  if (!fila){ if (!I.hecho && I.clave) toast(`No encuentro «${I.clave}» en esta pestaña`); I.hecho = true; I.solo = false; return; }
+  if (!fila){ if (!I.hecho && I.clave) toast(I.tab === "estructura" ? `${I.clave} no está en este presupuesto: añádela con «＋ Añadir persona»` : `No encuentro «${I.clave}» en esta pestaña`); I.hecho = true; I.solo = false; return; }
   // Solo la partida pinchada (con la cabecera de su tabla); «Ver todo el presupuesto» lo quita
   if (I.solo){
     const tarjeta = fila.closest(".card");
@@ -1672,8 +1689,8 @@ function difPresupuestos(Ds){
 function destinoDif(x){
   const tab = { "Generales":"resumen", "Ventas":"ventas", "Gastos variables":"variables", "Personal de estructura":"estructura", "Gastos de explotación":"gastos", "Amortizaciones y extraordinarios":"otros" }[x.sec];
   if (!tab) return null;
-  const cod = /^(?:K\.\s*)?(\d{6,})/.exec(x.partida);
-  if (cod) return { tab, clave:cod[1] };
+  const cod = /^(?:K\.\s*)?(\d{6,})(?:\s·\s(.*))?/.exec(x.partida);
+  if (cod) return { tab, clave:cod[1], nombre:(cod[2] || "").trim() || null };
   if ((tab === "estructura" && !/^Total/.test(x.partida)) || tab === "variables") return { tab, clave:x.partida };
   return { tab };
 }
