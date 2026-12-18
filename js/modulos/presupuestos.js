@@ -6,11 +6,13 @@
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
+import { PGC3 } from "../pgc.js";
 
 const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), plegRes:new Set(), plegVen:new Set(), plegVar:new Set(), distAb:new Set(), resVista:"meses", abM:new Map(), defM:0, apu:new Map() };
 const fz = () => sb.schema("finanzas");
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
-const GRUPOS = { "621":"Arrendamientos y cánones", "622":"Reparaciones y conservación", "623":"Servicios de profesionales independientes",
+// Nombres de grupo: los habituales en B10 y, para cualquier otro subgrupo de 3 dígitos, el del Plan General Contable (js/pgc.js)
+const GRUPOS = { ...PGC3, "621":"Arrendamientos y cánones", "622":"Reparaciones y conservación", "623":"Servicios de profesionales independientes",
   "624":"Transportes", "625":"Primas de seguros", "626":"Servicios bancarios y similares", "627":"Publicidad, propaganda y relaciones públicas",
   "628":"Suministros", "629":"Otros servicios", "631":"Otros tributos" };
 const CLASIF = ["M.O.E","M.O.I"];
