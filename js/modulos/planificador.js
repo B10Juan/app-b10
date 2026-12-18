@@ -990,6 +990,9 @@ function buscarArticulo(app){
   q.addEventListener("input",()=>{BA.q=q.value; BA.sel.clear(); render();});
   bar.append(q);
   if(BA.q){const cl=el("button","btn small","Limpiar"); cl.addEventListener("click",()=>{BA.q=""; BA.sel.clear(); render();}); bar.append(cl);}
+  if(state.canWrite){const an=el("button","btn small","Añadir a nuevo proveed."); an.type="button"; an.title="Añade el artículo seleccionado a otro proveedor indicando su precio; el resto de condiciones son las del proveedor";
+    an.addEventListener("click",()=>{ const w=norm(BA.q).split(/\s+/).filter(Boolean); const hs=w.length?state.products.filter(p=>{const tx=norm(`${p.codigo_ax||""} ${p.clave||""} ${p.name||""} ${p.model||""} ${(sup(p.supplier)||{}).name||""}`); return w.every(x=>tx.includes(x));}):[];
+      const sel=hs.length&&hs.length<=3?hs:hs.filter(p=>BA.sel.has(p._id)); openAddProv(sel); }); bar.append(an);}
   box.append(bar);
   const words=norm(BA.q).split(/\s+/).filter(Boolean);
   if(!words.length){ app.append(box); return; }
@@ -1017,6 +1020,56 @@ function buscarArticulo(app){
     CUR.mon=prevMon;
   }
   app.append(box);
+}
+
+/* ===== Añadir un artículo que ya está en el planificador a otro proveedor ===== */
+function openAddProv(sel){
+  // artículos posibles: los seleccionados en la búsqueda; si no hay ninguno, todos (uno por artículo y acabado)
+  const uniq=ps=>{const m=new Map(); for(const p of ps){const k=p.artId+"|"+(p.clave||""); if(!m.has(k)) m.set(k,p);} return [...m.values()];};
+  const cand=uniq(sel.length?sel:state.products.filter(p=>p.codigo_ax)).sort((a,b)=>(a.codigo_ax||"").localeCompare(b.codigo_ax||"")||(a.clave||"").localeCompare(b.clave||""));
+  let d=$("#dlgAddProv"); if(d) d.remove();
+  d=el("dialog"); d.id="dlgAddProv"; const f=el("form"); f.method="dialog"; d.append(f);
+  f.append(el("h2",null,"Añadir a nuevo proveedor"), el("p","sub","El artículo pasa a planificarse también con el proveedor que elijas. Solo hay que indicar el precio: plazos, forma de pago y moneda son los del proveedor; uds por pallet, venta media, stock de seguridad y clave de stock se copian del artículo."));
+  const fld=(lab,ctl,hint)=>{const w=el("div","f"); const l=el("label",null,lab); l.htmlFor=ctl.id; w.append(l,ctl); if(hint){const h=el("small","hint",hint); h.style.display="block"; w.append(h);} return w;};
+  const sa=el("select"); sa.id="apArt";
+  if(cand.length!==1){const o0=el("option",null,cand.length?"Elige el artículo…":"No hay artículos"); o0.value=""; sa.append(o0);}
+  for(const p of cand){const o=el("option",null,`${dispCode(p)}${p.clave&&p.codigo_ax&&p.clave!==p.codigo_ax?" · "+p.clave.slice(p.codigo_ax.length):""} · ${p.name} (ahora en ${(sup(p.supplier)||{}).name||"?"})`); o.value=p._id; sa.append(o);}
+  const sp=el("select"); sp.id="apProv";
+  const pr=el("input"); pr.id="apPrecio"; pr.inputMode="decimal"; pr.autocomplete="off"; pr.placeholder="0,00";
+  const info=el("p","hint"); info.style.margin="4px 0 0";
+  const prodSel=()=>state.products.find(x=>x._id===sa.value)||null;
+  const llenarProv=()=>{ const p=prodSel(), prev=sp.value; sp.textContent="";
+    const o0=el("option",null,"Elige el proveedor…"); o0.value=""; sp.append(o0);
+    const ya=new Set(p?state.products.filter(x=>x.artId===p.artId&&(x.clave||"")===(p.clave||"")).map(x=>x.supplier):[]);
+    for(const s of [...state.suppliers].sort((a,b)=>(a.name||"").localeCompare(b.name||""))){ const o=el("option",null,`${s.name}${s.codigo_ax?" ("+s.codigo_ax+")":""} · ${s.moneda||"EUR"}${ya.has(s._id)?" · ya lo tiene":""}`); o.value=s._id; o.disabled=ya.has(s._id); sp.append(o); }
+    if(prev&&!ya.has(prev)) sp.value=prev; actInfo(); };
+  const actInfo=()=>{ const s=sp.value?sup(sp.value):null, p=prodSel(); info.textContent=s?`${s.name}: pedido a puerto ${cfg(s._id).plazo} sem · tránsito ${cfg(s._id).transito} sem · despacho ${cfg(s._id).despacho} sem · ${formaCorta(formaSup(s._id))}. Precio en ${cfg(s._id).moneda||"EUR"}.`+(p?` Se copian: ${p.pallet||"?"} uds/pallet, venta ${fmtN(p.avg||0,1)}/sem, seguridad ${fmtN(p.ss||0)}.`:""):""; };
+  sa.addEventListener("change",llenarProv); sp.addEventListener("change",actInfo);
+  f.append(fld("Artículo *",sa, sel.length?"":"No había ningún artículo seleccionado en la búsqueda: elígelo aquí."), fld("Proveedor al que se añade *",sp), fld("Precio de compra *",pr), info);
+  const err=el("span","err"); f.append(err);
+  const act=el("div","actions"), cc=el("button","btn","Cancelar"); cc.type="button"; cc.addEventListener("click",()=>d.close());
+  const ok=el("button","btn primary","Añadir"); act.append(cc,ok); f.append(act);
+  f.addEventListener("submit",async ev=>{
+    ev.preventDefault(); err.textContent="";
+    const p=prodSel(); if(!p){ err.textContent="Elige el artículo."; sa.focus(); return; }
+    const sid=sp.value; if(!sid){ err.textContent="Elige el proveedor."; sp.focus(); return; }
+    const precio=parsePrice(pr.value.trim()); if(pr.value.trim()===""||isNaN(precio)||precio<=0){ err.textContent="Indica el precio de compra (mayor que cero)."; pr.focus(); return; }
+    if(state.products.some(x=>x.artId===p.artId&&(x.clave||"")===(p.clave||"")&&x.supplier===sid)){ err.textContent="Ese proveedor ya tiene este artículo en el planificador."; return; }
+    const s=sup(sid); ok.disabled=true; ok.textContent="Añadiendo…";
+    try{
+      const orden=Math.max(0,...prodsOf(sid).map(x=>x.sort||0))+1;
+      const row={ precio, moneda:cfg(sid).moneda||"EUR", uds_pallet:p.pallet||null, planificar:true, orden, precio_origen:"manual", clave_stock:p.clave||null, a_extinguir:false,
+        venta_media_semanal:p.avg, stock_seguridad:p.ss, stock_manual:p.stockAX?null:(p.stockManual??null), descripcion:p.name, modelo:p.model||null };
+      // si el proveedor ya tenía el artículo dado de alta pero sin planificar, se reutiliza esa ficha
+      const ex=chk(await sb.schema("maestros").from("articulo_proveedor").select("id,clave_stock").eq("articulo_id",p.artId).eq("proveedor_id",s.dbId));
+      const re=(ex.data||[]).find(x=>(x.clave_stock||"")===(p.clave||""))||(ex.data||[]).find(x=>!x.clave_stock);
+      if(re) chk(await sb.schema("maestros").from("articulo_proveedor").update(row).eq("id",re.id));
+      else chk(await sb.schema("maestros").from("articulo_proveedor").insert(Object.assign({ articulo_id:p.artId, proveedor_id:s.dbId }, row)));
+      d.close(); toast(`${dispCode(p)} añadido a ${s.name}`); await cargar();
+    }catch(e){ console.error(e); err.textContent=msgErr(e); ok.disabled=false; ok.textContent="Añadir"; }
+  });
+  document.body.append(d); d.addEventListener("close",()=>d.remove());
+  if(cand.length===1) sa.value=cand[0]._id; llenarProv(); d.showModal(); setTimeout(()=>(cand.length===1?sp:sa).focus(),30);
 }
 
 /* ===== Resumen por proveedor: stock de seguridad y stock previsto ===== */
