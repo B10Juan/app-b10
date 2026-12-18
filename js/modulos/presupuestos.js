@@ -12,7 +12,7 @@ const fz = () => sb.schema("finanzas");
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const GRUPOS = { "621":"Arrendamientos y cánones", "622":"Reparaciones y conservación", "623":"Servicios de profesionales independientes",
   "624":"Transportes", "625":"Primas de seguros", "626":"Servicios bancarios y similares", "627":"Publicidad, propaganda y relaciones públicas",
-  "628":"Suministros", "629":"Otros servicios" };
+  "628":"Suministros", "629":"Otros servicios", "631":"Otros tributos" };
 const CLASIF = ["M.O.E","M.O.I"];
 const CLASIF_TXT = { "M.O.E":"M.O.E · mano de obra de estructura", "M.O.I":"M.O.I · mano de obra indirecta" };
 const TOPE_BASE = 5101.2;   // base máxima de cotización mensual que usa Personas (2026)
