@@ -436,7 +436,7 @@ function detalle(app, id){
     a.addEventListener("click", e => { e.preventDefault(); P.tab = k; if (P.ir) P.ir.solo = false; render(); }); tabs.append(a);
   }
   box.append(tabs);
-  if (P.ir && (!P.ir.hecho || P.ir.solo)) setTimeout(() => irA(box), 0);
+  if (P.ir) setTimeout(() => irA(box), 0);
   if (P.tab === "ventas") tabVentas(box, D);
   else if (P.tab === "variables") tabVariables(box, D);
   else if (P.tab === "estructura") tabEstructura(box, D);
@@ -1530,7 +1530,9 @@ const nomPto = D => `${D.p.anio} · ${D.p.nombre}`;
 // destino: { tab, clave } — clave = cuenta (9 dígitos), grupo (3 dígitos) o nombre de la persona
 function enlaceIr(txt, D, dst){
   if (!dst) return document.createTextNode(txt);
-  const a = el("a","pto-ir-lk", txt); a.href = `#presupuesto-${D.p.id}/${dst.tab}${dst.clave ? "/" + encodeURIComponent(dst.clave) + (dst.nombre ? "/" + encodeURIComponent(dst.nombre) : "") : ""}`; a.target = "_blank"; a.rel = "noopener";
+  const a = el("a","pto-ir-lk", txt); a.href = `#presupuesto-${D.p.id}/${dst.tab}${dst.clave ? "/" + encodeURIComponent(dst.clave) + (dst.nombre ? "/" + encodeURIComponent(dst.nombre) : "") : ""}`; a.target = "_blank";
+  // Se abre con window.open para que la pestaña nueva pueda cerrarse sola y avisar a esta de que recargue
+  a.addEventListener("click", e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); try { localStorage.setItem("pto.volver", location.hash); } catch {} window.open(a.href, "_blank"); });
   a.title = `Abrir «${D.p.nombre}» en una pestaña nueva, en esta partida, para modificarla`; return a;
 }
 // Destino a partir de la ruta de etiquetas del árbol de la cuenta analítica (letra › … › hoja)
@@ -1543,8 +1545,30 @@ function destinoPyg(L, labs){
   return { tab };
 }
 // Al abrir con destino: lleva la vista a la fila de la partida y la resalta
+// Barra de la pestaña abierta desde Comparar: «Ver todo el presupuesto» y «Cerrar y volver a la comparación»
+function barraVolver(box, I){
+  if (box.querySelector(".pto-solo")) return;
+  const bar = el("div","pto-solo"), acc = el("div","acc");
+  if (I.solo){ const b = el("button","btn small","Ver todo el presupuesto"); b.addEventListener("click", () => { I.solo = false; render(); }); acc.append(b); }
+  const c = el("button","btn small primary","Cerrar y volver a la comparación");
+  c.addEventListener("click", () => {
+    if (window.opener && !window.opener.closed){ try { window.opener.postMessage("pto-recargar", location.origin); } catch {} window.close(); }
+    // Si el navegador no deja cerrar la pestaña (p. ej. abierta con el botón central), se vuelve a la comparación aquí mismo
+    setTimeout(() => { let v = null; try { v = localStorage.getItem("pto.volver"); } catch {} location.hash = v || "presupuestos"; }, 150);
+  });
+  acc.append(c);
+  bar.append(el("span",null, I.solo && I.clave ? `Solo se muestra «${I.clave}», que has abierto desde Comparar.` : "Has abierto este presupuesto desde Comparar."), acc);
+  const tabs = box.querySelector("nav.tabs"); if (tabs) tabs.after(bar); else box.prepend(bar);
+}
+// La comparación recarga sus datos cuando la pestaña de un presupuesto se cierra con «Cerrar y volver»
+window.addEventListener("message", e => {
+  if (e.origin !== location.origin || e.data !== "pto-recargar") return;
+  const c = /^presupuestos-comparar\/([\d,]+)$/.exec(decodeURIComponent(location.hash.replace(/^#/, "")));
+  if (!c) return; for (const x of c[1].split(",")) P.det.delete(+x); render(); toast("Comparación actualizada");
+});
 function irA(box){
-  const I = P.ir; if (!I || (I.hecho && !I.solo)) return;
+  const I = P.ir; if (!I) return;
+  barraVolver(box, I);
   let fila = null, bloque = false;
   if (I.clave){ const k = I.clave.trim();
     for (const tr of box.querySelectorAll("tbody tr")){ const t = [...tr.cells].map(td => td.textContent.replace(/^[▾▸]\s*/, "").trim());
@@ -1564,10 +1588,6 @@ function irA(box){
       for (const h of box.querySelectorAll("h4")) if (!h.closest(".pto-dbar")) h.style.display = "none";
       for (const t of box.querySelectorAll("table")) if (!t.contains(fila)) { const w = t.closest(".tblwrap") || t; if (!w.contains(fila)) w.style.display = "none"; }
     }
-    const bar = el("div","pto-solo"), b = el("button","btn small","Ver todo el presupuesto");
-    b.addEventListener("click", () => { I.solo = false; render(); });
-    bar.append(el("span",null,`Solo se muestra «${I.clave}», que has abierto desde Comparar.`), b);
-    const tabs = box.querySelector("nav.tabs"); if (tabs) tabs.after(bar); else box.prepend(bar);
   }
   if (I.hecho) return;
   I.hecho = true;
