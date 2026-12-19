@@ -1994,3 +1994,37 @@ fieldset.bco-sig legend{font-size:13px;font-weight:600;color:var(--ink-2);paddin
   .bco-con div.bco-acc{margin-top:6px}
   .bco-con div.bco-acc .btn{padding:8px 14px;font-size:14px}
   .bco-f2{grid-template-columns:1fr} .bco-cal-d{min-height:64px} .bco-ev{font-size:10.5px} }
+
+/* ---------- Financiación › Pool (financiacion.js) ---------- */
+.fin-pfil{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 10px}
+.fin-pfil select.fin-psel{border:1px solid var(--line-strong);border-radius:6px;padding:6px 10px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
+.fin .tblwrap.fin-pwrap{display:inline-block;max-width:100%;vertical-align:top}
+.fin-pool{width:auto}
+.fin-pool th.fin-pblk{text-align:center;background:var(--steel);color:#fff;border-left:2px solid var(--surface)}
+.fin-pool{font-size:13px}
+.fin-pool td.n,.fin-pool th.n{min-width:78px;white-space:nowrap}
+.fin-pool th{white-space:nowrap}
+.fin-pool td,.fin-pool th{padding:5px 8px}
+.fin-pool .fin-sep{border-left:2px solid var(--line-strong)}
+.fin-pool tr.fin-pent td:first-child{cursor:pointer;white-space:nowrap}
+.fin-pool tr.fin-pent .chev,.fin-tbl tr.fin-grp .chev{display:inline-block;width:14px;color:var(--ink-3);font-size:11px}
+.fin-pool tr.fin-pdet{cursor:pointer}
+.fin-pool tr.fin-pdet:hover td{background:var(--steel-soft)}
+.fin-pool tr.fin-pdet td:first-child{padding-left:28px;white-space:nowrap}
+.fin-pool small.fin-psub{color:var(--ink-3);font-size:11.5px;margin-left:6px}
+.fin-pool tr.fin-psel-on td{background:var(--steel-soft)}
+.fin-pool span.fin-plink{font-weight:600}
+.fin-pool .fin-pvto{font-size:11px;margin-left:6px}
+.fin-pool .fin-pvto.bad{color:var(--red)} .fin-pool .fin-pvto.warn{color:var(--amber)} .fin-pool .fin-pvto.ok{color:var(--arrive)}
+.fin-pool tr.fin-ptot td{border-top:2px solid var(--line-strong)}
+.fin-pool tr.fin-ppeso td{color:var(--ink-2);font-size:13px}
+.fin-pficha{padding:6px 4px 10px}
+.fin-pficha dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 18px;margin:0 0 10px;font-size:14px;max-width:760px}
+.fin-pficha dt{color:var(--ink-2);font-weight:600}
+.fin-pficha dd{margin:0}
+.fin-pficha dd.fin-dif{color:var(--red);font-weight:700}
+.fin button.fin-ed{border:0;background:none;color:var(--ink-3);cursor:pointer;font-size:14px;padding:0 4px}
+.fin button.fin-ed:hover{color:var(--steel)}
+.fin-agr{display:flex;gap:6px;margin:12px 0 6px}
+.fin-tbl tr.fin-grp td:first-child{cursor:pointer}
+.fin p.fin-aviso2{color:var(--amber)}
