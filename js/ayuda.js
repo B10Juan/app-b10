@@ -9,7 +9,7 @@
 //   pronto:true si todavía no está construido.
 // Explicación de la app avisa de los módulos del menú que no tienen ficha.
 
-export const AYUDA_FECHA = "19/12/2026";
+export const AYUDA_FECHA = "20/12/2026";
 
 export const AREAS = [
   { id:"plan", titulo:"Plan Estratégico",
@@ -76,13 +76,14 @@ export const AREAS = [
           { t:"Actualización", d:"Se actualiza subiendo el Excel de transacciones abiertas de clientes de AX." },
         ]},
       { id:"financiacion", seccion:"Tesorería", titulo:"Financiación", rutas:["financiacion"],
-        origen:"Cuadros de amortización de los bancos (se suben en Excel) y la deuda clasificada de los cierres (Circulante, Préstamos, Deudas con socios).",
+        origen:"Cuadros de amortización de los bancos (se suben en Excel), la deuda clasificada de los cierres (Circulante, Préstamos, Deudas con socios) y, para el pool, las líneas del CRM Financiero.",
         resumen:"Préstamos y leasing con sus cuadros de amortización, cuadrados con la deuda de los cierres, y líneas de circulante con su coste. Es la base de los gastos financieros del balance previsional.",
         apartados:[
-          { t:"Préstamos y leasing", d:"Por operación: tipo (escrito o deducido del cuadro), capital pendiente según el cuadro frente al saldo contable de sus cuentas (en rojo si no cuadra), capital e intereses del año siguiente y vencimiento. Desplegando, el cuadro completo con cuotas e intereses. Abajo, la deuda contable que no tiene cuadro." },
+          { t:"Pool", d:"Como el cuadro del pool en Excel: por entidad, el capital pendiente de los préstamos por año (según sus cuadros) y las líneas de circulante por tipo (Dto pg y Sepa, Comex, Confirming $, Pagos nacionales, Impuestos, Póliza), con su total y el peso de cada banco en el endeudamiento. Las líneas salen del CRM Financiero (los multiproductos, repartidos en sus sublímites). Se filtra por entidades y líneas, se ve el límite o lo dispuesto según Cierres, y al pinchar en un préstamo sale su cuadro de amortización y en una línea, su información (límite, dispuesto, vencimiento, condiciones)." },
+          { t:"Préstamos y leasing", d:"Al pinchar en una operación se abre su cuadro de amortización (el lápiz edita sus datos). Por operación: tipo (escrito o deducido del cuadro), capital pendiente según el cuadro frente al saldo contable de sus cuentas (en rojo si no cuadra), capital e intereses del año siguiente y vencimiento. Desplegando, el cuadro completo con cuotas e intereses. Abajo, la deuda contable que no tiene cuadro." },
           { t:"Subir cuadros", d:"Excel con bloques «Vencimiento · Amort. capital · Capital pendiente» (como el del pool bancario) o tabla «Fecha · Capital · Intereses · Pendiente». Cada cuadro se carga como versión nueva: manda desde su primera fecha y lo anterior se conserva." },
-          { t:"Calendario de vencimientos", d:"Capital e intereses pendientes por año y operación." },
-          { t:"Circulante", d:"Líneas de circulante por tipo con saldo, saldo medio, límite y % dispuesto; coste sugerido (gasto financiero anualizado / saldo medio) y coste aplicado, que es el que usará la previsión." },
+          { t:"Cuadro Amortización Préstamos", d:"Capital e intereses pendientes por año y operación." },
+          { t:"Circulante", d:"Líneas de circulante agrupadas por tipo (se despliegan y agrupan) con saldo, saldo medio, límite y % dispuesto; coste sugerido (gasto financiero anualizado / saldo medio) y coste aplicado, que es el que usará la previsión." },
         ]},
       { id:"bancos", seccion:"Tesorería", titulo:"CRM Financiero", rutas:["crm-financiero","crm-financiero/*"],
         origen:"Se introducen en la propia app (carga inicial: Maestro de Bancos y pool bancario a 30/09/2026). Lo dispuesto sale de los cierres (fichero «Cierre AAAA.xlsx») y los préstamos, de Financiación.",
