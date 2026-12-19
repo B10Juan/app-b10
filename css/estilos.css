@@ -1867,3 +1867,24 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .tbl tr.pto-ir td{background:color-mix(in srgb,var(--amber,#c9a227) 28%,transparent)!important;transition:background .6s}
 .card.pto-ir{box-shadow:0 0 0 3px color-mix(in srgb,var(--amber,#c9a227) 60%,transparent);transition:box-shadow .6s}
 .pto-solo{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:0 0 12px;padding:8px 14px;border-left:4px solid var(--amber,#c9a227);background:color-mix(in srgb,var(--amber,#c9a227) 10%,transparent);border-radius:6px;font-size:13.5px}
+/* Finanzas › Financiación */
+.fin .tbl th{white-space:nowrap}
+.fin-tbl td.n,.fin-tbl th.n{min-width:110px}
+.fin-tbl .fin-sep{border-left:2px solid var(--line-strong)}
+.fin-tbl th.fin-anio{text-align:center;border-left:2px solid var(--line-strong)}
+.fin-tbl tr.fin-inact td{opacity:.55}
+.fin-tbl tr.fin-ab td{background:color-mix(in srgb,var(--steel-soft) 45%,transparent)}
+.fin-tbl td.fin-dif{color:var(--red);font-weight:600}
+.fin-tbl td.fin-ctas,.fin-tbl td.fin-src{font-size:12.5px;color:var(--ink-2)}
+.fin button.fin-nom{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--ink);cursor:pointer;text-align:left}
+.fin button.fin-nom:hover{text-decoration:underline}
+.fin small.fin-aviso{display:block;color:var(--amber,#a3821c);font-size:12px}
+.fin tr.fin-det>td{background:var(--surface-2);padding:10px 14px}
+.fin .fin-cwrap{max-height:420px;overflow:auto}
+.fin-ctbl td.fin-est{font-style:italic;color:var(--ink-2)}
+.fin tr.fin-gctas td{font-size:12.5px;padding-top:2px;padding-bottom:6px}
+.fin p.fin-ref{margin:0 0 8px}
+.fin .fin-sin{margin-top:14px}
+.fin small.pto-desc{display:block;font-size:12px;color:var(--ink-3);font-weight:400;white-space:normal}
+.fin-tbl tr.fin-op>td:first-child{min-width:320px;white-space:nowrap}
+.fin-tbl td.fin-src{white-space:nowrap}
