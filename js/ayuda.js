@@ -9,7 +9,7 @@
 //   pronto:true si todavía no está construido.
 // Explicación de la app avisa de los módulos del menú que no tienen ficha.
 
-export const AYUDA_FECHA = "18/12/2026";
+export const AYUDA_FECHA = "19/12/2026";
 
 export const AREAS = [
   { id:"plan", titulo:"Plan Estratégico",
@@ -83,6 +83,18 @@ export const AREAS = [
           { t:"Subir cuadros", d:"Excel con bloques «Vencimiento · Amort. capital · Capital pendiente» (como el del pool bancario) o tabla «Fecha · Capital · Intereses · Pendiente». Cada cuadro se carga como versión nueva: manda desde su primera fecha y lo anterior se conserva." },
           { t:"Calendario de vencimientos", d:"Capital e intereses pendientes por año y operación." },
           { t:"Circulante", d:"Líneas de circulante por tipo con saldo, saldo medio, límite y % dispuesto; coste sugerido (gasto financiero anualizado / saldo medio) y coste aplicado, que es el que usará la previsión." },
+        ]},
+      { id:"bancos", seccion:"Tesorería", titulo:"CRM Financiero", rutas:["crm-financiero","crm-financiero/*"],
+        origen:"Se introducen en la propia app (carga inicial: Maestro de Bancos y pool bancario a 30/09/2026). Lo dispuesto sale de los cierres (fichero «Cierre AAAA.xlsx») y los préstamos, de Financiación.",
+        resumen:"Nos permite llevar la relación con los bancos: qué tenemos con cada uno, cuándo vence, con quién hablamos, qué acordamos y cuál es la siguiente actuación, además de las negociaciones con entidades nuevas.",
+        apartados:[
+          { t:"Panel", d:"Límite de circulante del pool, dispuesto según Cierres, lo que vence en 90 días, préstamos pendientes y tareas atrasadas. Cuadro del pool por producto y entidad con el vencimiento de cada línea (rojo a menos de 30 días, ámbar a menos de 90) y el peso de cada banco. Vencimientos de los próximos 180 días y tareas de los próximos 14." },
+          { t:"Entidades", d:"Una tarjeta por banco (pool, en negociación o descartado) con su límite, próximo vencimiento, contacto principal, última conversación y próxima tarea." },
+          { t:"Ficha de la entidad", d:"Contactos (con fecha de revisión y botones de WhatsApp, llamada y email), cuentas, productos con sus condiciones y vencimientos (los sublímites se despliegan; el dispuesto sale en rojo si supera el límite), préstamos y leasing de Financiación, oportunidades, tareas y conversaciones." },
+          { t:"Seguimiento", d:"Todas las conversaciones con resumen y acuerdos, filtrables por entidad y canal. Al pulsar WhatsApp, Llamar o Email se apunta sola y se completa el resumen, que se puede dictar por voz. La siguiente actuación crea una tarea." },
+          { t:"Calendario", d:"Vista mensual de vencimientos, tareas y conversaciones, con la lista de tareas pendientes y descarga al calendario de Outlook (.ics). 90 días antes de cada vencimiento se crea sola una tarea de renovación." },
+          { t:"Oportunidades", d:"Negociaciones por fases (contacto, documentación, análisis de riesgos, oferta, firmada, descartada) con producto, importe, condiciones ofrecidas y siguiente paso. Al firmar, la entidad puede pasar al pool." },
+          { t:"Avisos por email", d:"Un correo cada mañana, solo si hay algo pendiente, al correo que se elige en Ajustes." },
         ]},
       { id:"presupuestos", seccion:"Presupuestos", titulo:"Presupuestos", rutas:["presupuesto*"],
         origen:"Se introducen en la propia app. El real de cada año sale del fichero «Cierre AAAA.xlsx» (hoja «Combinar1») y la base inicial de los gastos 62x, de la hoja 62.",

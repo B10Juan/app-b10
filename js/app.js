@@ -14,6 +14,7 @@ import { renderVacaciones } from "./modulos/vacaciones.js";
 import { renderPresupuestos } from "./modulos/presupuestos.js";
 import { renderProyecciones } from "./modulos/proyecciones.js";
 import { renderFinanciacion } from "./modulos/financiacion.js";
+import { renderBancos } from "./modulos/bancos.js";
 import { renderCierres } from "./modulos/cierres.js";
 import { renderMargenes } from "./modulos/margenes.js";
 import { renderInventario } from "./modulos/inventario.js";
@@ -46,6 +47,7 @@ const MODULOS = [
   { codigo:"demanda",      ruta:"demanda",  titulo:"Análisis de la demanda", texto:"Cuadro de mando comercial de los pedidos de venta desde 2023 (KPIs frente al año anterior, estado de los clientes, evolución mensual y rankings) y cartera de pedidos pendientes de servir.", clase:"buy", listo:true },
   { codigo:"tesoreria_prov", ruta:"tesoreria-proveedores", titulo:"Facturas de proveedores pendientes de pago", texto:"Importes pendientes por proveedor y mes de vencimiento, separando lo vencido de lo que vence más adelante, con el detalle de cada factura.", clase:"pay", listo:true },
   { codigo:"tesoreria_cli", ruta:"tesoreria-clientes", titulo:"Facturas de clientes pendientes de cobro", texto:"Importes pendientes de cobro por mercado, sistema de cobro y cliente, por mes de vencimiento, vencido y no vencido, con la ficha de facturas y saldo acumulado de cada cliente.", clase:"pay", listo:true },
+  { codigo:"bancos", ruta:"crm-financiero", titulo:"CRM Financiero", texto:"Relación con los bancos: posición del pool y vencimientos, ficha de cada entidad con contactos, cuentas y productos, seguimiento de las conversaciones (WhatsApp, llamada, email, dictado por voz), calendario y oportunidades con entidades nuevas.", clase:"pay", listo:true },
   { codigo:"presupuestos", ruta:"presupuestos", titulo:"Presupuestos", texto:"Presupuestos por año en formato analítico: una base y varios presupuestos con nombre que cambian partidas (coste de estructura y gastos de explotación).", clase:"pay", listo:true },
   { codigo:"cierres",      ruta:"cierres", titulo:"Cierres mensuales", texto:"Cierres internos (cuenta de resultados analítica con o sin la venta del inmueble, fondo de maniobra y NOF, capex y deuda) y cierres oficiales (pérdidas y ganancias y balance según el PGC, comparativa entre años, EOAF e informe en PDF) a partir de los asientos contables del fichero de cierre.", clase:"pay", listo:true },
   { codigo:"margenes",     ruta:"margenes", titulo:"Márgenes por producto", texto:"Venta neta, coste estándar de fabricación (consumo de materiales y mano de obra directa) y margen por UEN, grupo, familia, producto y artículo, por mes y acumulado, con su evolución mensual.", clase:"pay", listo:true },
@@ -65,7 +67,7 @@ const INICIO = [
   { tipo:"modulo",  codigo:"plan_accion" },
   { tipo:"carpeta", id:"operaciones", titulo:"Operaciones", texto:"Compras y planificación de las compras de importación.", hijos:["compras","planificador"] },
   { tipo:"usuarios" },
-  { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes), presupuestos, cierres mensuales, márgenes por producto e inventario valorado.", hijos:["tesoreria_prov","tesoreria_cli","presupuestos","cierres","margenes","inventario"] },
+  { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes, financiación y CRM Financiero), presupuestos, cierres mensuales, márgenes por producto e inventario valorado.", hijos:["tesoreria_prov","tesoreria_cli","bancos","presupuestos","cierres","margenes","inventario"] },
   { tipo:"carpeta", id:"personas",    titulo:"Personas",    texto:"Plantilla, ETT y costes de personal.", hijos:["rrhh","organigrama","datos","vacaciones"] },
   { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["maestro_comercial","demanda","incidencias","crm","rappels"] },
 ];
@@ -130,6 +132,7 @@ function drawPantalla(){
   else if (r === "tesoreria-clientes" && nivel("tesoreria_cli")) renderTesoreriaClientes(app);
   else if (r.startsWith("proyecci") && nivel("presupuestos")) renderProyecciones(app, r);
   else if (r === "financiacion" && nivel("cierres")) renderFinanciacion(app, r);
+  else if ((r === "crm-financiero" || r.startsWith("crm-financiero/")) && nivel("bancos")) renderBancos(app, r);
   else if (r.startsWith("presupuesto") && nivel("presupuestos")) renderPresupuestos(app, r);
   else if (r === "cierres" && nivel("cierres")) renderCierres(app, "internos");
   else if (r === "cierres-oficiales" && nivel("cierres")) renderCierres(app, "oficiales");
@@ -185,6 +188,7 @@ function estructuraMenu(r){
       m("Pagos a proveedores", "#tesoreria-proveedores", nivel("tesoreria_prov"), r === "tesoreria-proveedores", { sec:"Tesorería" }),
       m("Cobros de clientes", "#tesoreria-clientes", nivel("tesoreria_cli"), r === "tesoreria-clientes", { sec:"Tesorería" }),
       m("Financiación", "#financiacion", nivel("cierres"), r === "financiacion", { sec:"Tesorería" }),
+      m("CRM Financiero", "#crm-financiero", nivel("bancos"), r === "crm-financiero" || r.startsWith("crm-financiero/"), { sec:"Tesorería" }),
       m("Presupuestos", "#presupuestos", nivel("presupuestos"), r.startsWith("presupuesto"), { sec:"Presupuestos" }),
       m("Proyecciones", "#proyecciones", nivel("presupuestos"), r.startsWith("proyecci"), { sec:"Presupuestos" }),
       m("Cierres internos", "#cierres", nivel("cierres"), r === "cierres", { sec:"Cierres" }),
