@@ -282,3 +282,13 @@ v0.66.0 (16/12/2026, migraciones 69 revisada y 70): pestañas «Clientes nuevos�
 gráfico de barras (mensual) y líneas (acumulado) en dos paneles en la ventana de comparativo, con importes al pasar el ratón.
 La migración 69 define ahora `comercial._where_sin_zona` y respeta el envoltorio `_where` con la zona comercial (migraciones
 65_comercial_maestro_zonas y 66_zonas_por_codigo_postal), en cualquier orden de ejecución.
+
+## Tesorería · CRM Financiero
+
+Módulo `bancos` (Finanzas › Tesorería, ruta `#crm-financiero`, ficha `#crm-financiero/<id>`, migración 81). Tablas `tesoreria.bco_*` (la carga inicial de contactos, IBAN y pool se ejecuta aparte: no está en el repositorio):
+entidades (pool / oportunidad / descartada, con alias para asociar los préstamos de Financiación), contactos (con fecha de revisión),
+cuentas (IBAN; nunca claves de banca online), productos (límite, sublímites, vencimiento, condiciones y cuentas contables cuyo saldo en
+Cierres es lo dispuesto), seguimiento (conversaciones), tareas y oportunidades. Al abrir el módulo, `tesoreria.bco_renovaciones()` crea una
+tarea de renovación 90 días antes de cada vencimiento. WhatsApp (wa.me), Llamar (tel:) y Email (mailto:) apuntan la conversación y abren
+el resumen, que se puede dictar (reconocimiento de voz del navegador). Calendario con descarga .ics.
+Aviso diario por email: Edge Function `supabase/functions/bco-avisos` (Office 365 vía Microsoft Graph) y tarea programada (migración 82).
