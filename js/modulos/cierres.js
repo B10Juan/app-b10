@@ -129,17 +129,18 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
     if (oculto != null && niv > oculto) return; oculto = null;
     const hijos = !f.calc && filas[i + 1] && (filas[i + 1].niv || 0) > niv;
     const ab = hijos ? (C.ab.has(f.key) ? C.ab.get(f.key) : f.abrir != null && opts.tab && C.def[opts.tab] == null ? f.abrir : niv < defNiv) : true;
-    const tr = el("tr", f.cls || null), td = el("td"); td.style.paddingLeft = (8 + 16 * niv) + "px";
+    const tr = el("tr", f.cls || null), td = el("td"); td.style.paddingLeft = (8 + 16 * niv) + "px"; tr.dataset.k = f.key;
     if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Agrupar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab));
       b.addEventListener("click", () => {
         C.ab.set(f.key, !ab);
         // Al desplegar se ve solo el nivel siguiente: los subgrupos de dentro quedan agrupados
         if (!ab) for (let j = i + 1; j < filas.length && (filas[j].niv || 0) > niv; j++){ const g = filas[j]; if (!g.calc && filas[j + 1] && (filas[j + 1].niv || 0) > (g.niv || 0)) C.ab.set(g.key, false); }
+        mantenerVista(b, f.key);
         render();
       }); td.append(b); }
     else td.style.paddingLeft = (8 + 16 * niv + 24) + "px";
-    if (f.labLargo && f.labLargo !== f.lab) td.title = f.labLargo;
-    if (f.click){ const a = el("a","cie-lnk", f.lab); a.href = "#"; a.title = f.titleClick || "Ver los apuntes"; a.addEventListener("click", e => { e.preventDefault(); f.click(); }); td.append(a); }
+    const txtLargo = String((f.labLargo || f.lab) || "") + (f.nota ? " · " + f.nota : ""); td.title = txtLargo; // texto completo al pasar el ratón (la celda va en una línea con «…»)
+    if (f.click){ const a = el("a","cie-lnk", f.lab); a.href = "#"; a.title = txtLargo + " · " + (f.titleClick || "Ver los apuntes"); a.addEventListener("click", e => { e.preventDefault(); f.click(); }); td.append(a); }
     else td.append(document.createTextNode(f.lab));
     if (f.nota) td.append(el("small","cie-nota", f.nota));
     tr.append(td);
@@ -157,6 +158,22 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
   });
   box.append(w);
   return t;
+}
+// Al desplegar o agrupar una fila la tabla se vuelve a pintar: se conserva el desplazamiento (de la tabla y de la página)
+// y la fila pulsada se queda en el mismo sitio de la pantalla, sin saltar arriba.
+function mantenerVista(btn, key){
+  const y0 = btn.getBoundingClientRect().top, wraps = [...document.querySelectorAll(".cie-wrap")], iw = wraps.indexOf(btn.closest(".cie-wrap"));
+  const sw = wraps.map(w => [w.scrollTop, w.scrollLeft]), se = document.scrollingElement, sy = se ? se.scrollTop : 0;
+  const anc = []; for (let e = btn.closest(".cie-wrap")?.parentElement; e; e = e.parentElement) if (e.scrollTop) anc.push([e, e.scrollTop]);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const nw = [...document.querySelectorAll(".cie-wrap")];
+    nw.forEach((w, i) => { if (sw[i]){ w.scrollTop = sw[i][0]; w.scrollLeft = sw[i][1]; } });
+    for (const [e, v] of anc) if (e.isConnected) e.scrollTop = v;
+    if (se) se.scrollTop = sy;
+    const tr = [...document.querySelectorAll(".cie-tbl tr[data-k]")].find(t => t.dataset.k === key); if (!tr) return;
+    const dy = tr.getBoundingClientRect().top - y0; if (Math.abs(dy) < 1) return;
+    const w = nw[iw]; if (w && w.scrollHeight > w.clientHeight) w.scrollTop += dy; else if (se) se.scrollTop += dy;
+  }));
 }
 // Agrega hojas con ruta de grupos en filas de árbol (grupos ordenados por nombre, con su suma)
 function arbolDe(hojas, prefijo){
