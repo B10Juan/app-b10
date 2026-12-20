@@ -107,7 +107,10 @@ const nomCta = c => { const x = cta(C.anio, c).nombre || cta(C.anio - 1, c).nomb
 
 // Nombres de partidas del PGC abreviados para que quepan en una línea (el nombre completo sale al pasar el ratón)
 const abrev = t => String(t || "").replace(/\bempresas\b/gi, "emp.").replace(/\bcorto plazo\b/gi, "c/p").replace(/\blargo plazo\b/gi, "l/p")
-  .replace(/de inmovilizado no financiero/gi, "de inmov. no financiero").replace(/enajenaciones de instrumentos financieros/gi, "enajen. de instr. financieros");
+  .replace(/de inmovilizado no financiero/gi, "de inmov. no financiero").replace(/enajenaciones de instrumentos financieros/gi, "enajen. de instr. financieros")
+  .replace(/\((\d+)(?:\+\d+){3,}\+(\d+)\)/g, "($1 a $2)").replace(/PROCEDENTE DE OPERACIONES CONTINUADAS/g, "PROC. DE OPER. CONTINUADAS")
+  .replace(/\bVariación de existencias\b/g, "Var. de existencias").replace(/\bAdministraciones Públicas\b/g, "AA.PP.")
+  .replace(/materias primas y otras materias consumibles/gi, "mat. primas y otras mat. consumibles").replace(/otros instrumentos financieros/gi, "otros instr. financieros");
 
 // ---------- Árbol plegable ----------
 // filas: { key, niv, lab, vals[], cls, fmt:"pct", click, nota } · los grupos se pliegan; abierto por defecto si niv < defNiv
@@ -139,9 +142,10 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
         render();
       }); td.append(b); }
     else td.style.paddingLeft = (8 + 16 * niv + 24) + "px";
+    const lab = f.click ? f.lab : abrev(f.lab); // las etiquetas de estructura se abrevian; los nombres de cuenta, no
     const txtLargo = String((f.labLargo || f.lab) || "") + (f.nota ? " · " + f.nota : ""); td.title = txtLargo; // texto completo al pasar el ratón (la celda va en una línea con «…»)
-    if (f.click){ const a = el("a","cie-lnk", f.lab); a.href = "#"; a.title = txtLargo + " · " + (f.titleClick || "Ver los apuntes"); a.addEventListener("click", e => { e.preventDefault(); f.click(); }); td.append(a); }
-    else td.append(document.createTextNode(f.lab));
+    if (f.click){ const a = el("a","cie-lnk", lab); a.href = "#"; a.title = txtLargo + " · " + (f.titleClick || "Ver los apuntes"); a.addEventListener("click", e => { e.preventDefault(); f.click(); }); td.append(a); }
+    else td.append(document.createTextNode(lab));
     if (f.nota) td.append(el("small","cie-nota", f.nota));
     tr.append(td);
     f.vals.forEach((v, j) => {
@@ -940,19 +944,19 @@ function altasBajas(box, Y, H){
     return [...m].filter(([, a]) => a.some(v => Math.abs(v) >= 0.5)).map(([c, a]) => { const kk = cta(Y, c); return { key:pre + c, cuenta:c, lab:nomCta(c) + (lista.some(x => x.cuenta === c && x.inmueble) ? " · venta del inmueble" : ""), vals:a, ruta:[kk.n3 || "Sin clasificar"], click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:1, apertura:false }) }; });
   };
   const cero = () => Array(H + 1).fill(0), tot = r => r.total.length ? r.total : cero();
-  const bloque = (lista, signo, pre, lab, cls) => { const r = arbolDe(hojasDe(lista, signo, pre), pre); const t = tot(r); return { t, filas: lista.length ? [{ key:pre + "|tot", niv:0, lab, vals:t, cls }, ...r.filas.map(f => ({ ...f, niv:f.niv + 1 }))] : [] }; };
+  const bloque = (lista, signo, pre, lab, cls, labLargo) => { const r = arbolDe(hojasDe(lista, signo, pre), pre); const t = tot(r); return { t, filas: lista.length ? [{ key:pre + "|tot", niv:0, lab, labLargo, vals:t, cls }, ...r.filas.map(f => ({ ...f, niv:f.niv + 1 }))] : [] }; };
   const cols = [...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y) })), { lab:`Total ene-${MESES[H - 1]}`, cls:"cie-acu" }];
   const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "capexab", 1);
   const ctl = el("div","ctrl cie-sub"); ctl.append(el("h3",null,"Altas y bajas de inmovilizado"), acc); w.append(ctl);
   // Altas: brutas − anulaciones − correcciones = netas
-  const bA = bloque(cargos, 1, "ab", "Altas brutas (cargos en las cuentas 20 a 23)", "wk");
-  const bN = bloque(anul, 1, "an", `Anulaciones de altas del año (retrocesiones y asientos anulados: ${anul.length} apunte${anul.length === 1 ? "" : "s"})`, "wk");
-  const bC = bloque(sinPar, 1, "ac", `Correcciones sin alta en el año: anulan asientos de otros años o reclasifican (revisar: ${sinPar.length} apunte${sinPar.length === 1 ? "" : "s"})`, "wk cie-singrupo");
+  const bA = bloque(cargos, 1, "ab", "Altas brutas (cargos en 20-23)", "wk", "Altas brutas: cargos (debe) en las cuentas 20 a 23");
+  const bN = bloque(anul, 1, "an", `Anulaciones de altas del año (${anul.length} apunte${anul.length === 1 ? "" : "s"})`, "wk", `Anulaciones de altas del año: retrocesiones y asientos anulados (${anul.length} apunte${anul.length === 1 ? "" : "s"})`);
+  const bC = bloque(sinPar, 1, "ac", `Correcciones sin alta en el año (revisar ${sinPar.length})`, "wk cie-singrupo", `Correcciones sin alta en el año: anulan asientos de otros años o reclasifican (revisar: ${sinPar.length} apunte${sinPar.length === 1 ? "" : "s"})`);
   const netas = bA.t.map((v, i) => v + bN.t[i] + bC.t[i]);
   tablaArbol(w, "Altas", cols, [...bA.filas, ...bN.filas, ...bC.filas, { key:"alta|net", niv:0, lab:"Altas netas", vals:netas, cls:"cie-calc", calc:true }], defNiv, { lab0:"Altas de inmovilizado", tab:"capexab" });
   // Bajas reales: coste, amortización acumulada dada de baja y valor neto contable
-  const bB = bloque(bajas, -1, "bc", "Coste dado de baja (abonos en las cuentas 20 a 23)", "wk");
-  const bAm = bloque(A.filter(x => esAm(x.cuenta) && x.importe > 0 && asBaja.has(k(x))), -1, "ba", "Amortización acumulada dada de baja (cargos en la 28 de esos asientos)", "wk");
+  const bB = bloque(bajas, -1, "bc", "Coste dado de baja (abonos en 20-23)", "wk", "Coste dado de baja: abonos (haber) en las cuentas 20 a 23");
+  const bAm = bloque(A.filter(x => esAm(x.cuenta) && x.importe > 0 && asBaja.has(k(x))), -1, "ba", "Amort. acumulada dada de baja (cargos en 28)", "wk", "Amortización acumulada dada de baja: cargos en la 28 de esos mismos asientos");
   tablaArbol(w, "Bajas", cols, [...bB.filas, ...bAm.filas, { key:"baja|vnc", niv:0, lab:"Valor neto contable de las bajas", vals:bB.t.map((v, i) => v + bAm.t[i]), cls:"cie-calc", calc:true }], defNiv, { lab0:"Bajas de inmovilizado", tab:"capexab" });
   w.append(el("p","hint", `Altas: cargos (debe) en las cuentas 20 a 23. Baja real: abono (haber) en 20-23 cuyo asiento mueve también la amortización acumulada (28) o un resultado por enajenación (671/771), o es de la venta del inmueble. Un abono que no es baja real es una corrección: si en el año hay un alta en la misma cuenta y por el mismo importe, se anulan entre sí (por ejemplo, una retrocesión); si no, se resta de las altas como corrección a revisar. No cuentan los traspasos entre cuentas de inmovilizado (${traspaso.size} asiento${traspaso.size === 1 ? "" : "s"}). Pulsa una cuenta para ver sus apuntes.`));
 }
