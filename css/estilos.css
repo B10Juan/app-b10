@@ -2031,3 +2031,38 @@ fieldset.bco-sig legend{font-size:13px;font-weight:600;color:var(--ink-2);paddin
 .fin p.fin-aviso2{color:var(--amber)}
 
 .bco small.bco-modo{color:var(--ink-3);font-size:11.5px;font-weight:400}
+
+/* ---------- Financiación: cuadro por bancos, circulante enlazado al CRM (v0.79) ---------- */
+.fin button.fin-lnk{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted var(--ink-3);text-underline-offset:3px}
+.fin button.fin-lnk:hover{color:var(--steel);text-decoration-color:var(--steel)}
+.fin button.fin-lnk.fin-lnk-n{text-decoration:none;text-align:left}
+.fin button.fin-lnk.fin-lnk-n:hover{text-decoration:underline}
+.fin button.fin-lnk.fin-sinlin{color:var(--amber);font-size:12.5px}
+.fin small.fin-psub{color:var(--ink-3);font-size:11.5px;margin-left:6px;font-weight:400}
+.fin-tbl.fin-cal td:first-child{min-width:300px;white-space:nowrap}
+.fin-tbl.fin-cal tr.fin-grp td:first-child,.fin-tbl.fin-cal tr.fin-calop td:first-child{cursor:pointer}
+.fin-tbl.fin-cal tr.fin-calop td:first-child{padding-left:28px}
+.fin-tbl.fin-cal div.fin-calctas{font-size:12px;color:var(--ink-2);margin:2px 0 0 18px;white-space:normal;max-width:420px}
+.fin-tbl tr.fin-tot td{border-top:2px solid var(--line-strong)}
+.fin-gdet{padding:6px 4px 10px}
+.fin-gdet .fin-gtbl{width:auto;margin-top:6px}
+.fin-gdet .fin-gtbl td.n,.fin-gdet .fin-gtbl th.n{min-width:64px}
+dialog fieldset.fin-fs{border:1px solid var(--line);border-radius:8px;padding:8px 12px 4px;margin:6px 0 10px}
+dialog fieldset.fin-fs legend{font-size:13px;font-weight:600;color:var(--ink-2);padding:0 4px}
+dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+
+/* Pool v0.79: celdas de circulante pinchables y resumen de préstamos */
+.fin-pool button.fin-pcel{font-weight:inherit}
+.fin-pool button.fin-pcel.on{color:var(--steel);text-decoration-style:solid}
+.fin-pool button.fin-pcel.fin-exc{color:var(--red);font-weight:700}
+.fin-pool small.fin-pvt{display:block;font-size:10.5px;font-weight:600;line-height:1.1}
+.fin-pool small.fin-pvt.bad{color:var(--red)} .fin-pool small.fin-pvt.warn{color:var(--amber)} .fin-pool small.fin-pvt.ok{color:var(--ink-3)}
+.fin-pfichas{display:flex;flex-wrap:wrap;gap:0 40px}
+.fin-pres{padding:6px 4px 4px}
+.fin-pres-cab{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:baseline;font-size:14px;margin-bottom:6px}
+.fin-pres-cab span{color:var(--ink-2)}
+.fin-pres .fin-prtbl{width:auto}
+.fin-pres .fin-prtbl td.n,.fin-pres .fin-prtbl th.n{min-width:100px}
+.bco-pool tr.bco-subp td{font-size:13px;color:var(--ink-2);background:color-mix(in srgb,var(--surface-2) 60%,transparent)}
+.bco-pool tr.bco-subp td:first-child{padding-left:30px}
+.bco-pool .bco-chev{display:inline-block;width:12px;color:var(--ink-3);font-size:11px}
