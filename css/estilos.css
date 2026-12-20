@@ -2049,7 +2049,7 @@ fieldset.bco-sig legend{font-size:13px;font-weight:600;color:var(--ink-2);paddin
 .fin-gdet .fin-gtbl td.n,.fin-gdet .fin-gtbl th.n{min-width:64px}
 dialog fieldset.fin-fs{border:1px solid var(--line);border-radius:8px;padding:8px 12px 4px;margin:6px 0 10px}
 dialog fieldset.fin-fs legend{font-size:13px;font-weight:600;color:var(--ink-2);padding:0 4px}
-dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items:start}
 
 /* Pool v0.79: celdas de circulante pinchables y resumen de préstamos */
 .fin-pool button.fin-pcel{font-weight:inherit}
@@ -2066,3 +2066,4 @@ dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .bco-pool tr.bco-subp td{font-size:13px;color:var(--ink-2);background:color-mix(in srgb,var(--surface-2) 60%,transparent)}
 .bco-pool tr.bco-subp td:first-child{padding-left:30px}
 .bco-pool .bco-chev{display:inline-block;width:12px;color:var(--ink-3);font-size:11px}
+.bco .tag.bco-her{opacity:.7;border:1px dashed currentColor}
