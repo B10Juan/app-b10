@@ -2072,3 +2072,8 @@ dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items
 .fin-tbl.fin-cal thead tr:first-child th{background:var(--steel);color:#fff;border-left:2px solid var(--surface)}
 .fin-tbl.fin-cal thead tr:first-child th:first-child{border-left:0}
 .fin-tbl.fin-cal thead tr:nth-child(2) th{background:var(--steel-soft);color:var(--ink)}
+
+/* Cierres: texto de grupo que despliega y apuntes desplegados bajo una cuenta (capex) */
+.cie-tbl .cie-togtxt{cursor:pointer}
+.cie-tbl .cie-togtxt:hover{text-decoration:underline;text-decoration-color:var(--line-strong)}
+.cie-tbl tr.cie-apu td{font-size:12px;color:var(--ink-3,#777);background:color-mix(in srgb,var(--surface-2,#f6f4f1) 60%,transparent)}
