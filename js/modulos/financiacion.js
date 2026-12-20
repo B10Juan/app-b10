@@ -221,8 +221,8 @@ function tabPool(box, D){
         if (L.length){ const v = L.reduce((s, y) => s + (valP(y) || 0), 0), id = "c" + g.clave + ":" + k, sel = F.pSel === id;
           const b = el("button","fin-lnk fin-pcel" + (sel ? " on" : ""), verDisp && L.every(y => y.disp == null) ? "—" : eur(v)); b.type = "button"; b.title = "Ver la información de la línea";
           if (verDisp && L.some(y => y.disp != null && y.lim && y.disp > y.lim + 0.5)) b.classList.add("fin-exc");
-          b.addEventListener("click", () => { F.pSel = sel ? null : id; render(); }); td.append(b);
-          const vt = L.map(y => y.vto).filter(Boolean).sort()[0]; if (vt){ const sm = el("small","fin-pvt " + semP(vt), fecC(vt)); sm.title = `Vence el ${fec(vt)} (${diasA(vt)} días)`; td.append(sm); }
+          b.addEventListener("click", () => { F.pSel = sel ? null : id; render(); }); td.append(b); td.dataset.xv = verDisp && L.every(y => y.disp == null) ? "" : String(Math.round(v));
+          const vt = L.map(y => y.vto).filter(Boolean).sort()[0]; if (vt){ const sm = el("small","fin-pvt noexp " + semP(vt), fecC(vt)); sm.title = `Vence el ${fec(vt)} (${diasA(vt)} días)`; td.append(sm); }
           if (sel) selCel = L; }
         tr.append(td); });
       tr.append(el("td","n", g.prod.some(y => lins.some(([k]) => k === y.lin)) ? eur(ci) : ""), el("td","n fin-pc", ci ? pc(ci, totCirc) : "")); }
@@ -231,7 +231,7 @@ function tabPool(box, D){
     if (!conP || !ab) continue;
     // Préstamos de la entidad: al pinchar, resumen por años, vencimiento y cuadro de amortización
     for (const x of g.prest){ const sel = F.pSel === "op" + x.op.id;
-      const r = el("tr","fin-pdet" + (sel ? " fin-psel-on" : "")), td = el("td"); td.append(el("span","fin-plink", x.op.nombre), el("small","fin-psub", x.R.filas.length ? "vence " + fecC(x.R.filas[x.R.filas.length - 1].fecha) : (x.op.clase === "leasing" ? "leasing" : "préstamo")));
+      const r = el("tr","fin-pdet" + (sel ? " fin-psel-on" : "")), td = el("td"); td.append(el("span","fin-plink", x.op.nombre), el("small","fin-psub noexp", x.R.filas.length ? "vence " + fecC(x.R.filas[x.R.filas.length - 1].fecha) : (x.op.clase === "leasing" ? "leasing" : "préstamo")));
       td.title = [x.op.clase === "leasing" ? "Leasing" : "Préstamo", x.op.contrato].filter(Boolean).join(" · ") + ". Pincha para ver los pagos por año y el cuadro de amortización"; r.append(td);
       r.append(el("td","n fin-sep",eur(x.total)), el("td","fin-pc"));
       if (lins.length){ lins.forEach((_, i) => r.append(el("td", i ? null : "fin-sep"))); r.append(el("td"), el("td","fin-pc")); }
@@ -469,7 +469,7 @@ function tabCalendario(box, D){
   for (const g of bancos){
     const enB = g.ops.filter(x => x.op.en_balance), vB = anios.map((_, j) => [enB.reduce((s, x) => s + x.v[j][0], 0), enB.reduce((s, x) => s + x.v[j][1], 0)]);
     vB.forEach(([c, i], j) => { tot[j][0] += c; tot[j][1] += i; });
-    const ab = F.abBco.has(g.clave), tr = el("tr","wk fin-grp"), td = el("td"); td.append(el("span","chev", ab ? "▾" : "▸"), ` ${g.nombre}`, el("small","fin-psub", g.ops.length === 1 ? "1 operación" : `${g.ops.length} operaciones`));
+    const ab = F.abBco.has(g.clave), tr = el("tr","wk fin-grp"), td = el("td"); td.append(el("span","chev", ab ? "▾" : "▸"), ` ${g.nombre}`, el("small","fin-psub noexp", g.ops.length === 1 ? "1 operación" : `${g.ops.length} operaciones`));
     td.title = ab ? "Agrupar" : "Ver sus préstamos, cuentas contables y cuadros de amortización";
     td.addEventListener("click", () => { ab ? F.abBco.delete(g.clave) : F.abBco.add(g.clave); render(); }); tr.append(td); celdas(tr, vB); tb.append(tr);
     if (!ab) continue;
@@ -527,12 +527,12 @@ function tabCirculante(box, D){
     if (abT) for (const c of L){ const s = deuda(D, c.cuenta, h), p = prodDe(c.cuenta), lim = p ? LE.get(p.id) || 0 : null;
       const r = el("tr"); const td = el("td"); td.style.paddingLeft = "28px";
       const bn = el("button","fin-lnk fin-lnk-n", `${c.banco || ""} · ${c.cuenta} ${c.nombre}`); bn.type = "button"; bn.title = "Agrupación y línea del CRM de esta cuenta"; bn.addEventListener("click", () => dlgCuentaCirc(D, c)); td.append(bn);
-      if ((D.lim.get(c.cuenta) || {}).tipo) td.append(el("small","fin-psub", "agrupada a mano"));
+      if ((D.lim.get(c.cuenta) || {}).tipo) td.append(el("small","fin-psub noexp", "agrupada a mano"));
       r.append(td, el("td","n",eur(s)), el("td","n",eur(med(c.cuenta))));
       const tl = el("td","n"), bl = el("button","fin-lnk", p ? eur(lim) : "Sin línea"); bl.type = "button";
       bl.title = p ? `${entN(p.entidad_id)} · ${p.nombre || p.tipo}${(() => { const v = p.vencimiento || (D.bProd.find(x => x.id === p.padre_id) || {}).vencimiento; return v ? " · vence " + fec(v) : ""; })()}. Pincha para cambiar el límite o el contrato.` : "La cuenta no está en ninguna línea del CRM Financiero. Pincha para asignarla.";
-      if (!p) bl.classList.add("fin-sinlin"); bl.addEventListener("click", () => dlgCuentaCirc(D, c)); tl.append(bl);
-      if (p && (p.cuentas || []).length > 1) tl.append(el("small","fin-psub", "compartido"));
+      if (!p){ bl.classList.add("fin-sinlin"); tl.dataset.xv = ""; } bl.addEventListener("click", () => dlgCuentaCirc(D, c)); tl.append(bl);
+      if (p && (p.cuentas || []).length > 1) tl.append(el("small","fin-psub noexp", "compartido"));
       r.append(tl, el("td","n", lim ? pctf(Math.abs(s) / lim * 100, 1) : ""), p && (p.cuentas || []).length === 1 ? dispC(lim, Math.abs(s)) : el("td"), el("td"), el("td"), el("td")); tb.append(r); }
   }
   const ft = el("tr","wk fin-tot"); const sugT = TT.sm > 0 && TT.gas ? TT.gas / h * 12 / TT.sm * 100 : null;

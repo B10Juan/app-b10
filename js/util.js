@@ -123,7 +123,9 @@ export function exportarVista(box, nombre){
   if (!tablas.length){ toast("No hay ninguna tabla en esta vista"); return; }
   const valor = td => {
     const sel = td.querySelector("select"); if (sel) return sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text.replace(/^—$/, "") : "";
-    const c = td.cloneNode(true); c.querySelectorAll("button,input,svg,.chev").forEach(x => x.remove());
+    if (td.dataset.xv != null) return td.dataset.xv === "" ? "" : { n:+td.dataset.xv };   // valor numérico explícito para exportar
+    // Fuera: botones de acción, casillas, iconos y lo marcado .noexp; se quedan los botones que son enlaces de texto (importes, nombres)
+    const c = td.cloneNode(true); c.querySelectorAll("button:not([class*='lnk']):not([class*='link']),input,svg,.chev,.noexp").forEach(x => x.remove());
     const t = c.textContent.replace(/\s+/g, " ").trim();
     let m;
     if ((m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t))) return { n:(Date.UTC(+m[3], +m[2] - 1, +m[1]) - Date.UTC(1899, 11, 30)) / 86400000, z:"dd/mm/yyyy" };
@@ -135,7 +137,13 @@ export function exportarVista(box, nombre){
   const wb = XLSX.utils.book_new(), usados = new Set();
   tablas.forEach((t, i) => {
     const filas = [], tipos = [];
-    for (const tr of t.rows){ if (tr.offsetParent === null || tr.classList.contains("filtros")) continue; const f = []; for (const c of tr.cells){ f.push(valor(c)); for (let k = 1; k < (c.colSpan || 1); k++) f.push(""); } if (!f.some(v => v !== "")) continue;
+    const ocup = [];   // celdas que ocupan filas de abajo (rowSpan): [fila relativa] → Set de columnas
+    for (const tr of t.rows){ if (tr.offsetParent === null || tr.classList.contains("filtros")) continue; const f = [], oc = ocup.shift() || new Set(); let col = 0;
+      for (const c of tr.cells){ while (oc.has(col)){ f.push(""); col++; } const cs = c.colSpan || 1, rs = c.rowSpan || 1;
+        f.push(valor(c)); for (let k = 1; k < cs; k++) f.push("");
+        for (let r = 1; r < rs; r++){ if (!ocup[r - 1]) ocup[r - 1] = new Set(); for (let k = 0; k < cs; k++) ocup[r - 1].add(col + k); }
+        col += cs; }
+      if (!f.some(v => v !== "")) continue;
       // tipo de fila para el formato: cabecera (th), título de apartado (una celda que ocupa toda la fila), total (fila «wk»), comprobación (control / diferencia o en rojo)
       const t0 = String(f[0] && typeof f[0] === "object" ? "" : f[0] || "").trim(), rojo = /var\(--red\)|rgb\(2[0-9]{2}, ?[0-9]{1,2}, ?[0-9]{1,2}\)/.test(tr.getAttribute("style") || "");
       const tipo = tr.parentElement && tr.parentElement.tagName === "THEAD" || [...tr.cells].every(c => c.tagName === "TH") ? "h1"
