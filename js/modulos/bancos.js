@@ -187,6 +187,21 @@ function tabPanel(box, D){
       for (const e of P){ const L = prods.filter(p => p.entidad_id === e.id && p.tipo === tp2), s = L.reduce((x, p) => x + (p.limite || 0), 0); tot += s; totE.set(e.id, (totE.get(e.id) || 0) + s);
         const td = el("td","n"); if (L.length){ td.append(el("div",null,eur(s))); for (const p of L) if (p.vencimiento){ const sm = el("small","bco-vto " + semaforo(p.vencimiento), fecC(p.vencimiento)); sm.title = `Vence el ${fec(p.vencimiento)} (${dias(p.vencimiento)} días)`; td.append(sm); } } tr.append(td); }
       tr.append(el("td","n",eur(tot))); tb.append(tr);
+      // Multiproducto: se despliega en sus sublíneas (con su límite calculado)
+      if (tp2 === "Multiproducto"){
+        const mps = prods.filter(p => p.tipo === "Multiproducto"), subs = D.prod.filter(h => h.estado === "vigente" && mps.some(m => m.id === h.padre_id));
+        if (subs.length){
+          const ab = B.multiAb !== false, td0 = tr.firstChild; td0.textContent = ""; td0.append(el("span","chev bco-chev", ab ? "▾" : "▸"), " Multiproducto"); td0.style.cursor = "pointer"; td0.title = ab ? "Agrupar las sublíneas" : "Ver las sublíneas";
+          td0.addEventListener("click", () => { B.multiAb = !ab; render(); });
+          if (ab){ const LE = limEfectivo(D.prod, q => dispuesto(D, q)), nombres = [...new Set(subs.sort((x, y) => x.orden - y.orden).map(h => h.nombre || h.tipo))];
+            for (const nm of nombres){ const r2 = el("tr","bco-subp"); r2.append(el("td",null,nm)); let st = 0;
+              for (const e of P){ const H = subs.filter(h => h.entidad_id === e.id && (h.nombre || h.tipo) === nm), v = H.reduce((x, h) => x + (LE.get(h.id) || 0), 0); st += v;
+                const td = el("td","n"); if (H.length){ td.append(el("div",null,eur(v))); const md = H.find(h => h.limite_modo && h.limite_modo !== "fijo"); if (md) td.title = md.limite_modo === "dispuesto" ? "Límite = lo dispuesto" : "Límite = resto del multiproducto"; } r2.append(td); }
+              r2.append(el("td","n",eur(st))); tb.append(r2); }
+            const resto = P.map(e => { const m = mps.filter(x => x.entidad_id === e.id), sl = subs.filter(h => m.some(x => x.id === h.padre_id)); return m.length && sl.length ? m.reduce((x, y) => x + (y.limite || 0), 0) - sl.reduce((x, h) => x + (LE.get(h.id) || 0), 0) : 0; });
+            if (resto.some(v => Math.abs(v) >= 1)){ const r3 = el("tr","bco-subp"); r3.append(el("td",null,"Sin repartir")); for (const v of resto) r3.append(el("td","n", Math.abs(v) >= 1 ? eur(v) : "")); r3.append(el("td","n",eur(resto.reduce((x, y) => x + y, 0)))); tb.append(r3); } }
+        }
+      }
     }
     const tt = el("tr","wk"); tt.append(el("td",null,"Total")); let g = 0; for (const e of P){ const s = totE.get(e.id) || 0; g += s; tt.append(el("td","n",eur(s))); } tt.append(el("td","n",eur(g))); tb.append(tt);
     const pe = el("tr"); pe.append(el("td",null,"Peso en el pool")); for (const e of P) pe.append(el("td","n", g ? pctf((totE.get(e.id) || 0) / g * 100) : "")); pe.append(el("td","n", g ? "100,0 %" : "")); tb.append(pe);

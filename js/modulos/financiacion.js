@@ -6,7 +6,7 @@
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, exportarVista, ddMulti } from "../util.js";
 
-const F = { datos:null, loading:false, tab:"pool", abierta:null, verCuadro:new Set(), pEnt:[], pLin:[], pVer:"limite", pAb:null, pSel:null, cAb:null };
+const F = { abBco:new Set(), opCua:null, gDet:null, datos:null, loading:false, tab:"pool", abierta:null, verCuadro:new Set(), pEnt:[], pLin:[], pVer:"limite", pAb:null, pSel:null, cAb:null };
 const fz = () => sb.schema("finanzas");
 const puedeEd = () => nivel("cierres") === "editar";
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -66,7 +66,7 @@ async function cargar(){
     ]);
     for (const r of [ops, ti, ci, cg]) if (r.error) throw r.error;
     const meta = cg.data[0] || null, anio = meta ? meta.anio : null, hasta = meta ? +meta.hasta_mes || 12 : null;
-    let cuentas = [], saldos = new Map(), gastos = new Map();
+    let cuentas = [], saldos = new Map(), gastos = new Map(), gastosM = new Map(), nom66 = new Map();
     if (anio){
       const cc = await paginar(() => fz().from("cierre_cuentas").select("cuenta,nombre,deuda1,deuda2,banco,n4").eq("anio", anio).order("cuenta"));
       cuentas = cc.filter(c => (c.deuda1 && c.deuda1.trim()) || /arrendamiento financiero/i.test(c.n4 || ""));
@@ -78,14 +78,17 @@ async function cargar(){
       }
       for (const a of saldos.values()) for (let m = 1; m <= 12; m++) a[m] += a[m - 1];
       const g = await paginar(() => fz().from("v_cierre_saldos").select("mes,cuenta,importe").eq("anio", anio).like("cuenta", "66%"));
-      for (const r of g){ if (+r.mes > hasta) continue; gastos.set(r.cuenta, (gastos.get(r.cuenta) || 0) + (+r.importe || 0)); }
+      for (const r of g){ if (+r.mes > hasta) continue; gastos.set(r.cuenta, (gastos.get(r.cuenta) || 0) + (+r.importe || 0));
+        if (!gastosM.has(r.cuenta)) gastosM.set(r.cuenta, Array(13).fill(0)); gastosM.get(r.cuenta)[+r.mes] += +r.importe || 0; }
+      const n6 = await paginar(() => fz().from("cierre_cuentas").select("cuenta,nombre").eq("anio", anio).like("cuenta", "66%"));
+      for (const c of n6) nom66.set(c.cuenta, c.nombre);
     }
     // Líneas del pool: CRM Financiero (tesoreria.bco_*), fuente única de entidades, límites y vencimientos
     let bEnt = [], bProd = [], bErr = false;
     try { const [be, bp] = await Promise.all([sb.schema("tesoreria").from("bco_entidades").select("*").order("orden"), sb.schema("tesoreria").from("bco_productos").select("*").order("orden").order("id")]);
       if (be.error || bp.error) throw be.error || bp.error; bEnt = be.data; bProd = bp.data.map(x => ({ ...x, limite:x.limite == null ? null : +x.limite })); } catch(e){ console.warn("Sin CRM Financiero", e); bErr = true; }
     F.datos = { bEnt, bProd, bErr, ops:ops.data, cuadros:cu.map(f => ({ ...f, capital:+f.capital, interes:f.interes == null ? null : +f.interes, pendiente:f.pendiente == null ? null : +f.pendiente })),
-      tipos:ti.data, lim:new Map(ci.data.map(x => [x.cuenta, x])), meta, anio, hasta, cuentas, saldos, gastos };
+      tipos:ti.data, lim:new Map(ci.data.map(x => [x.cuenta, x])), meta, anio, hasta, cuentas, saldos, gastos, gastosM, nom66 };
   } catch(e){ console.error(e); toast("No se han podido cargar los datos de financiación. ¿Está ejecutada la migración 80?"); F.datos = { error:true }; }
   F.loading = false; render();
 }
@@ -104,7 +107,7 @@ export function renderFinanciacion(app, ruta){
   if (puedeEd()){ const sb2 = el("button","btn primary","Subir cuadros (Excel)"); sb2.addEventListener("click", () => elegirExcel(null)); acc.append(sb2);
     const nb = el("button","btn","Nueva operación"); nb.addEventListener("click", () => dlgOperacion(null)); acc.append(nb); }
   const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, "Financiación")); acc.append(ex);
-  const ip = el("button","btn","Informe del pool (PPT)"); ip.title = "PowerPoint con los riesgos del circulante y el detalle de los préstamos del mes que elijas"; ip.addEventListener("click", () => dlgInforme(D)); acc.append(ip);
+  const ip = el("button","btn","Informe del pool (PPT)"); ip.title = "PowerPoint con portada, los riesgos del circulante y el detalle de los préstamos del mes que elijas"; ip.addEventListener("click", () => dlgInforme(D)); acc.append(ip);
   if (hdr) hdr.append(acc); else box.append(acc);
   const tabs = el("nav","tabs");
   for (const [k, t] of [["pool","Pool"],["prest","Préstamos y leasing"],["cal","Cuadro Amortización Préstamos"],["circ","Circulante"]]){ const a = el("a",null,t); a.href = "#financiacion"; if (F.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); F.tab = k; render(); }); tabs.append(a); }
@@ -122,6 +125,7 @@ const lineaDe = tipo => ({ "Descuento / SEPA":"dto", "Anticipo de facturas":"dto
 const nrmP = x => String(x ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 const hoyKP = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 const diasA = k => Math.round((Date.parse(k + "T00:00:00Z") - Date.parse(hoyKP() + "T00:00:00Z")) / 86400000);
+const fecC = k => k ? `${k.slice(8,10)}/${k.slice(5,7)}/${k.slice(2,4)}` : "";
 const semP = k => { if (!k) return ""; const d = diasA(k); return d < 30 ? "bad" : d < 90 ? "warn" : "ok"; };
 
 // Límite efectivo de cada producto: los sublímites pueden tener el límite fijo, igual a lo dispuesto o el resto del multiproducto
@@ -134,6 +138,14 @@ export function limEfectivo(prods, dispFn){
     const R = H.filter(h => h.limite_modo === "resto"); for (const h of R) out.set(h.id, R.length ? Math.max(0, ((par.limite || 0) - usado) / R.length) : 0);
   }
   return out;
+}
+
+// Banco de una operación: la entidad del CRM cuyo nombre o alias aparece en la entidad o el nombre de la operación; si no, su propia entidad
+function bancoDeOp(D, op){
+  const ents = D.bEnt.filter(e => e.estado === "pool" || D.bProd.some(p => p.entidad_id === e.id && p.estado === "vigente"));
+  const t = nrmP((op.entidad || "") + " " + (op.nombre || ""));
+  const e = ents.find(x => [x.nombre, ...(x.alias || [])].map(nrmP).filter(c => c.length >= 3).some(c => t.includes(c)));
+  return e ? { clave:"e" + e.id, nombre:e.nombre, orden:e.orden || 0, ent:e } : { clave:"o" + nrmP(op.entidad || op.nombre), nombre:op.entidad || op.nombre, orden:9999, ent:null };
 }
 
 function datosPool(D){
@@ -182,53 +194,72 @@ function tabPool(box, D){
   box.append(fb);
   if (!G.length){ box.append(el("div","card empty","No hay nada que mostrar con estos filtros.")); return; }
   const valP = x => verDisp ? x.disp : x.lim;
-  const totPrest = G.reduce((s, g) => s + g.prest.reduce((a, x) => a + x.total, 0), 0);
+  const prestG = g => g.prest.reduce((a, x) => a + x.total, 0), totPrest = G.reduce((s, g) => s + prestG(g), 0);
   const totLin = k => G.reduce((s, g) => s + g.prod.filter(x => x.lin === k).reduce((a, x) => a + (valP(x) || 0), 0), 0);
   const circG = g => g.prod.filter(x => lins.some(([k]) => k === x.lin)).reduce((a, x) => a + (valP(x) || 0), 0);
-  const totCirc = G.reduce((s, g) => s + circG(g), 0), prestG = g => g.prest.reduce((a, x) => a + x.total, 0);
-  const totEnd = (verPrest ? totPrest : 0) + totCirc;
+  const totCirc = G.reduce((s, g) => s + circG(g), 0), totEnd = (verPrest ? totPrest : 0) + totCirc;
   const w = el("div","tblwrap fin-pwrap"), t = el("table","tbl fin-pool"); w.append(t); box.append(w);
   const h1 = el("tr"), h2 = el("tr"), th0 = el("th",null,"Entidad"); th0.rowSpan = 2; h1.append(th0);
-  if (verPrest){ const th = el("th","fin-pblk", `Préstamos: capital pendiente por año (desde ${fec(P.corte)})`); th.colSpan = 7; h1.append(th);
-    P.anios.forEach((a, i) => h2.append(el("th","n" + (i ? "" : " fin-sep"), i === 4 ? `${a} y sig.` : String(a)))); h2.append(el("th","n","Total"), el("th","n fin-pc","%")); }
+  if (verPrest){ const th = el("th","fin-pblk","Préstamos"); th.colSpan = 2; h1.append(th); h2.append(el("th","n fin-sep","Capital pendiente"), el("th","n fin-pc","%")); }
   if (lins.length){ const th = el("th","fin-pblk", verDisp ? "Líneas de circulante: dispuesto" : "Líneas de circulante: límite"); th.colSpan = lins.length + 2; h1.append(th);
     lins.forEach(([, l], i) => h2.append(el("th","n" + (i ? "" : " fin-sep"), l))); h2.append(el("th","n","Total"), el("th","n fin-pc","%")); }
   const th9 = el("th","fin-pblk","Endeudamiento"); th9.colSpan = 2; h1.append(th9); h2.append(el("th","n fin-sep","Importe"), el("th","n fin-pc","%"));
   t.createTHead().append(h1, h2); const tb = el("tbody"); t.append(tb);
   const pc = (v, tot) => tot ? pctf(v / tot * 100, 0) : "";
-  const celdaP = (tr, x) => { lins.forEach(([k], i) => { const L = x ? x.filter(y => y.lin === k) : [], v = L.reduce((s, y) => s + (valP(y) || 0), 0);
-      const td = el("td","n" + (i ? "" : " fin-sep")); if (L.length) td.textContent = verDisp && L.every(y => y.disp == null) ? "—" : eur(v); tr.append(td); }); };
+  const filaDet = nodo => { const r2 = el("tr","fin-det"), t2 = el("td"); t2.colSpan = 99; t2.append(nodo); r2.append(t2); tb.append(r2); };
   for (const g of G){
-    const ab = !F.pAb || F.pAb.has(g.clave), pr = prestG(g), ci = circG(g);
-    const tr = el("tr","fin-pent wk"), tn = el("td"), ch = el("span","chev", ab ? "▾" : "▸"); tn.append(ch, " " + g.nombre); tn.title = ab ? "Agrupar" : "Desplegar";
-    tn.addEventListener("click", () => { if (!F.pAb) F.pAb = new Set(G.map(x => x.clave)); ab ? F.pAb.delete(g.clave) : F.pAb.add(g.clave); render(); }); tr.append(tn);
-    if (verPrest){ const hay = g.prest.length; P.anios.forEach((_, i) => tr.append(el("td","n" + (i ? "" : " fin-sep"), hay ? eur(g.prest.reduce((s, x) => s + x.porAnio[i], 0)) : ""))); tr.append(el("td","n",hay ? eur(pr) : ""), el("td","n fin-pc",hay ? pc(pr, totPrest) : "")); }
-    if (lins.length){ const hay = g.prod.some(y => lins.some(([k]) => k === y.lin)); celdaP(tr, g.prod); tr.append(el("td","n",hay ? eur(ci) : ""), el("td","n fin-pc",hay ? pc(ci, totCirc) : "")); }
+    const ab = !F.pAb || F.pAb.has(g.clave), pr = prestG(g), ci = circG(g), conP = verPrest && g.prest.length;
+    const tr = el("tr","fin-pent wk"), tn = el("td");
+    if (conP){ tn.append(el("span","chev", ab ? "▾" : "▸"), " " + g.nombre); tn.title = ab ? "Agrupar sus préstamos" : "Ver sus préstamos";
+      tn.addEventListener("click", () => { if (!F.pAb) F.pAb = new Set(G.map(x => x.clave)); ab ? F.pAb.delete(g.clave) : F.pAb.add(g.clave); render(); }); }
+    else { tn.append(el("span","chev",""), " " + g.nombre); tn.style.cursor = "default"; }
+    tr.append(tn);
+    if (verPrest) tr.append(el("td","n fin-sep", g.prest.length ? eur(pr) : ""), el("td","n fin-pc", g.prest.length ? pc(pr, totPrest) : ""));
+    let selCel = null;
+    if (lins.length){
+      lins.forEach(([k], i) => { const L = g.prod.filter(y => y.lin === k), td = el("td","n" + (i ? "" : " fin-sep"));
+        if (L.length){ const v = L.reduce((s, y) => s + (valP(y) || 0), 0), id = "c" + g.clave + ":" + k, sel = F.pSel === id;
+          const b = el("button","fin-lnk fin-pcel" + (sel ? " on" : ""), verDisp && L.every(y => y.disp == null) ? "—" : eur(v)); b.type = "button"; b.title = "Ver la información de la línea";
+          if (verDisp && L.some(y => y.disp != null && y.lim && y.disp > y.lim + 0.5)) b.classList.add("fin-exc");
+          b.addEventListener("click", () => { F.pSel = sel ? null : id; render(); }); td.append(b);
+          const vt = L.map(y => y.vto).filter(Boolean).sort()[0]; if (vt){ const sm = el("small","fin-pvt " + semP(vt), fecC(vt)); sm.title = `Vence el ${fec(vt)} (${diasA(vt)} días)`; td.append(sm); }
+          if (sel) selCel = L; }
+        tr.append(td); });
+      tr.append(el("td","n", g.prod.some(y => lins.some(([k]) => k === y.lin)) ? eur(ci) : ""), el("td","n fin-pc", ci ? pc(ci, totCirc) : "")); }
     const te = (verPrest ? pr : 0) + ci; tr.append(el("td","n fin-sep",eur(te)), el("td","n fin-pc",pc(te, totEnd))); tb.append(tr);
-    if (!ab) continue;
-    // Detalle: préstamos y líneas de la entidad (al pinchar, la información de la línea)
-    if (verPrest) for (const x of g.prest){ const sel = F.pSel === "op" + x.op.id;
-      const r = el("tr","fin-pdet" + (sel ? " fin-psel-on" : "")), td = el("td"); td.append(el("span","fin-plink", x.op.nombre), el("small","fin-psub", x.op.clase === "leasing" ? "leasing" : "préstamo")); td.title = [x.op.clase === "leasing" ? "Leasing" : "Préstamo", x.op.contrato].filter(Boolean).join(" · ") + ". Pincha para ver el cuadro de amortización"; r.append(td);
-      P.anios.forEach((_, i) => r.append(el("td","n" + (i ? "" : " fin-sep"), eur(x.porAnio[i])))); r.append(el("td","n",eur(x.total)), el("td"));
-      if (lins.length){ lins.forEach((_, i) => r.append(el("td", i ? null : "fin-sep"))); r.append(el("td"), el("td")); }
-      r.append(el("td","fin-sep"), el("td")); r.title = "Ver el cuadro de amortización"; r.addEventListener("click", () => { F.pSel = sel ? null : "op" + x.op.id; render(); }); tb.append(r);
-      if (sel){ const r2 = el("tr","fin-det"), t2 = el("td"); t2.colSpan = 99; t2.append(detalleCuadro(x.op, x.R)); r2.append(t2); tb.append(r2); } }
-    if (lins.length) for (const x of g.prod.filter(y => lins.some(([k]) => k === y.lin))){ const id = "p" + x.p.id + (x.resto ? "r" : ""), sel = F.pSel === id;
-      const r = el("tr","fin-pdet" + (sel ? " fin-psel-on" : "")), td = el("td");
-      td.append(el("span","fin-plink", (x.p.nombre || x.p.tipo) + (x.resto ? " (sin repartir)" : "")), el("small","fin-psub", x.vto ? fec(x.vto).slice(0, 6) + fec(x.vto).slice(8) : ""));
-      if (x.vto){ const sm = el("span","fin-pvto " + semP(x.vto), "●"); sm.title = `Vence el ${fec(x.vto)} (${diasA(x.vto)} días)`; td.append(sm); } td.title = "Pincha para ver la información de la línea"; r.append(td);
-      if (verPrest){ P.anios.forEach((_, i) => r.append(el("td", i ? null : "fin-sep"))); r.append(el("td"), el("td")); }
-      lins.forEach(([k], i) => { const c = el("td","n" + (i ? "" : " fin-sep")); if (k === x.lin){ const v = valP(x); c.textContent = v == null ? "—" : eur(v); if (verDisp && v != null && x.lim && v > x.lim){ c.classList.add("fin-dif"); c.title = "Supera el límite"; } } r.append(c); });
-      r.append(el("td"), el("td"), el("td","fin-sep"), el("td")); r.title = "Ver la información de la línea"; r.addEventListener("click", () => { F.pSel = sel ? null : id; render(); }); tb.append(r);
-      if (sel){ const r2 = el("tr","fin-det"), t2 = el("td"); t2.colSpan = 99; t2.append(fichaLinea(D, g, x)); r2.append(t2); tb.append(r2); } }
+    if (selCel){ const d = el("div","fin-pfichas"); for (const x of selCel) d.append(fichaLinea(D, g, x)); filaDet(d); }
+    if (!conP || !ab) continue;
+    // Préstamos de la entidad: al pinchar, resumen por años, vencimiento y cuadro de amortización
+    for (const x of g.prest){ const sel = F.pSel === "op" + x.op.id;
+      const r = el("tr","fin-pdet" + (sel ? " fin-psel-on" : "")), td = el("td"); td.append(el("span","fin-plink", x.op.nombre), el("small","fin-psub", x.R.filas.length ? "vence " + fecC(x.R.filas[x.R.filas.length - 1].fecha) : (x.op.clase === "leasing" ? "leasing" : "préstamo")));
+      td.title = [x.op.clase === "leasing" ? "Leasing" : "Préstamo", x.op.contrato].filter(Boolean).join(" · ") + ". Pincha para ver los pagos por año y el cuadro de amortización"; r.append(td);
+      r.append(el("td","n fin-sep",eur(x.total)), el("td","fin-pc"));
+      if (lins.length){ lins.forEach((_, i) => r.append(el("td", i ? null : "fin-sep"))); r.append(el("td"), el("td","fin-pc")); }
+      r.append(el("td","fin-sep"), el("td","fin-pc")); r.addEventListener("click", () => { F.pSel = sel ? null : "op" + x.op.id; render(); }); tb.append(r);
+      if (sel){ const d = el("div"); d.append(resumenPrestamo(x.op, x.R, P.corte), detalleCuadro(x.op, x.R)); filaDet(d); } }
   }
   const ft = el("tr","wk fin-ptot"); ft.append(el("td",null,"Total deudas"));
-  if (verPrest){ P.anios.forEach((_, i) => ft.append(el("td","n" + (i ? "" : " fin-sep"), eur(G.reduce((s, g) => s + g.prest.reduce((a, x) => a + x.porAnio[i], 0), 0))))); ft.append(el("td","n",eur(totPrest)), el("td","n fin-pc", totPrest ? "100 %" : "")); }
+  if (verPrest) ft.append(el("td","n fin-sep",eur(totPrest)), el("td","n fin-pc", totPrest ? "100 %" : ""));
   if (lins.length){ lins.forEach(([k], i) => ft.append(el("td","n" + (i ? "" : " fin-sep"), eur(totLin(k))))); ft.append(el("td","n",eur(totCirc)), el("td","n fin-pc", totCirc ? "100 %" : "")); }
   ft.append(el("td","n fin-sep",eur(totEnd)), el("td","n fin-pc", totEnd ? "100 %" : "")); tb.append(ft);
-  if (verPrest && lins.length){ const pr = el("tr","fin-ppeso"); pr.append(el("td",null,"Peso en el endeudamiento")); P.anios.forEach((_, i) => pr.append(el("td", i ? null : "fin-sep")));
-    pr.append(el("td","n", pc(totPrest, totEnd)), el("td")); lins.forEach((_, i) => pr.append(el("td", i ? null : "fin-sep"))); pr.append(el("td","n", pc(totCirc, totEnd)), el("td"), el("td","fin-sep"), el("td")); tb.append(pr); }
-  box.append(el("p","hint",`Préstamos: capital que queda por pagar según los cuadros de amortización, por año de vencimiento (desde el último mes cerrado). Circulante: líneas del CRM Financiero (los multiproductos se reparten en sus sublímites; lo que no está repartido sale en «Multiproducto sin repartir»)${verDisp ? "; dispuesto = saldo en Cierres de las cuentas contables de cada línea («—» si la línea no tiene cuentas)" : ""}. Pincha en una entidad para agrupar o desplegar, y en una línea para ver su información.`));
+  if (verPrest && lins.length){ const pr = el("tr","fin-ppeso"); pr.append(el("td",null,"Peso en el endeudamiento"), el("td","n fin-sep", pc(totPrest, totEnd)), el("td","fin-pc"));
+    lins.forEach((_, i) => pr.append(el("td", i ? null : "fin-sep"))); pr.append(el("td","n", pc(totCirc, totEnd)), el("td","fin-pc"), el("td","fin-sep"), el("td","fin-pc")); tb.append(pr); }
+  box.append(el("p","hint",`Préstamos: capital que queda por pagar según los cuadros de amortización (desde el último mes cerrado). Circulante: líneas del CRM Financiero (los multiproductos, repartidos en sus sublímites; debajo, el vencimiento más próximo)${verDisp ? "; dispuesto = saldo en Cierres de las cuentas contables de cada línea («—» si la línea no tiene cuentas)" : ""}. Pincha en una entidad para ver sus préstamos, en un préstamo para ver sus pagos por año y su cuadro, y en un importe de circulante para ver la información de la línea.`));
+}
+// Resumen de un préstamo: pagos pendientes por año y vencimiento final
+function resumenPrestamo(op, R, corte){
+  const box = el("div","fin-pres"), C = R.filas, fut = C.filter(f => f.fecha > corte);
+  if (!C.length){ box.append(el("p","hint","Sin cuadro de amortización.")); return box; }
+  const ult = C[C.length - 1].fecha, pend = fut.reduce((s, f) => s + (+f.capital || 0), 0);
+  const cab = el("div","fin-pres-cab"); cab.append(el("strong",null,op.nombre), el("span",null,`Capital pendiente a ${fec(corte)}: ${eur(pend)} €`), el("span",null,`Último vencimiento: ${fec(ult)}`), el("span",null,`${fut.length} cuota${fut.length === 1 ? "" : "s"} pendiente${fut.length === 1 ? "" : "s"}`)); box.append(cab);
+  if (!fut.length) return box;
+  const an = [...new Set(fut.map(f => +f.fecha.slice(0, 4)))].sort((a, b) => a - b);
+  const t = el("table","tbl fin-prtbl"), hr = el("tr"); for (const [h, n] of [["Año",0],["Capital",1],["Intereses",1],["Total pagos",1],["Pendiente al cierre del año",1]]) hr.append(el("th", n ? "n" : null, h)); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb); let tc = 0, ti = 0;
+  for (const a of an){ const F2 = fut.filter(f => +f.fecha.slice(0, 4) === a), ca = F2.reduce((s, f) => s + (+f.capital || 0), 0), it = F2.reduce((s, f) => s + f.int, 0); tc += ca; ti += it;
+    const r = el("tr"); r.append(el("td",null, String(a) + (a === +corte.slice(0, 4) ? ` (desde ${MES[+corte.slice(5, 7)] || "ene"})` : "")), el("td","n",eur(ca)), el("td","n",eur(it)), el("td","n",eur(ca + it)), el("td","n",eur(+F2[F2.length - 1].pendiente || 0))); tb.append(r); }
+  const ft = el("tr","wk"); ft.append(el("td",null,"Total"), el("td","n",eur(tc)), el("td","n",eur(ti)), el("td","n",eur(tc + ti)), el("td")); tb.append(ft);
+  const w = el("div","tblwrap fin-cwrap"); w.append(t); box.append(w); return box;
 }
 function fichaLinea(D, g, x){
   const p = x.p, box = el("div","fin-pficha"), d = el("dl");
@@ -260,7 +291,7 @@ function pptxLibF(){
 async function dlgInforme(D){
   const cg = await fz().from("cierre_cargas").select("anio,hasta_mes").order("anio", { ascending:false });
   if (cg.error || !cg.data.length) return toast("No hay cierres cargados");
-  const { dlg, f } = dialogo("dlgFinInf", "Informe del pool en PowerPoint", "Dos diapositivas: riesgos del circulante (límite, riesgo y disponible por banco y línea) y detalle de los préstamos por cuenta contable. El riesgo y los saldos salen del cierre del mes que elijas; los límites, del CRM Financiero.");
+  const { dlg, f } = dialogo("dlgFinInf", "Informe del pool en PowerPoint", "Portada y dos diapositivas: riesgos del circulante (límite, riesgo y disponible por banco y línea) y detalle de los préstamos por cuenta contable. El riesgo y los saldos salen del cierre del mes que elijas; los límites, del CRM Financiero.");
   const sm = el("select"); for (const c of cg.data) for (let m = +c.hasta_mes || 12; m >= 1; m--) sm.append(new Option(`${MESES_L[m - 1]} ${c.anio}`, `${c.anio}-${m}`));
   f.append(campo("Mes del informe", sm));
   const err = el("span","err"); f.append(err);
@@ -330,6 +361,15 @@ async function generarInforme(D, anio, mes){
     else Object.assign(o, { color:"1E1D1B", fill:{ color:"FFFFFF" } });
     return { text:v, options:o }; }));
   const cab = (tit, alineaDesde, pequeno) => [tit.map((h, i) => ({ text:h, options:{ fontFace:F, fontSize:pequeno ? 9 : 11, bold:true, color:"FFFFFF", fill:{ color:NAVY }, align:i >= alineaDesde ? "right" : "left", valign:"middle", margin:[2, 6, 2, 6], border:{ type:"solid", pt:0.5, color:"FFFFFF" } } }))];
+  // 0 · Portada
+  const s0 = px.addSlide(); s0.background = { color:NAVY };
+  s0.addShape(px.ShapeType.rect, { x:0, y:0, w:0.18, h:7.5, fill:{ color:GOLD }, line:{ color:GOLD } });
+  s0.addText("DATOS FINANCIEROS", { x:0.9, y:2.0, w:11, h:0.4, fontFace:F, fontSize:14, bold:true, color:GOLD, charSpacing:3 });
+  s0.addText("Pool bancario", { x:0.9, y:2.45, w:11.5, h:1.1, fontFace:F, fontSize:48, bold:true, color:"FFFFFF" });
+  s0.addText(`Informe mensual · ${per}`, { x:0.9, y:3.55, w:11.5, h:0.6, fontFace:F, fontSize:24, color:"D6E2EA" });
+  s0.addShape(px.ShapeType.line, { x:0.9, y:4.4, w:3.2, h:0, line:{ color:GOLD, width:1.5 } });
+  s0.addText([{ text:"Riesgos del circulante por banco y línea", options:{ bullet:true, breakLine:true } }, { text:"Detalle de préstamos por cuenta contable", options:{ bullet:true } }], { x:0.9, y:4.6, w:8, h:0.8, fontFace:F, fontSize:14, color:"D6E2EA" });
+  s0.addText(`B10 · Corte ${corte} · Emitido el ${fec(new Date().toISOString().slice(0, 10))}`, { x:0.9, y:6.6, w:11.5, h:0.35, fontFace:F, fontSize:12, color:"9FB3C2" });
   // 1
   const s1 = px.addSlide(); cabecera2(s1, `Riesgos Actuales del Pool · ${per}`, `Riesgo actual (Límite / Riesgo / Disponible) por banco y línea de financiación — corte ${corte}`);
   s1.addText("Riesgos actuales del pool (€)", { x:0.5, y:1.8, w:8, h:0.3, fontFace:F, fontSize:13, bold:true, color:NAVY });
@@ -408,47 +448,74 @@ function detalleCuadro(op, R){
   return box;
 }
 
-// ---------- Calendario de vencimientos por año ----------
+// ---------- Cuadro de amortización de préstamos, agrupado por banco ----------
 function tabCalendario(box, D){
-  const R = D.ops.filter(o => o.activo).map(op => ({ op, R:cuadroConIntereses(op, D.cuadros.filter(f => f.operacion_id === op.id)) }));
+  const R = D.ops.filter(o => o.activo).map(op => ({ op, R:cuadroConIntereses(op, D.cuadros.filter(f => f.operacion_id === op.id)), b:bancoDeOp(D, op) }));
   const anios = [...new Set(R.flatMap(x => x.R.filas.map(f => +f.fecha.slice(0, 4))))].filter(a => !D.anio || a >= D.anio).sort((a, b) => a - b);
   if (!anios.length){ box.append(el("div","card empty","No hay cuadros cargados.")); return; }
-  const w = el("div","tblwrap"), t = el("table","tbl fin-tbl"); w.append(t); box.append(w);
-  const h1 = el("tr"), h2 = el("tr"); const th0 = el("th",null,"Operación"); th0.rowSpan = 2; h1.append(th0);
+  const porAnio = X => anios.map(a => { const F2 = X.filas.filter(f => +f.fecha.slice(0, 4) === a && (D.anio !== a || +f.fecha.slice(5, 7) > D.hasta));
+    return [F2.reduce((s, f) => s + (+f.capital || 0), 0), F2.reduce((s, f) => s + f.int, 0)]; });
+  const bancos = []; for (const x of R){ let g = bancos.find(b => b.clave === x.b.clave); if (!g){ g = { ...x.b, ops:[] }; bancos.push(g); } g.ops.push({ ...x, v:porAnio(x.R) }); }
+  bancos.sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, "es"));
+  const bb = el("div","fin-agr"), d1 = el("button","btn small","Desplegar todo"), d2 = el("button","btn small","Agrupar todo"); d1.type = d2.type = "button";
+  d1.addEventListener("click", () => { F.abBco = new Set(bancos.map(b => b.clave)); render(); }); d2.addEventListener("click", () => { F.abBco = new Set(); F.opCua = null; render(); }); bb.append(d1, d2); box.append(bb);
+  const w = el("div","tblwrap"), t = el("table","tbl fin-tbl fin-cal"); w.append(t); box.append(w);
+  const h1 = el("tr"), h2 = el("tr"); const th0 = el("th",null,"Banco / operación"); th0.rowSpan = 2; h1.append(th0);
   for (const a of anios){ const th = el("th","fin-anio", String(a) + (D.anio === a ? ` (desde ${MES[D.hasta]})` : "")); th.colSpan = 2; h1.append(th); h2.append(el("th","n fin-sep","Capital"), el("th","n","Intereses")); }
+  const thT = el("th","fin-anio","Total"); thT.colSpan = 2; h1.append(thT); h2.append(el("th","n fin-sep","Capital"), el("th","n","Intereses"));
   t.createTHead().append(h1, h2); const tb = el("tbody"); t.append(tb);
+  const celdas = (tr, v) => { let c = 0, i = 0; v.forEach(([ca, it]) => { c += ca; i += it; tr.append(el("td","n fin-sep", eur(ca)), el("td","n", eur(it))); }); tr.append(el("td","n fin-sep", eur(c)), el("td","n", eur(i))); };
   const tot = anios.map(() => [0, 0]);
-  for (const { op, R:X } of R){
-    const tr = el("tr"); const td = el("td", null, op.nombre); if (!op.en_balance) td.append(el("small","fin-aviso","no está en balance")); tr.append(td);
-    anios.forEach((a, j) => { const F2 = X.filas.filter(f => +f.fecha.slice(0, 4) === a && (D.anio !== a || +f.fecha.slice(5, 7) > D.hasta));
-      const ca = F2.reduce((s, f) => s + (+f.capital || 0), 0), it = F2.reduce((s, f) => s + f.int, 0); if (op.en_balance){ tot[j][0] += ca; tot[j][1] += it; }
-      tr.append(el("td","n fin-sep", eur(ca)), el("td","n", eur(it))); });
-    tb.append(tr);
+  for (const g of bancos){
+    const enB = g.ops.filter(x => x.op.en_balance), vB = anios.map((_, j) => [enB.reduce((s, x) => s + x.v[j][0], 0), enB.reduce((s, x) => s + x.v[j][1], 0)]);
+    vB.forEach(([c, i], j) => { tot[j][0] += c; tot[j][1] += i; });
+    const ab = F.abBco.has(g.clave), tr = el("tr","wk fin-grp"), td = el("td"); td.append(el("span","chev", ab ? "▾" : "▸"), ` ${g.nombre}`, el("small","fin-psub", g.ops.length === 1 ? "1 operación" : `${g.ops.length} operaciones`));
+    td.title = ab ? "Agrupar" : "Ver sus préstamos, cuentas contables y cuadros de amortización";
+    td.addEventListener("click", () => { ab ? F.abBco.delete(g.clave) : F.abBco.add(g.clave); render(); }); tr.append(td); celdas(tr, vB); tb.append(tr);
+    if (!ab) continue;
+    for (const x of g.ops){
+      const verC = F.opCua === x.op.id || (g.ops.length === 1 && F.opCua !== -x.op.id);
+      const r = el("tr","fin-op fin-calop"), tn = el("td"); tn.append(el("span","chev", verC ? "▾" : "▸"), " ", el("strong",null,x.op.nombre));
+      tn.append(el("div","fin-calctas", "Cuentas: " + ((x.op.cuentas || []).map(c => { const cc = D.cuentas.find(y => y.cuenta === c); return c + (cc ? " " + cc.nombre : ""); }).join(" · ") || "sin cuentas")));
+      if (!x.op.en_balance) tn.append(el("small","fin-aviso","no está en balance"));
+      tn.title = verC ? "Cerrar el cuadro de amortización" : "Ver el cuadro de amortización";
+      tn.addEventListener("click", () => { F.opCua = verC ? (g.ops.length === 1 ? -x.op.id : null) : x.op.id; render(); }); r.append(tn); celdas(r, x.v); tb.append(r);
+      if (verC){ const r2 = el("tr","fin-det"), t2 = el("td"); t2.colSpan = 99; t2.append(detalleCuadro(x.op, x.R)); r2.append(t2); tb.append(r2); }
+    }
   }
-  const ft = el("tr","wk"); ft.append(el("td",null,"Total en balance")); tot.forEach(([c, i]) => ft.append(el("td","n fin-sep",eur(c)), el("td","n",eur(i)))); tb.append(ft);
-  box.append(el("p","hint",`Cuotas pendientes por año según los cuadros vigentes${D.anio ? ` (el año ${D.anio}, solo lo que vence después de ${MES[D.hasta - 1]}, último mes cerrado)` : ""}. Es lo que usará el balance previsional para la deuda y los intereses de los préstamos.`));
+  const ft = el("tr","wk"); ft.append(el("td",null,"Total en balance")); celdas(ft, tot); tb.append(ft);
+  box.append(el("p","hint",`Cuotas pendientes por año según los cuadros vigentes${D.anio ? ` (el año ${D.anio}, solo lo que vence después de ${MES[D.hasta - 1]}, último mes cerrado)` : ""}, agrupadas por banco. Pincha en un banco para ver sus préstamos con sus cuentas contables, y en un préstamo para ver su cuadro de amortización.`));
 }
 
 // ---------- Circulante ----------
+// Agrupación: la del cierre (deuda2) salvo que la cuenta tenga otra en fin_circulante.tipo. Límite: el de la línea del CRM que tiene la cuenta.
+const tipoCirc = (D, c) => ((D.lim.get(c.cuenta) || {}).tipo) || c.deuda2 || "(sin tipo)";
 function tabCirculante(box, D){
-  const lin = D.cuentas.filter(c => c.deuda1 === "Circulante"), tipos = [...new Set(lin.map(c => c.deuda2 || "(sin tipo)"))];
+  const lin = D.cuentas.filter(c => c.deuda1 === "Circulante"), tipos = [...new Set(lin.map(c => tipoCirc(D, c)))];
   if (!lin.length){ box.append(el("div","card empty","No hay cuentas de circulante clasificadas en el cierre.")); return; }
   const h = D.hasta || 12, med = c => { let s = 0; for (let m = 1; m <= h; m++) s += deuda(D, c, m); return s / h; };
+  const LE = limEfectivo(D.bProd, q => (q.cuentas || []).reduce((s, c) => s + deuda(D, c, h), 0));
+  const prodDe = cta => D.bProd.find(p => p.estado === "vigente" && (p.cuentas || []).includes(cta));
+  const entN = id => (D.bEnt.find(e => e.id === id) || {}).nombre || "";
   const bb = el("div","fin-agr"), d1 = el("button","btn small","Desplegar todo"), d2 = el("button","btn small","Agrupar todo"); d1.type = d2.type = "button";
   d1.addEventListener("click", () => { F.cAb = null; render(); }); d2.addEventListener("click", () => { F.cAb = new Set(); render(); }); bb.append(d1, d2); box.append(bb);
   const w = el("div","tblwrap"), t = el("table","tbl fin-tbl"); w.append(t); box.append(w);
-  const hr = el("tr"); for (const [x, n, ti] of [["Tipo / línea",0],[`Saldo ${MES[h - 1]}`,1],[`Saldo medio ene–${MES[h - 1]}`,1],["Límite",1],["% dispuesto",1],[`Gasto financiero ene–${MES[h - 1]}`,1,"Cuentas de gasto asignadas al tipo"],["Coste sugerido",1,"Gasto anualizado / saldo medio"],["Coste aplicado",1,"El que usará la previsión (vacío = sugerido)"]]){ const th = el("th", n ? "n" : null, x); if (ti) th.title = ti; hr.append(th); }
+  const hr = el("tr"); for (const [x, n, ti] of [["Tipo / línea",0],[`Saldo ${MES[h - 1]}`,1],[`Saldo medio ene–${MES[h - 1]}`,1],["Límite (CRM)",1,"De la línea del CRM Financiero que tiene la cuenta. Pincha para cambiarlo."],["% dispuesto",1],["Disponible",1,"Límite menos saldo dispuesto"],[`Gasto financiero ene–${MES[h - 1]}`,1,"Pincha para ver el detalle por meses y cuentas"],["Coste sugerido",1,"Gasto anualizado / saldo medio"],["Coste aplicado",1,"El que usará la previsión (vacío = sugerido)"]]){ const th = el("th", n ? "n" : null, x); if (ti) th.title = ti; hr.append(th); }
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+  const TT = { sal:0, sm:0, lim:0, salL:0, gas:0, prods:new Set() };
+  const dispC = (lim, sal) => { const td = el("td","n", lim ? eur(lim - sal) : ""); if (lim && lim - sal < 0) td.classList.add("fin-dif"); return td; };
   for (const tp of tipos){
-    const L = lin.filter(c => (c.deuda2 || "(sin tipo)") === tp), T = D.tipos.find(x => x.tipo === tp) || { tipo:tp, coste_pct:null, cuentas_gasto:[] };
+    const L = lin.filter(c => tipoCirc(D, c) === tp), T = D.tipos.find(x => x.tipo === tp) || { tipo:tp, coste_pct:null, cuentas_gasto:[] };
     const sal = L.reduce((s, c) => s + deuda(D, c.cuenta, h), 0), sm = L.reduce((s, c) => s + med(c.cuenta), 0);
     const gas = (T.cuentas_gasto || []).reduce((s, c) => s + (D.gastos.get(c) || 0), 0), sug = sm > 0 && gas ? gas / h * 12 / sm * 100 : null;
-    const limT = L.reduce((s, c) => s + (+((D.lim.get(c.cuenta) || {}).limite) || 0), 0);
+    const prodsT = [...new Set(L.map(c => prodDe(c.cuenta)).filter(Boolean))], limT = prodsT.reduce((s, p) => s + (LE.get(p.id) || 0), 0);
+    const salL = L.filter(c => prodDe(c.cuenta)).reduce((s, c) => s + Math.abs(deuda(D, c.cuenta, h)), 0);   // riesgo en valor absoluto (los efectos descontados tienen saldo deudor)
+    TT.sal += sal; TT.sm += sm; TT.gas += gas; TT.salL += salL; for (const q of prodsT) if (!TT.prods.has(q.id)){ TT.prods.add(q.id); TT.lim += LE.get(q.id) || 0; }
     const abT = !F.cAb || F.cAb.has(tp);
     const tr = el("tr","wk fin-grp"), tdn = el("td"), chv = el("span","chev", abT ? "▾" : "▸"); tdn.append(chv, " " + tp); tdn.style.cursor = "pointer"; tdn.title = abT ? "Agrupar" : "Desplegar";
     tdn.addEventListener("click", () => { if (!F.cAb) F.cAb = new Set(tipos); abT ? F.cAb.delete(tp) : F.cAb.add(tp); render(); });
-    tr.append(tdn, el("td","n",eur(sal)), el("td","n",eur(sm)), el("td","n",limT ? eur(limT) : ""), el("td","n", limT ? pctf(sal / limT * 100, 1) : ""),
-      el("td","n", gas ? eur(gas) : ""), el("td","n", sug == null ? "" : pctf(sug)));
+    const tdg = el("td","n"); if (gas){ const b = el("button","fin-lnk", eur(gas)); b.type = "button"; b.title = "Ver el detalle por meses y cuentas"; b.addEventListener("click", () => { F.gDet = F.gDet === tp ? null : tp; render(); }); tdg.append(b); }
+    tr.append(tdn, el("td","n",eur(sal)), el("td","n",eur(sm)), el("td","n",limT ? eur(limT) : ""), el("td","n", limT ? pctf(salL / limT * 100, 1) : ""), dispC(limT, salL), tdg, el("td","n", sug == null ? "" : pctf(sug)));
     const tdc = el("td","n");
     if (puedeEd()){ const i = el("input","pin pin-s"); i.style.width = "70px"; i.value = T.coste_pct == null ? "" : eur(+T.coste_pct, 2); i.placeholder = sug == null ? "%" : eur(sug, 2); i.dataset.k = "cc" + tp;
       i.addEventListener("change", async () => { const n = parseNum(i.value); if (Number.isNaN(n)) return toast("Porcentaje mal escrito");
@@ -456,17 +523,93 @@ function tabCirculante(box, D){
         if (r.error || !r.data.length){ console.error(r.error); return toast("No se ha podido guardar"); } F.datos = null; render(); }); tdc.append(i); }
     else tdc.textContent = T.coste_pct == null ? "" : pctf(+T.coste_pct);
     tr.append(tdc); tb.append(tr);
-    if (abT) for (const c of L){ const l = D.lim.get(c.cuenta) || {}, s = deuda(D, c.cuenta, h);
-      const r = el("tr"); const td = el("td"); td.style.paddingLeft = "28px"; td.append(document.createTextNode(`${c.banco || ""} · ${c.cuenta} ${c.nombre}`)); r.append(td, el("td","n",eur(s)), el("td","n",eur(med(c.cuenta))));
-      const tl = el("td","n");
-      if (puedeEd()){ const i = el("input","pin"); i.style.width = "100px"; i.value = l.limite == null ? "" : eur(+l.limite); i.dataset.k = "lim" + c.cuenta;
-        i.addEventListener("change", async () => { const n = parseNum(i.value); if (Number.isNaN(n)) return toast("Importe mal escrito");
-          const q = await fz().from("fin_circulante").upsert({ cuenta:c.cuenta, limite:n, actualizado_en:new Date().toISOString() }, { onConflict:"cuenta" }).select("cuenta");
-          if (q.error || !q.data.length){ console.error(q.error); return toast("No se ha podido guardar"); } F.datos = null; render(); }); tl.append(i); }
-      else tl.textContent = l.limite == null ? "" : eur(+l.limite);
-      r.append(tl, el("td","n", l.limite ? pctf(s / l.limite * 100, 1) : ""), el("td"), el("td"), el("td")); tb.append(r); }
+    if (F.gDet === tp){ const r2 = el("tr","fin-det"), t2 = el("td"); t2.colSpan = 99; t2.append(detalleGasto(D, tp, T.cuentas_gasto || [], h)); r2.append(t2); tb.append(r2); }
+    if (abT) for (const c of L){ const s = deuda(D, c.cuenta, h), p = prodDe(c.cuenta), lim = p ? LE.get(p.id) || 0 : null;
+      const r = el("tr"); const td = el("td"); td.style.paddingLeft = "28px";
+      const bn = el("button","fin-lnk fin-lnk-n", `${c.banco || ""} · ${c.cuenta} ${c.nombre}`); bn.type = "button"; bn.title = "Agrupación y línea del CRM de esta cuenta"; bn.addEventListener("click", () => dlgCuentaCirc(D, c)); td.append(bn);
+      if ((D.lim.get(c.cuenta) || {}).tipo) td.append(el("small","fin-psub", "agrupada a mano"));
+      r.append(td, el("td","n",eur(s)), el("td","n",eur(med(c.cuenta))));
+      const tl = el("td","n"), bl = el("button","fin-lnk", p ? eur(lim) : "Sin línea"); bl.type = "button";
+      bl.title = p ? `${entN(p.entidad_id)} · ${p.nombre || p.tipo}${p.vencimiento ? " · vence " + fec(p.vencimiento) : ""}. Pincha para cambiar el límite o el contrato.` : "La cuenta no está en ninguna línea del CRM Financiero. Pincha para asignarla.";
+      if (!p) bl.classList.add("fin-sinlin"); bl.addEventListener("click", () => dlgCuentaCirc(D, c)); tl.append(bl);
+      if (p && (p.cuentas || []).length > 1) tl.append(el("small","fin-psub", "compartido"));
+      r.append(tl, el("td","n", lim ? pctf(Math.abs(s) / lim * 100, 1) : ""), p && (p.cuentas || []).length === 1 ? dispC(lim, Math.abs(s)) : el("td"), el("td"), el("td"), el("td")); tb.append(r); }
   }
-  box.append(el("p","hint",`Líneas de circulante de la clasificación de deuda de los cierres (Circulante), con su saldo dispuesto (en positivo; en negativo si la cuenta tiene saldo deudor). Coste sugerido = gasto financiero del tipo (sus cuentas 66x), anualizado, entre el saldo medio del año. El coste aplicado es el que usará la previsión sobre el saldo del mes anterior; vacío = el sugerido. El límite sirve para ver el margen disponible.`));
+  const ft = el("tr","wk fin-tot"); const sugT = TT.sm > 0 && TT.gas ? TT.gas / h * 12 / TT.sm * 100 : null;
+  ft.append(el("td",null,"Total circulante"), el("td","n",eur(TT.sal)), el("td","n",eur(TT.sm)), el("td","n",TT.lim ? eur(TT.lim) : ""), el("td","n", TT.lim ? pctf(TT.salL / TT.lim * 100, 1) : ""), dispC(TT.lim, TT.salL),
+    el("td","n", TT.gas ? eur(TT.gas) : ""), el("td","n", sugT == null ? "" : pctf(sugT)), el("td")); tb.append(ft);
+  box.append(el("p","hint",`Líneas de circulante de la clasificación de deuda de los cierres (Circulante), con su saldo dispuesto (en positivo; en negativo si la cuenta tiene saldo deudor). Pincha en una cuenta para cambiar su agrupación, y en su límite para cambiar el límite o el contrato: se guarda en el CRM Financiero. % dispuesto y disponible se calculan con el riesgo en valor absoluto y solo con las cuentas que tienen línea en el CRM (en rojo si se supera el límite); en una línea con varias cuentas, el disponible sale en el total de su tipo. Coste sugerido = gasto financiero del tipo (sus cuentas 66x), anualizado, entre el saldo medio del año. El coste aplicado es el que usará la previsión sobre el saldo del mes anterior; vacío = el sugerido.`));
+}
+// Gasto financiero de un tipo, por meses y cuentas 66x
+function detalleGasto(D, tp, ctas, h){
+  const box = el("div","fin-gdet"); box.append(el("strong",null,`Gasto financiero de «${tp}» por meses y cuentas`));
+  if (!ctas.length){ box.append(el("p","hint","Este tipo no tiene cuentas de gasto asignadas.")); return box; }
+  const t = el("table","tbl fin-gtbl"), hr = el("tr"); hr.append(el("th",null,"Cuenta")); for (let m = 1; m <= h; m++) hr.append(el("th","n",MES[m - 1])); hr.append(el("th","n","Total")); t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb); const tm = Array(13).fill(0);
+  for (const c of ctas){ const a = D.gastosM.get(c) || Array(13).fill(0), r = el("tr"); r.append(el("td",null,`${c} ${D.nom66.get(c) || ""}`)); let s = 0;
+    for (let m = 1; m <= h; m++){ s += a[m]; tm[m] += a[m]; r.append(el("td","n", a[m] ? eur(a[m]) : "")); } r.append(el("td","n",eur(s))); tb.append(r); }
+  const ft = el("tr","wk"); ft.append(el("td",null,"Total")); let g = 0; for (let m = 1; m <= h; m++){ g += tm[m]; ft.append(el("td","n",eur(tm[m]))); } ft.append(el("td","n",eur(g))); tb.append(ft);
+  const w = el("div","tblwrap fin-cwrap"); w.append(t); box.append(w); return box;
+}
+// Cuenta de circulante: agrupación y línea del CRM (límite y contrato)
+function dlgCuentaCirc(D, c){
+  const p = D.bProd.find(x => x.estado === "vigente" && (x.cuentas || []).includes(c.cuenta)), l = D.lim.get(c.cuenta) || {};
+  const { dlg, f } = dialogo("dlgFinCta", `${c.cuenta} ${c.nombre}`, "La agrupación solo cambia cómo se ve en Financiación. El límite y el contrato se guardan en el CRM Financiero.");
+  dlg.style.maxWidth = "680px";
+  const tiposAll = [...new Set([...D.cuentas.filter(x => x.deuda1 === "Circulante").map(x => tipoCirc(D, x)), ...D.cuentas.filter(x => x.deuda1 === "Circulante").map(x => x.deuda2).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "es"));
+  const ag = el("select"); ag.append(new Option(`Como en el cierre (${c.deuda2 || "sin tipo"})`, "")); for (const x of tiposAll) if (x !== c.deuda2) ag.append(new Option(x, x)); ag.value = l.tipo || "";
+  f.append(campo("Agrupación", ag));
+  const sec = el("fieldset","fin-fs"); sec.append(el("legend",null,"Línea del CRM Financiero"));
+  const ents = D.bEnt.filter(e => e.estado !== "descartada"), prodsV = D.bProd.filter(x => x.estado === "vigente" && !["Préstamo","Leasing"].includes(x.tipo));
+  const nomP = x => { const pa = D.bProd.find(y => y.id === x.padre_id); return `${(D.bEnt.find(e => e.id === x.entidad_id) || {}).nombre || ""} · ${x.nombre || x.tipo}${pa ? " (sublímite de " + (pa.nombre || pa.tipo) + ")" : ""}`; };
+  const ln = el("select"); ln.append(new Option("— Ninguna —", "")); for (const x of prodsV) ln.append(new Option(nomP(x), String(x.id))); ln.append(new Option("+ Crear una línea nueva en el CRM…", "nueva")); ln.value = p ? String(p.id) : "";
+  sec.append(campo("Línea", ln, "Al cambiarla, la cuenta pasa de una línea a otra en el CRM."));
+  const det = el("div"); sec.append(det); f.append(sec);
+  const inp = (v, type) => { const i = el("input"); if (type) i.type = type; i.value = v == null ? "" : v; return i; };
+  let fl = null;
+  const pinta = () => { det.textContent = ""; fl = null; const id = ln.value; if (!id) return;
+    const q = id === "nueva" ? { entidad_id:null, tipo:"Póliza de crédito", limite:null, vencimiento:null, fecha_firma:null, renovacion_tacita:false, referencia:null, diferencial:null, comision_apertura:null, otras_comisiones:null, garantias:null, notas:null, limite_modo:"fijo" } : D.bProd.find(x => x.id === +id);
+    fl = { q, nuevo:id === "nueva" };
+    if (fl.nuevo){ fl.en = el("select"); for (const e of ents) fl.en.append(new Option(e.nombre, String(e.id))); const ex = ents.find(e => nrmP(c.banco || "").includes(nrmP(e.nombre).split(" ")[0])); if (ex) fl.en.value = String(ex.id);
+      fl.ti = el("select"); for (const t2 of ["Póliza de crédito","Confirming","Descuento / SEPA","Anticipo de facturas","Comex / anticipo export","Financiación importación","Financiación en divisa","Financiación de impuestos","Multiproducto","Aval","Otro"]) fl.ti.append(new Option(t2, t2)); fl.nom = inp(c.nombre);
+      det.append(campo("Entidad", fl.en), campo("Tipo", fl.ti), campo("Nombre", fl.nom)); }
+    const modo = q.limite_modo || "fijo";
+    fl.li = inp(q.limite == null ? "" : eur(q.limite)); fl.li.disabled = modo !== "fijo";
+    fl.vt = inp(q.vencimiento, "date"); fl.ff = inp(q.fecha_firma, "date");
+    fl.tc = el("input"); fl.tc.type = "checkbox"; fl.tc.checked = !!q.renovacion_tacita; const tcl = el("label","chk"); tcl.append(fl.tc, " Renovación tácita");
+    fl.re = inp(q.referencia); fl.di = inp(q.diferencial == null ? "" : String(q.diferencial).replace(".", ",")); fl.ca = inp(q.comision_apertura == null ? "" : String(q.comision_apertura).replace(".", ","));
+    fl.oc = inp(q.otras_comisiones); fl.ga = inp(q.garantias); fl.no = el("textarea"); fl.no.rows = 2; fl.no.value = q.notas || "";
+    det.append(campo("Límite", fl.li, modo === "fijo" ? null : (modo === "dispuesto" ? "Este sublímite tiene como límite lo dispuesto (se cambia en el CRM)." : "Este sublímite es el resto del multiproducto (se cambia en el CRM).")));
+    const g2 = el("div","fin-f2"); g2.append(campo("Fecha de firma", fl.ff), campo("Vencimiento", fl.vt)); det.append(g2, tcl);
+    const g3 = el("div","fin-f2"); g3.append(campo("Referencia", fl.re), campo("Diferencial (%)", fl.di)); det.append(g3, campo("Comisión de apertura (%)", fl.ca), campo("Otras comisiones", fl.oc), campo("Garantías", fl.ga), campo("Notas", fl.no));
+    if (!fl.nuevo){ const pr = (q.cuentas || []).filter(x => x !== c.cuenta); if (pr.length) det.append(el("p","hint", "Esta línea también recoge: " + pr.join(", ") + ". El límite es de la línea entera."));
+      const e = D.bEnt.find(x => x.id === q.entidad_id); if (e){ const a = el("a","btn small","Abrir en el CRM Financiero"); a.href = "#crm-financiero/" + e.id; det.append(a); } }
+  };
+  ln.addEventListener("change", pinta); pinta();
+  const err = el("span","err"); f.append(err);
+  const a = el("div","actions"), cn = el("button","btn","Cancelar"), ok = el("button","btn primary","Guardar"); cn.type = "button"; cn.addEventListener("click", () => dlg.close()); a.append(cn, ok); f.append(a);
+  if (!puedeEd()) ok.disabled = true;
+  f.addEventListener("submit", async ev => { ev.preventDefault(); err.textContent = "";
+    try{
+      const tpo = ag.value || null;
+      if ((l.tipo || null) !== tpo){ const r = await fz().from("fin_circulante").upsert({ cuenta:c.cuenta, tipo:tpo, actualizado_en:new Date().toISOString() }, { onConflict:"cuenta" }).select("cuenta"); if (r.error) throw r.error; }
+      const ts2 = sb.schema("tesoreria"), nuevoId = ln.value === "" ? null : ln.value;
+      // Quitar la cuenta de la línea anterior si cambia
+      if (p && String(p.id) !== nuevoId){ const r = await ts2.from("bco_productos").update({ cuentas:(p.cuentas || []).filter(x => x !== c.cuenta) }).eq("id", p.id).select("id"); if (r.error || !r.data.length) throw r.error || new Error("sin permiso en el CRM Financiero"); }
+      if (fl){
+        const nums = [fl.li, fl.di, fl.ca].map(x => x.value.trim() === "" ? null : parseNum(x.value)); if (nums.some(Number.isNaN)){ err.textContent = "Hay un número mal escrito."; return; }
+        const row = { fecha_firma:fl.ff.value || null, vencimiento:fl.vt.value || null, renovacion_tacita:fl.tc.checked, referencia:fl.re.value.trim() || null, diferencial:nums[1], comision_apertura:nums[2],
+          otras_comisiones:fl.oc.value.trim() || null, garantias:fl.ga.value.trim() || null, notas:fl.no.value.trim() || null, actualizado_en:new Date().toISOString() };
+        if ((fl.q.limite_modo || "fijo") === "fijo") row.limite = nums[0];
+        if (fl.nuevo){ Object.assign(row, { entidad_id:+fl.en.value, tipo:fl.ti.value, nombre:fl.nom.value.trim() || null, cuentas:[c.cuenta] });
+          const r = await ts2.from("bco_productos").insert(row).select("id"); if (r.error || !r.data.length) throw r.error || new Error("sin permiso en el CRM Financiero"); }
+        else { if (!(fl.q.cuentas || []).includes(c.cuenta)) row.cuentas = [...(fl.q.cuentas || []), c.cuenta];
+          const r = await ts2.from("bco_productos").update(row).eq("id", fl.q.id).select("id"); if (r.error || !r.data.length) throw r.error || new Error("sin permiso en el CRM Financiero"); }
+      }
+      dlg.close(); F.datos = null; render(); toast("Guardado");
+    } catch(e2){ console.error(e2); err.textContent = "No se ha podido guardar" + (e2 && e2.message ? ": " + e2.message : "."); }
+  });
+  dlg.showModal(); ag.focus();
 }
 
 // ---------- Operación: alta y edición ----------
