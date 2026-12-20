@@ -4,7 +4,7 @@
 // calendario y oportunidades con entidades nuevas. Datos: migración 81 (esquema tesoreria, tablas bco_*). Permiso: «bancos».
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
-import { cuadroVigente } from "./financiacion.js";
+import { cuadroVigente, limEfectivo } from "./financiacion.js";
 
 const MOD = "bancos", RUTA = "crm-financiero";
 const B = { datos:null, loading:false, tab:"panel", cal:null, capas:{ venc:true, tarea:true, seg:true }, segEnt:"", segCanal:"", segQ:"", abP:new Set(), verHechas:false };
@@ -293,15 +293,18 @@ function ficha(box, D, e){
       d1.addEventListener("click", () => { for (const p of raiz) B.abP.add(p.id); render(); }); d2.addEventListener("click", () => { for (const p of raiz) B.abP.delete(p.id); render(); }); bb.append(d1, d2); box.append(bb); }
     const w = el("div","tblwrap bco-ajust"), t = el("table","tbl bco-prod"); w.append(t); box.append(w);
     const hr = el("tr"); for (const [x, n] of [["Producto",0],["Límite",1],["Dispuesto",1],["% disp.",1],["Vence",0],["Condiciones",0],["Garantías",0]]) hr.append(el("th", n ? "n" : null, x)); t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+    const LE = limEfectivo(PR, q => dispuesto(D, q));
     const filaP = (p, nivel2) => { const hijos = PR.filter(x => x.padre_id === p.id), ab = B.abP.has(p.id);
       const tr = el("tr", (p.estado === "cancelado" ? "bco-inact " : "") + (nivel2 ? "bco-sub" : ""));
       const tn = el("td"); if (hijos.length){ const ch = el("span","chev", ab ? "▾" : "▸"); ch.style.cursor = "pointer"; ch.addEventListener("click", () => { ab ? B.abP.delete(p.id) : B.abP.add(p.id); render(); }); tn.append(ch); }
       const bn = el("button","bco-link", (p.nombre || p.tipo) + (p.nombre && p.nombre !== p.tipo ? ` (${p.tipo})` : "") + (p.moneda && p.moneda !== "EUR" ? " · " + p.moneda : "") + (p.estado === "cancelado" ? " · cancelado" : "")); bn.type = "button"; bn.disabled = !puedeEd(); bn.addEventListener("click", () => dlgProducto(p, e)); tn.append(bn); if (p.notas) tn.append(el("small","bco-pnota",p.notas));
-      const di = dispuesto(D, p), tdD = el("td","n", di == null ? "" : eur(di)), tdP = el("td","n", di != null && p.limite ? pctf(di / p.limite * 100) : "");
-      if (di != null && p.limite && di > p.limite){ tdD.classList.add("bco-exc"); tdP.classList.add("bco-exc"); tdD.title = `Supera el límite en ${eur(di - p.limite)} €`; }
+      const lim = p.estado === "vigente" && LE.has(p.id) ? LE.get(p.id) : p.limite;
+      const di = dispuesto(D, p), tdD = el("td","n", di == null ? "" : eur(di)), tdP = el("td","n", di != null && lim ? pctf(di / lim * 100) : "");
+      if (di != null && lim && di > lim + 0.5){ tdD.classList.add("bco-exc"); tdP.classList.add("bco-exc"); tdD.title = `Supera el límite en ${eur(di - lim)} €`; }
       const tv = el("td"); if (p.vencimiento) tv.append(el("span","tag " + (p.estado === "vigente" ? semaforo(p.vencimiento) : "neutral"), fec(p.vencimiento))); if (p.renovacion_tacita) tv.append(el("small","bco-mut"," tácita"));
       const cond = [p.referencia && p.diferencial != null ? `${p.referencia} + ${String(p.diferencial).replace(".", ",")} %` : p.referencia || (p.diferencial != null ? `${String(p.diferencial).replace(".", ",")} %` : ""), p.comision_apertura != null ? `apertura ${String(p.comision_apertura).replace(".", ",")} %` : "", p.otras_comisiones || ""].filter(Boolean).join(" · ");
-      tr.append(tn, el("td","n",eur(p.limite)), tdD, tdP, tv, el("td","bco-mut",cond), el("td","bco-mut",p.garantias || "")); tb.append(tr);
+      const tdL = el("td","n", eur(lim)); if (p.limite_modo === "dispuesto" || p.limite_modo === "resto"){ tdL.append(el("small","bco-modo", p.limite_modo === "dispuesto" ? " = dispuesto" : " = resto")); tdL.title = p.limite_modo === "dispuesto" ? "El límite es lo que tenga dispuesto" : "El límite es el del multiproducto menos los demás sublímites"; }
+      tr.append(tn, tdL, tdD, tdP, tv, el("td","bco-mut",cond), el("td","bco-mut",p.garantias || "")); tb.append(tr);
       if (ab) for (const hj of hijos) filaP(hj, true); };
     for (const p of raiz) filaP(p, false);
     if (!D.cierre) box.append(el("p","hint","Dispuesto: no hay cierres cargados (o no tienes acceso a Cierres)."));
@@ -532,19 +535,21 @@ function dlgProducto(p, e){
   const ti = sel(TIPOS.map(t => [t, t]), o.tipo), nom = inp(o.nombre);
   const padres = D.prod.filter(x => x.entidad_id === e.id && !x.padre_id && (!p || x.id !== p.id));
   const pa = sel([["","— Ninguno (línea principal) —"], ...padres.map(x => [String(x.id), (x.nombre || x.tipo) + (x.limite ? " · " + eur(x.limite) + " €" : "")])], o.padre_id);
+  const lm = sel([["fijo","Fijo: el importe escrito"],["dispuesto","Igual a lo dispuesto"],["resto","El resto del multiproducto"]], o.limite_modo || "fijo");
   const li = inp(o.limite == null ? "" : eur(o.limite)), mo = sel([["EUR","EUR"],["USD","USD"],["GBP","GBP"],["CNY","CNY"]], o.moneda || "EUR");
   const ff = inp(o.fecha_firma, "date"), vt = inp(o.vencimiento, "date"), ta = chk("Renovación tácita", o.renovacion_tacita);
   const re = inp(o.referencia), di = inp(o.diferencial == null ? "" : String(o.diferencial).replace(".", ",")), ca = inp(o.comision_apertura == null ? "" : String(o.comision_apertura).replace(".", ","));
   re.setAttribute("list","bcoRefs"); const dl = el("datalist"); dl.id = "bcoRefs"; for (const r of ["Euribor 3 meses","Euribor 6 meses","Euribor 12 meses","Fijo"]) dl.append(new Option(r)); f.append(dl);
   const oc = area(o.otras_comisiones, 2), ga = area(o.garantias, 2), ct = inp((o.cuentas || []).join(", ")), es = sel([["vigente","Vigente"],["cancelado","Cancelado"]], o.estado), no = area(o.notas, 2);
   f.append(fila2(campo("Tipo", ti), campo("Nombre (opcional)", nom)), campo("Sublímite de", pa, "Para los sublímites de un multiproducto: no suman en el pool."),
-    fila2(campo("Límite", li), campo("Moneda", mo)), fila2(campo("Fecha de firma", ff), campo("Vencimiento", vt)), ta.l,
+    fila2(campo("Límite", li), campo("Moneda", mo)), campo("Cómo se calcula el límite", lm, "Solo para sublímites: «igual a lo dispuesto» (p. ej. Pagarés y N58) o «el resto del multiproducto» (p. ej. Comex). Con estas dos opciones el importe escrito no se usa."), fila2(campo("Fecha de firma", ff), campo("Vencimiento", vt)), ta.l,
     fila2(campo("Referencia", re), campo("Diferencial (%)", di)), campo("Comisión de apertura (%)", ca), campo("Otras comisiones", oc), campo("Garantías", ga),
     campo("Cuentas contables", ct, "Separadas por comas. Su saldo en Cierres es lo dispuesto (p. ej. 520002104)."), campo("Estado", es), campo("Notas", no));
   const err = pie(f, dlg, p && (async () => { if (await borrar("bco_productos", p.id, err, `¿Eliminar ${p.nombre || p.tipo}${D.prod.some(x => x.padre_id === p.id) ? " y sus sublímites" : ""}?`)){ dlg.close(); recargar(); } }));
   f.addEventListener("submit", async ev => { ev.preventDefault();
     const nums = [li, di, ca].map(x => x.value.trim() === "" ? null : parseNum(x.value)); if (nums.some(Number.isNaN)){ err.textContent = "Hay un número mal escrito."; return; }
-    const row = { entidad_id:e.id, tipo:ti.value, nombre:nom.value.trim() || null, padre_id:pa.value ? +pa.value : null, limite:nums[0], moneda:mo.value, fecha_firma:ff.value || null, vencimiento:vt.value || null,
+    if (lm.value !== "fijo" && !pa.value){ err.textContent = "«Igual a lo dispuesto» y «el resto» solo valen para un sublímite: elige el multiproducto en «Sublímite de»."; return; }
+    const row = { entidad_id:e.id, tipo:ti.value, nombre:nom.value.trim() || null, padre_id:pa.value ? +pa.value : null, limite:nums[0], limite_modo:lm.value, moneda:mo.value, fecha_firma:ff.value || null, vencimiento:vt.value || null,
       renovacion_tacita:ta.c.checked, referencia:re.value.trim() || null, diferencial:nums[1], comision_apertura:nums[2], otras_comisiones:oc.value.trim() || null, garantias:ga.value.trim() || null,
       cuentas:ct.value.split(/[\s,;]+/).map(x => x.trim()).filter(x => /^\d+$/.test(x)), estado:es.value, notas:no.value.trim() || null, actualizado_en:new Date().toISOString() };
     if (await guardar("bco_productos", row, p && p.id, err)){ dlg.close(); recargar(); } });
