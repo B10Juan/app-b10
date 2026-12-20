@@ -2028,3 +2028,5 @@ fieldset.bco-sig legend{font-size:13px;font-weight:600;color:var(--ink-2);paddin
 .fin-agr{display:flex;gap:6px;margin:12px 0 6px}
 .fin-tbl tr.fin-grp td:first-child{cursor:pointer}
 .fin p.fin-aviso2{color:var(--amber)}
+
+.bco small.bco-modo{color:var(--ink-3);font-size:11.5px;font-weight:400}
