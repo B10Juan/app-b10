@@ -892,17 +892,35 @@ function tabCapex(box, Y, H){
   box.append(k);
   const ctl = el("div","ctrl cie-sub"); const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "capex", 2); ctl.append(el("span","hint","Movimientos del mes en las cuentas de activo no corriente (debe +)."), acc); box.append(ctl);
   const cols = [{ lab:"Apertura", cls:"cie-acu" }, ...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y) })), { lab:"Movim. año", cls:"cie-acu" }, { lab:`Saldo ${MESES[H - 1]}`, cls:"cie-acu" }];
+  // Apuntes del año (los mismos que usan las altas y bajas): al pulsar una cuenta se despliegan debajo; mientras se cargan, la cuenta abre su ventana
+  const apL = (C.apInm || new Map()).get(`${Y}|${(carga(Y) || {}).carga}`);
+  const apANC = Array.isArray(apL) ? apL.filter(x => x.mes <= H).reduce((m, x) => (m.get(x.cuenta) || m.set(x.cuenta, []).get(x.cuenta)).push(x) && m, new Map()) : null;
   const hojas = [];
   for (const [c, acu] of B.acu){
     if (!esANC(c)) continue; const kk = cta(Y, c), mov = B.mov.get(c);
     const v = [acu[0], ...mov.slice(1, H + 1), suma(mov, 1, H), acu[H]];
     if (v.every(x => Math.abs(x) < 0.5)) continue;
-    hojas.push({ key:c, cuenta:c, lab:nomCta(c), vals:v, ruta:[kk.n3 || "Sin clasificar", kk.n4 || ""].filter(Boolean), nota: kk.capex || null, click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:1, apertura:false }) });
+    const aps = apANC ? (apANC.get(c) || []) : null;
+    hojas.push({ key:c, cuenta:c, lab:nomCta(c), vals:v, ruta:[kk.n3 || "Sin clasificar", kk.n4 || ""].filter(Boolean), nota: kk.capex || null,
+      ...(aps && aps.length ? { apuntes:aps, signo:1 } : { click:() => dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:1, apertura:false }) }) });
   }
-  const { filas, total } = arbolDe(hojas, "capex");
+  const r0 = arbolDe(hojas, "capex"), total = r0.total;
+  const filas = conApuntes(r0.filas, H + 3, m => [m, H + 1]); // apertura | meses | movim. año | saldo
   filas.push({ key:"tot", niv:0, lab:"Total activo no corriente", vals:total, cls:"cie-calc", calc:true });
   tablaArbol(box, null, cols, filas, defNiv, { lab0:"Activo no corriente" });
   altasBajas(box, Y, H);
+}
+// Apuntes desplegables bajo cada cuenta: las filas con «apuntes» llevan debajo una fila por apunte (fecha · asiento · texto)
+// con su importe en las columnas que indica col(mes) (la del mes y la del total). n = número de columnas de la tabla.
+const fFechaAp = (d, m) => { const x = String(d || ""); return /^\d{4}-\d{2}-\d{2}/.test(x) ? `${x.slice(8, 10)}/${x.slice(5, 7)}/${x.slice(0, 4)}` : MESES[m - 1]; };
+function conApuntes(filas, n, col){
+  return filas.flatMap(f => {
+    if (!f.apuntes) return [f];
+    const hijos = [...f.apuntes].sort((a, b) => String(a.fecha || a.mes).localeCompare(String(b.fecha || b.mes)) || String(a.asiento).localeCompare(String(b.asiento), "es", { numeric:true }))
+      .map((x, i) => { const v = Array(n).fill(null); for (const c of col(x.mes)) v[c] = (f.signo || 1) * x.importe;
+        return { key:f.key + "|ap" + i, niv:f.niv + 1, lab:`${fFechaAp(x.fecha, x.mes)} · as. ${x.asiento} · ${x.texto || "(sin texto)"}`, vals:v, cls:"cie-lin cie-apu" }; });
+    return [{ ...f, apuntes:undefined }, ...hijos];
+  });
 }
 // Altas y bajas del inmovilizado (cuentas 20 a 23) a partir de los apuntes:
 // · Traspasos entre cuentas de inmovilizado (neto cero en el asiento): ni alta ni baja.
@@ -918,8 +936,8 @@ function altasBajas(box, Y, H){
     w.append(el("div","card empty","Cargando las altas y bajas de inmovilizado…"));
     if (!C.apInmCargando){ C.apInmCargando = true;
       const q = (d, h) => paginar(() => fz().from("v_cierre_apuntes").select("mes,fecha,asiento,cuenta,texto,importe,inmueble").eq("anio", Y).eq("tipo","E").gte("cuenta", d).lt("cuenta", h).order("cuenta").order("mes"));
-      Promise.all([q("200000000","300000000"), q("670000000","680000000"), q("770000000","780000000")])
-        .then(([a, b, c]) => { C.apInm.set(clave, [...a, ...b, ...c]); }).catch(e => { console.error(e); C.apInm.set(clave, { error:true }); }).finally(() => { C.apInmCargando = false; render(); });
+      Promise.all([q("200000000","300000000"), q("670000000","680000000"), q("770000000","780000000"), q("474000000","475000000")])
+        .then(([a, b, c, d]) => { C.apInm.set(clave, [...a, ...b, ...c, ...d]); }).catch(e => { console.error(e); C.apInm.set(clave, { error:true }); }).finally(() => { C.apInmCargando = false; render(); });
     }
     return;
   }
@@ -945,16 +963,7 @@ function altasBajas(box, Y, H){
     return [...m].filter(([, a]) => a.some(v => Math.abs(v) >= 0.5)).map(([c, a]) => { const kk = cta(Y, c); return { key:pre + c, cuenta:c, lab:nomCta(c) + (lista.some(x => x.cuenta === c && x.inmueble) ? " · venta del inmueble" : ""), vals:a, ruta:[kk.n3 || "Sin clasificar"], apuntes:lista.filter(x => x.cuenta === c), signo }; });
   };
   const cero = () => Array(H + 1).fill(0), tot = r => r.total.length ? r.total : cero();
-  // Al pulsar una cuenta se despliegan, debajo, los apuntes que forman la cifra: fecha · asiento · texto, con su importe en el mes
-  const fFecha = (d, m) => { const x = String(d || ""); return /^\d{4}-\d{2}-\d{2}/.test(x) ? `${x.slice(8, 10)}/${x.slice(5, 7)}/${x.slice(0, 4)}` : MESES[m - 1]; };
-  const conApuntes = filas => filas.flatMap(f => {
-    if (!f.apuntes) return [f];
-    const hijos = [...f.apuntes].sort((a, b) => String(a.fecha || a.mes).localeCompare(String(b.fecha || b.mes)) || String(a.asiento).localeCompare(String(b.asiento), "es", { numeric:true }))
-      .map((x, i) => { const v = Array(H + 1).fill(null); v[x.mes - 1] = f.signo * x.importe; v[H] = f.signo * x.importe;
-        return { key:f.key + "|ap" + i, niv:f.niv + 1, lab:`${fFecha(x.fecha, x.mes)} · as. ${x.asiento} · ${x.texto || "(sin texto)"}`, vals:v, cls:"cie-lin cie-apu" }; });
-    return [{ ...f, apuntes:undefined }, ...hijos];
-  });
-  const bloque = (lista, signo, pre, lab, cls, labLargo) => { const r = arbolDe(hojasDe(lista, signo, pre), pre); const t = tot(r); return { t, filas: lista.length ? [{ key:pre + "|tot", niv:0, lab, labLargo, vals:t, cls }, ...conApuntes(r.filas.map(f => ({ ...f, niv:f.niv + 1 })))] : [] }; };
+  const bloque = (lista, signo, pre, lab, cls, labLargo) => { const r = arbolDe(hojasDe(lista, signo, pre), pre); const t = tot(r); return { t, filas: lista.length ? [{ key:pre + "|tot", niv:0, lab, labLargo, vals:t, cls }, ...conApuntes(r.filas.map(f => ({ ...f, niv:f.niv + 1 })), H + 1, m => [m - 1, H])] : [] }; };
   const cols = [...Array.from({ length:H }, (_, i) => ({ lab:mesTxt(i + 1, Y) })), { lab:`Total ene-${MESES[H - 1]}`, cls:"cie-acu" }];
   const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "capexab", 1);
   const ctl = el("div","ctrl cie-sub"); ctl.append(el("h3",null,"Altas y bajas de inmovilizado"), acc); w.append(ctl);
