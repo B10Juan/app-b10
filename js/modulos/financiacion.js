@@ -190,10 +190,10 @@ function tabPool(box, D){
   const w = el("div","tblwrap fin-pwrap"), t = el("table","tbl fin-pool"); w.append(t); box.append(w);
   const h1 = el("tr"), h2 = el("tr"), th0 = el("th",null,"Entidad"); th0.rowSpan = 2; h1.append(th0);
   if (verPrest){ const th = el("th","fin-pblk", `Préstamos: capital pendiente por año (desde ${fec(P.corte)})`); th.colSpan = 7; h1.append(th);
-    P.anios.forEach((a, i) => h2.append(el("th","n" + (i ? "" : " fin-sep"), i === 4 ? `${a} y sig.` : String(a)))); h2.append(el("th","n","Total"), el("th","n","%")); }
+    P.anios.forEach((a, i) => h2.append(el("th","n" + (i ? "" : " fin-sep"), i === 4 ? `${a} y sig.` : String(a)))); h2.append(el("th","n","Total"), el("th","n fin-pc","%")); }
   if (lins.length){ const th = el("th","fin-pblk", verDisp ? "Líneas de circulante: dispuesto" : "Líneas de circulante: límite"); th.colSpan = lins.length + 2; h1.append(th);
-    lins.forEach(([, l], i) => h2.append(el("th","n" + (i ? "" : " fin-sep"), l))); h2.append(el("th","n","Total"), el("th","n","%")); }
-  const th9 = el("th","fin-pblk","Total endeudamiento"); th9.colSpan = 2; h1.append(th9); h2.append(el("th","n fin-sep","Importe"), el("th","n","%"));
+    lins.forEach(([, l], i) => h2.append(el("th","n" + (i ? "" : " fin-sep"), l))); h2.append(el("th","n","Total"), el("th","n fin-pc","%")); }
+  const th9 = el("th","fin-pblk","Endeudamiento"); th9.colSpan = 2; h1.append(th9); h2.append(el("th","n fin-sep","Importe"), el("th","n fin-pc","%"));
   t.createTHead().append(h1, h2); const tb = el("tbody"); t.append(tb);
   const pc = (v, tot) => tot ? pctf(v / tot * 100, 0) : "";
   const celdaP = (tr, x) => { lins.forEach(([k], i) => { const L = x ? x.filter(y => y.lin === k) : [], v = L.reduce((s, y) => s + (valP(y) || 0), 0);
@@ -202,9 +202,9 @@ function tabPool(box, D){
     const ab = !F.pAb || F.pAb.has(g.clave), pr = prestG(g), ci = circG(g);
     const tr = el("tr","fin-pent wk"), tn = el("td"), ch = el("span","chev", ab ? "▾" : "▸"); tn.append(ch, " " + g.nombre); tn.title = ab ? "Agrupar" : "Desplegar";
     tn.addEventListener("click", () => { if (!F.pAb) F.pAb = new Set(G.map(x => x.clave)); ab ? F.pAb.delete(g.clave) : F.pAb.add(g.clave); render(); }); tr.append(tn);
-    if (verPrest){ const hay = g.prest.length; P.anios.forEach((_, i) => tr.append(el("td","n" + (i ? "" : " fin-sep"), hay ? eur(g.prest.reduce((s, x) => s + x.porAnio[i], 0)) : ""))); tr.append(el("td","n",hay ? eur(pr) : ""), el("td","n",hay ? pc(pr, totPrest) : "")); }
-    if (lins.length){ const hay = g.prod.some(y => lins.some(([k]) => k === y.lin)); celdaP(tr, g.prod); tr.append(el("td","n",hay ? eur(ci) : ""), el("td","n",hay ? pc(ci, totCirc) : "")); }
-    const te = (verPrest ? pr : 0) + ci; tr.append(el("td","n fin-sep",eur(te)), el("td","n",pc(te, totEnd))); tb.append(tr);
+    if (verPrest){ const hay = g.prest.length; P.anios.forEach((_, i) => tr.append(el("td","n" + (i ? "" : " fin-sep"), hay ? eur(g.prest.reduce((s, x) => s + x.porAnio[i], 0)) : ""))); tr.append(el("td","n",hay ? eur(pr) : ""), el("td","n fin-pc",hay ? pc(pr, totPrest) : "")); }
+    if (lins.length){ const hay = g.prod.some(y => lins.some(([k]) => k === y.lin)); celdaP(tr, g.prod); tr.append(el("td","n",hay ? eur(ci) : ""), el("td","n fin-pc",hay ? pc(ci, totCirc) : "")); }
+    const te = (verPrest ? pr : 0) + ci; tr.append(el("td","n fin-sep",eur(te)), el("td","n fin-pc",pc(te, totEnd))); tb.append(tr);
     if (!ab) continue;
     // Detalle: préstamos y líneas de la entidad (al pinchar, la información de la línea)
     if (verPrest) for (const x of g.prest){ const sel = F.pSel === "op" + x.op.id;
@@ -215,7 +215,7 @@ function tabPool(box, D){
       if (sel){ const r2 = el("tr","fin-det"), t2 = el("td"); t2.colSpan = 99; t2.append(detalleCuadro(x.op, x.R)); r2.append(t2); tb.append(r2); } }
     if (lins.length) for (const x of g.prod.filter(y => lins.some(([k]) => k === y.lin))){ const id = "p" + x.p.id + (x.resto ? "r" : ""), sel = F.pSel === id;
       const r = el("tr","fin-pdet" + (sel ? " fin-psel-on" : "")), td = el("td");
-      td.append(el("span","fin-plink", (x.p.nombre || x.p.tipo) + (x.resto ? " (sin repartir)" : "")), el("small","fin-psub", [x.padre ? "sublímite" : null, x.vto ? "vence " + fec(x.vto) : null].filter(Boolean).join(" · ")));
+      td.append(el("span","fin-plink", (x.p.nombre || x.p.tipo) + (x.resto ? " (sin repartir)" : "")), el("small","fin-psub", x.vto ? fec(x.vto).slice(0, 6) + fec(x.vto).slice(8) : ""));
       if (x.vto){ const sm = el("span","fin-pvto " + semP(x.vto), "●"); sm.title = `Vence el ${fec(x.vto)} (${diasA(x.vto)} días)`; td.append(sm); } td.title = "Pincha para ver la información de la línea"; r.append(td);
       if (verPrest){ P.anios.forEach((_, i) => r.append(el("td", i ? null : "fin-sep"))); r.append(el("td"), el("td")); }
       lins.forEach(([k], i) => { const c = el("td","n" + (i ? "" : " fin-sep")); if (k === x.lin){ const v = valP(x); c.textContent = v == null ? "—" : eur(v); if (verDisp && v != null && x.lim && v > x.lim){ c.classList.add("fin-dif"); c.title = "Supera el límite"; } } r.append(c); });
@@ -223,9 +223,9 @@ function tabPool(box, D){
       if (sel){ const r2 = el("tr","fin-det"), t2 = el("td"); t2.colSpan = 99; t2.append(fichaLinea(D, g, x)); r2.append(t2); tb.append(r2); } }
   }
   const ft = el("tr","wk fin-ptot"); ft.append(el("td",null,"Total deudas"));
-  if (verPrest){ P.anios.forEach((_, i) => ft.append(el("td","n" + (i ? "" : " fin-sep"), eur(G.reduce((s, g) => s + g.prest.reduce((a, x) => a + x.porAnio[i], 0), 0))))); ft.append(el("td","n",eur(totPrest)), el("td","n", totPrest ? "100 %" : "")); }
-  if (lins.length){ lins.forEach(([k], i) => ft.append(el("td","n" + (i ? "" : " fin-sep"), eur(totLin(k))))); ft.append(el("td","n",eur(totCirc)), el("td","n", totCirc ? "100 %" : "")); }
-  ft.append(el("td","n fin-sep",eur(totEnd)), el("td","n", totEnd ? "100 %" : "")); tb.append(ft);
+  if (verPrest){ P.anios.forEach((_, i) => ft.append(el("td","n" + (i ? "" : " fin-sep"), eur(G.reduce((s, g) => s + g.prest.reduce((a, x) => a + x.porAnio[i], 0), 0))))); ft.append(el("td","n",eur(totPrest)), el("td","n fin-pc", totPrest ? "100 %" : "")); }
+  if (lins.length){ lins.forEach(([k], i) => ft.append(el("td","n" + (i ? "" : " fin-sep"), eur(totLin(k))))); ft.append(el("td","n",eur(totCirc)), el("td","n fin-pc", totCirc ? "100 %" : "")); }
+  ft.append(el("td","n fin-sep",eur(totEnd)), el("td","n fin-pc", totEnd ? "100 %" : "")); tb.append(ft);
   if (verPrest && lins.length){ const pr = el("tr","fin-ppeso"); pr.append(el("td",null,"Peso en el endeudamiento")); P.anios.forEach((_, i) => pr.append(el("td", i ? null : "fin-sep")));
     pr.append(el("td","n", pc(totPrest, totEnd)), el("td")); lins.forEach((_, i) => pr.append(el("td", i ? null : "fin-sep"))); pr.append(el("td","n", pc(totCirc, totEnd)), el("td"), el("td","fin-sep"), el("td")); tb.append(pr); }
   box.append(el("p","hint",`Préstamos: capital que queda por pagar según los cuadros de amortización, por año de vencimiento (desde el último mes cerrado). Circulante: líneas del CRM Financiero (los multiproductos se reparten en sus sublímites; lo que no está repartido sale en «Multiproducto sin repartir»)${verDisp ? "; dispuesto = saldo en Cierres de las cuentas contables de cada línea («—» si la línea no tiene cuentas)" : ""}. Pincha en una entidad para agrupar o desplegar, y en una línea para ver su información.`));
