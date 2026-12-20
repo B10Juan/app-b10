@@ -530,7 +530,7 @@ function tabCirculante(box, D){
       if ((D.lim.get(c.cuenta) || {}).tipo) td.append(el("small","fin-psub", "agrupada a mano"));
       r.append(td, el("td","n",eur(s)), el("td","n",eur(med(c.cuenta))));
       const tl = el("td","n"), bl = el("button","fin-lnk", p ? eur(lim) : "Sin línea"); bl.type = "button";
-      bl.title = p ? `${entN(p.entidad_id)} · ${p.nombre || p.tipo}${p.vencimiento ? " · vence " + fec(p.vencimiento) : ""}. Pincha para cambiar el límite o el contrato.` : "La cuenta no está en ninguna línea del CRM Financiero. Pincha para asignarla.";
+      bl.title = p ? `${entN(p.entidad_id)} · ${p.nombre || p.tipo}${(() => { const v = p.vencimiento || (D.bProd.find(x => x.id === p.padre_id) || {}).vencimiento; return v ? " · vence " + fec(v) : ""; })()}. Pincha para cambiar el límite o el contrato.` : "La cuenta no está en ninguna línea del CRM Financiero. Pincha para asignarla.";
       if (!p) bl.classList.add("fin-sinlin"); bl.addEventListener("click", () => dlgCuentaCirc(D, c)); tl.append(bl);
       if (p && (p.cuentas || []).length > 1) tl.append(el("small","fin-psub", "compartido"));
       r.append(tl, el("td","n", lim ? pctf(Math.abs(s) / lim * 100, 1) : ""), p && (p.cuentas || []).length === 1 ? dispC(lim, Math.abs(s)) : el("td"), el("td"), el("td"), el("td")); tb.append(r); }
@@ -580,7 +580,8 @@ function dlgCuentaCirc(D, c){
     fl.re = inp(q.referencia); fl.di = inp(q.diferencial == null ? "" : String(q.diferencial).replace(".", ",")); fl.ca = inp(q.comision_apertura == null ? "" : String(q.comision_apertura).replace(".", ","));
     fl.oc = inp(q.otras_comisiones); fl.ga = inp(q.garantias); fl.no = el("textarea"); fl.no.rows = 2; fl.no.value = q.notas || "";
     det.append(campo("Límite", fl.li, modo === "fijo" ? null : (modo === "dispuesto" ? "Este sublímite tiene como límite lo dispuesto (se cambia en el CRM)." : "Este sublímite es el resto del multiproducto (se cambia en el CRM).")));
-    const g2 = el("div","fin-f2"); g2.append(campo("Fecha de firma", fl.ff), campo("Vencimiento", fl.vt)); det.append(g2, tcl);
+    const paV = !fl.nuevo && q.padre_id ? D.bProd.find(x => x.id === q.padre_id) : null;
+    const g2 = el("div","fin-f2"); g2.append(campo("Fecha de firma", fl.ff), campo("Vencimiento", fl.vt, paV && paV.vencimiento && !q.vencimiento ? `Vence con el multiproducto: ${fec(paV.vencimiento)}. Déjalo vacío para que siga su vencimiento.` : null)); det.append(g2, tcl);
     const g3 = el("div","fin-f2"); g3.append(campo("Referencia", fl.re), campo("Diferencial (%)", fl.di)); det.append(g3, campo("Comisión de apertura (%)", fl.ca), campo("Otras comisiones", fl.oc), campo("Garantías", fl.ga), campo("Notas", fl.no));
     if (!fl.nuevo){ const pr = (q.cuentas || []).filter(x => x !== c.cuenta); if (pr.length) det.append(el("p","hint", "Esta línea también recoge: " + pr.join(", ") + ". El límite es de la línea entera."));
       const e = D.bEnt.find(x => x.id === q.entidad_id); if (e){ const a = el("a","btn small","Abrir en el CRM Financiero"); a.href = "#crm-financiero/" + e.id; det.append(a); } }

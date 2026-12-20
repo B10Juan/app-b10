@@ -316,7 +316,9 @@ function ficha(box, D, e){
       const lim = p.estado === "vigente" && LE.has(p.id) ? LE.get(p.id) : p.limite;
       const di = dispuesto(D, p), tdD = el("td","n", di == null ? "" : eur(di)), tdP = el("td","n", di != null && lim ? pctf(di / lim * 100) : "");
       if (di != null && lim && di > lim + 0.5){ tdD.classList.add("bco-exc"); tdP.classList.add("bco-exc"); tdD.title = `Supera el límite en ${eur(di - lim)} €`; }
-      const tv = el("td"); if (p.vencimiento) tv.append(el("span","tag " + (p.estado === "vigente" ? semaforo(p.vencimiento) : "neutral"), fec(p.vencimiento))); if (p.renovacion_tacita) tv.append(el("small","bco-mut"," tácita"));
+      const tv = el("td"); if (p.vencimiento) tv.append(el("span","tag " + (p.estado === "vigente" ? semaforo(p.vencimiento) : "neutral"), fec(p.vencimiento)));
+      else { const pa = PR.find(x => x.id === p.padre_id); if (pa && pa.vencimiento){ const tg = el("span","tag " + (p.estado === "vigente" ? semaforo(pa.vencimiento) : "neutral") + " bco-her", fec(pa.vencimiento)); tg.title = "Vence con el multiproducto"; tv.append(tg); } }
+      if (p.renovacion_tacita) tv.append(el("small","bco-mut"," tácita"));
       const cond = [p.referencia && p.diferencial != null ? `${p.referencia} + ${String(p.diferencial).replace(".", ",")} %` : p.referencia || (p.diferencial != null ? `${String(p.diferencial).replace(".", ",")} %` : ""), p.comision_apertura != null ? `apertura ${String(p.comision_apertura).replace(".", ",")} %` : "", p.otras_comisiones || ""].filter(Boolean).join(" · ");
       const tdL = el("td","n", eur(lim)); if (p.limite_modo === "dispuesto" || p.limite_modo === "resto"){ tdL.append(el("small","bco-modo", p.limite_modo === "dispuesto" ? " = dispuesto" : " = resto")); tdL.title = p.limite_modo === "dispuesto" ? "El límite es lo que tenga dispuesto" : "El límite es el del multiproducto menos los demás sublímites"; }
       tr.append(tn, tdL, tdD, tdP, tv, el("td","bco-mut",cond), el("td","bco-mut",p.garantias || "")); tb.append(tr);
