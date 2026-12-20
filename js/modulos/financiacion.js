@@ -110,7 +110,7 @@ export function renderFinanciacion(app, ruta){
   const ip = el("button","btn","Informe del pool (PPT)"); ip.title = "PowerPoint con portada, los riesgos del circulante y el detalle de los préstamos del mes que elijas"; ip.addEventListener("click", () => dlgInforme(D)); acc.append(ip);
   if (hdr) hdr.append(acc); else box.append(acc);
   const tabs = el("nav","tabs");
-  for (const [k, t] of [["pool","Pool"],["prest","Préstamos y leasing"],["cal","Cuadro Amortización Préstamos"],["circ","Circulante"]]){ const a = el("a",null,t); a.href = "#financiacion"; if (F.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); F.tab = k; render(); }); tabs.append(a); }
+  for (const [k, t] of [["pool","Pool"],["cal","Cuadro Amortización Préstamos"],["prest","Préstamos y leasing"],["circ","Circulante"]]){ const a = el("a",null,t); a.href = "#financiacion"; if (F.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); F.tab = k; render(); }); tabs.append(a); }
   box.append(tabs);
   if (D.anio) box.append(el("p","hint fin-ref", `Saldos contables: cierre ${D.anio} hasta ${MES[D.hasta - 1]}${D.meta && D.meta.fichero ? " (" + D.meta.fichero + ")" : ""}.`));
   if (F.tab === "cal") tabCalendario(box, D); else if (F.tab === "circ") tabCirculante(box, D); else if (F.tab === "prest") tabPrestamos(box, D); else tabPool(box, D);
