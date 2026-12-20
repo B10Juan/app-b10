@@ -1147,7 +1147,7 @@ dialog.crm-dlg .chk{display:flex;align-items:center;gap:6px;font-size:14px;margi
 .cie-wrap{max-height:calc(100vh - 230px);overflow:auto}
 .cie-tbl{font-size:13.5px}
 .cie-tbl th,.cie-tbl td{padding:5px 9px;white-space:nowrap}
-.cie-tbl td:first-child{white-space:normal;min-width:330px;max-width:460px}
+.cie-tbl td:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:330px;max-width:420px}
 .cie-tbl th.n,.cie-tbl td.n{min-width:78px}
 .cie-tbl .cie-acu{background:color-mix(in srgb,var(--steel-soft) 55%,transparent);font-weight:600}
 /* Cabecera fija opaca: al desplazar, las filas no se ven por detrás de la columna del acumulado */
