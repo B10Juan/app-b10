@@ -48,6 +48,7 @@ export const HIP = [
   { k:"dias_exist", lab:"Días de existencias", u:"días de consumo", d:0, como:"Existencias (grupo 3) del último mes / consumo medio mensual del año × 30. En el presupuesto, existencias = consumo medio mensual del año × días / 30, y las compras del mes = consumo + variación de existencias." },
   { k:"dias_prov", lab:"Días de pago a proveedores", u:"días", d:0, como:"Saldo de proveedores (400-406) / compras con IVA medias de los tres últimos meses × 30." },
   { k:"dias_acr", lab:"Días de pago a acreedores", u:"días", d:0, como:"Saldo de acreedores (41x) / coste de ventas y otros gastos con IVA medios de los tres últimos meses × 30." },
+  { k:"personal_iva_pct", lab:"Personal facturado con IVA (ETT)", u:"% del coste de personal", d:1, como:"Facturas con IVA soportado nacional (472000000) en las cuentas de personal (D y F), sobre todo ETT / coste de personal del año (D + F). Ese IVA se suma al pago de personal y se deduce en la liquidación del mes siguiente." },
   { k:"pers_dif_pct", lab:"Personal pagado el mes siguiente", u:"% del coste", d:1, como:"Seguridad Social y retenciones pendientes (476 y 4751) del último mes / coste de personal medio mensual. El resto del coste de personal se paga en el mes." },
   { k:"caja_min", lab:"Tesorería mínima", u:"€", d:0, como:"Saldo medio de tesorería (57x) del año anterior. Si la tesorería baja de aquí, se dispone de las líneas de circulante; los excedentes las reducen." },
   { k:"coste_circ_pct", lab:"Coste de las líneas de circulante", u:"% anual", d:2, como:"Media del coste de cada tipo de línea (el aplicado en Financiación › Circulante o, si no lo hay, gasto financiero anualizado / saldo medio), ponderada por su saldo medio. Se aplica al dispuesto del mes anterior." },
@@ -116,6 +117,8 @@ export function sugerencias(R){
     return { f, b, g, cs, tF, tB, pct: rows && tF ? cl(tB / tF) : null, mes }; };
   const SV = sec(R.brep, ["A"], 1), SC = sec(R.biva, ["C"], -1), SG = sec(R.biva, ["E","G"], -1);
   const nac = R.brep ? SV.pct : (A ? Math.min(1, dh("477000000", "haber") / iva / A) : null), gc = SC.pct, gi = SG.pct;
+  // Personal con IVA (ETT): sobre el coste de personal de la cuenta de resultados (la mayor parte del personal no se factura)
+  const SP = sec(R.biva, ["D","F"], -1), persT = -(ytd("D") + ytd("F")), gp = R.biva && persT ? cl(SP.tB / persT) : null;
   const ventasIva = m => rp("A", m) * (1 + (nac || 0) * iva), consumo = m => -rp("C", m), compras = m => consumo(m) + saldo(ES.exi, m) - saldo(ES.exi, m - 1);
   const ext = m => -(rp("E", m) + rp("G", m)), pers = m => -(rp("D", m) + rp("F", m));
   const div = (a, b) => b ? a / b : null;
@@ -131,7 +134,7 @@ export function sugerencias(R){
     cs += tasa * sm; ss += sm;
   }
   return {
-    rappel_pct: brutas ? rap / brutas * 100 : null, ventas_nac_pct: nac == null ? null : nac * 100, compras_iva_pct: gc == null ? null : gc * 100, gastos_iva_pct: gi == null ? null : gi * 100, iva_pct: 21,
+    rappel_pct: brutas ? rap / brutas * 100 : null, ventas_nac_pct: nac == null ? null : nac * 100, compras_iva_pct: gc == null ? null : gc * 100, gastos_iva_pct: gi == null ? null : gi * 100, personal_iva_pct: gp == null ? null : gp * 100, iva_pct: 21,
     dias_cobro: div(saldo(ES.cli, h), media(ventasIva)) * 30, dias_exist: div(saldo(ES.exi, h), (() => { let s = 0; for (let m = 1; m <= h; m++) s += consumo(m); return s / h; })()) * 30,
     dias_prov: div(-saldo(ES.prov, h), media(m => compras(m) * (1 + (gc || 0) * iva))) * 30,
     dias_acr: div(-saldo(ES.acr, h), media(m => ext(m) * (1 + (gi || 0) * iva))) * 30,
@@ -192,6 +195,17 @@ export function sugerencias(R){
         tablas:[tCtas("Saldo de acreedores (cuentas 41x)", ES.acr, -1),
           tMeses(`Coste de ventas (E) y otros gastos (G); con IVA × (1 + ${pctTxt(fGi)} × 21 %)`, [["E. Coste de ventas","e"],["G. Otros gastos","e"],["Con IVA","e"]],
             m => [-rp("E", m), -rp("G", m), ext(m) * (1 + fGi * iva)], ms, ["Media", M => [null, null, md]])] }; }
+    if (k === "personal_iva_pct"){
+      if (!R.biva) return { formula:"Faltan las vistas de facturas con IVA (migración 89).", tablas:[] };
+      const porCta = () => { const vis = SP.cs.filter(c => Math.abs(SP.f.get(c) || 0) >= 0.5);
+        const F = vis.map(c => ({ c:[nom(c), letraDe.get(c) || "", SP.f.get(c) || 0, SP.b.get(c) || 0, SP.g.get(c) || 0] }));
+        F.push({ c:["Total", "", SP.tF, SP.tB, persT], tot:true });
+        return { titulo:"Cuentas de personal con facturas", cols:[["Cuenta","t"],["Letra","t"],["Facturas","e"],["Con IVA español","e"],["Coste en la cuenta de resultados","e"]], filas:F }; };
+      const T = tMeses("Por meses (pincha en las cabeceras para ver las cuentas)", [["Facturas con IVA","e"],["Coste de personal (D + F)","e"],["% con IVA","p"]],
+        m => { const [, bm] = SP.mes(m), c2 = -(rp("D", m) + rp("F", m)); return [bm, c2, c2 ? bm / c2 : null]; }, todos, ["Total", () => [SP.tB, persT, gp]]);
+      T.cab = { 1:porCta };
+      return { formula:`Facturas de personal con IVA español / coste de personal (D + F) = ${eur(SP.tB)} / ${eur(persT)} = ${pctTxt(gp)}`, tablas:[T],
+        nota:"Son sobre todo las facturas de ETT, que llevan IVA (a diferencia de las nóminas). En el presupuesto: IVA soportado = coste de personal × este % × 21 %; se paga con el personal y se deduce en la liquidación del mes siguiente." }; }
     if (k === "pers_dif_pct"){ const sp = -saldo(ES.pers, h), md = media(pers);
       return { formula:`Seguridad Social y retenciones pendientes / coste de personal medio mensual = ${eur(sp)} / ${eur(md)} = ${pctTxt(div(sp, md))}`,
         tablas:[tCtas("Pendiente de pago (cuentas 476 y 4751)", ES.pers, -1),
@@ -236,7 +250,7 @@ export function capexMeses(hip){
 export function motor(R, Y, pyg, hipIn){
   const sug = sugerencias(R), H = {}; for (const x of HIP) H[x.k] = aplicada(hipIn, sug, x.k) ?? 0;
   const capexM = capexMeses(hipIn).meses;
-  const iva = H.iva_pct / 100, nac = H.ventas_nac_pct / 100, gi = H.gastos_iva_pct / 100, gc = H.compras_iva_pct / 100;
+  const iva = H.iva_pct / 100, nac = H.ventas_nac_pct / 100, gi = H.gastos_iva_pct / 100, gc = H.compras_iva_pct / 100, gp = (H.personal_iva_pct || 0) / 100;
   const L = k => pyg[k] || Array(12).fill(0);
   // Apertura: saldos del último mes cerrado; el resultado (cuentas 6 y 7 y 129) pasa a reservas o a resultados negativos
   const S0 = new Map(); for (const [c, a] of R.B.acu) if (Math.abs(a[R.h]) >= 0.005) S0.set(c, a[R.h]);
@@ -292,13 +306,14 @@ export function motor(R, Y, pyg, hipIn){
     f.pagosAcr = -(ext + sopG - (acrN - acr)); Object.assign(f.d, { acE:E, acG:G, acIva:-sopG, acVar:acrN - acr }); acr = acrN;
     // Personal: lo del mes menos lo que queda pendiente (Seguridad Social y retenciones) más lo pendiente del mes anterior
     const cp = -(Dd + F), persN = cp * H.pers_dif_pct / 100;
-    f.pagosPers = -(cp - (persN - pers)); Object.assign(f.d, { peD:Dd, peF:F, peVar:persN - pers }); pers = persN;
+    const sopP = cp * gp * iva;
+    f.pagosPers = -(cp + sopP - (persN - pers)); Object.assign(f.d, { peD:Dd, peF:F, peIva:-sopP, peVar:persN - pers }); pers = persN;
     // Inversiones (con IVA) y trabajos para el inmovilizado
     const capex = capexM[i], sopK = capex * iva; f.capex = -(capex + sopK); capexCum += capex; hCum += Hh; amCum += I;
     // IVA: la liquidación del mes anterior se paga este mes; si sale a compensar, se arrastra
     let pagoIva = 0, arrastre = 0; if (ivaPend > 0) pagoIva = ivaPend; else arrastre = ivaPend;
     f.iva = -pagoIva; Object.assign(f.d, { ivaLiq:ivaLiqAnt, kCap:-capex, kIva:-sopK });
-    ivaPend = rep - sopC - sopG - sopK + arrastre; ivaLiqAnt = { rep, sop:-(sopC + sopG + sopK), arr:arrastre, total:ivaPend };
+    ivaPend = rep - sopC - sopG - sopK - sopP + arrastre; ivaLiqAnt = { rep, sop:-(sopC + sopG + sopK + sopP), arr:arrastre, total:ivaPend };
     // Impuesto del año anterior: en julio
     f.is = i === 6 ? -is0 : 0;
     // Otros ingresos y extraordinarios: al contado
@@ -344,7 +359,7 @@ export function motor(R, Y, pyg, hipIn){
     // Control: la suma de saldos (debe − haber) tiene que ser cero
     let cuadre = 0; for (const v of s.values()) cuadre += v;
     meses.push({ i, s, imp, f, J, L:Lm, bai, cuadre, circ, caja, cli, exi, prov, acr, ventasIva, compras: compras + sopC, ext: ext + sopG, bCli, bProv, bAcr, bExi:consumoMedio,
-      x:{ mv:{ v:ult.v, cm:ult.cm, ex:ult.ex }, A, nac, iva, gi, gc, consumo, compras, sopC, sopG, sopK, ext, rep, arrastre, pagoIva, ivaPend, cp, persN:pers, capexCum, hCum, amCum, baiCum, isAcum:isNuevo, intC, circIni:circ - dCirc, dCirc,
+      x:{ mv:{ v:ult.v, cm:ult.cm, ex:ult.ex }, A, nac, iva, gi, gc, gp, consumo, compras, sopC, sopG, sopK, sopP, ext, rep, arrastre, pagoIva, ivaPend, cp, persN:pers, capexCum, hCum, amCum, baiCum, isAcum:isNuevo, intC, circIni:circ - dCirc, dCirc,
         ops:ops.map(o => ({ op:o.op, lp:o.lp, cp:o.cp, tot:o.tot, c12:Math.min(o.tot, venc12(o, i)) })) } });
   }
   let cuadre0 = 0; for (const v of S0.values()) cuadre0 += v;
@@ -445,7 +460,7 @@ function explicaSaldo(M, c, i){
   if (c === M.aCaja) return { formula:[`Tesorería a fin de mes = tesorería al inicio + excedente o necesidad del mes + disposición de circulante = ${eur(m.f.cajaIni)} + ${eur(m.f.necesidad)} + ${eur(m.f.circulante)} = ${eur(m.f.cajaFin)}`,
       `Saldo de la cuenta = ${eur(vIni)} + (${eur(m.f.cajaFin)} − ${eur(M.caja0)}) = ${eur(v)}`], nota:"El detalle del excedente o necesidad está en la vista Tesorería (pincha en sus importes)." };
   if (c === "476000000") return { formula:[`Pendiente de pago (S. Social y retenciones) = coste de personal del mes × % pendiente = ${eur(x.cp)} × ${num(H.pers_dif_pct, 1)} % = ${eur(x.persN)}`] };
-  if (c === "475000000" || c === "470000000") return { formula:[`IVA del mes = repercutido − soportado de compras − soportado de gastos − soportado de inversiones + a compensar de meses anteriores = ${eur(x.rep)} − ${eur(x.sopC)} − ${eur(x.sopG)} − ${eur(x.sopK)} + ${eur(x.arrastre)} = ${eur(x.ivaPend)}`,
+  if (c === "475000000" || c === "470000000") return { formula:[`IVA del mes = repercutido − soportado de compras − de gastos − de inversiones − de personal (ETT) + a compensar de meses anteriores = ${eur(x.rep)} − ${eur(x.sopC)} − ${eur(x.sopG)} − ${eur(x.sopK)} − ${eur(x.sopP || 0)} + ${eur(x.arrastre)} = ${eur(x.ivaPend)}`,
       x.ivaPend > 0 ? "Sale a pagar: va a la 475 y se paga el mes siguiente." : "Sale a compensar: va a la 470 y se descuenta en la siguiente liquidación."] };
   if (c === "475200099") return { formula:[`Impuesto sobre beneficios del año = resultado antes de impuestos acumulado (si es positivo) × tipo = ${eur(Math.max(0, x.baiCum))} × ${num(H.is_pct, 1)} % = ${eur(x.isAcum)}`] };
   if (c === "213000099") return { formula:[`Inversiones acumuladas del año = capex acumulado + trabajos para el inmovilizado acumulados = ${eur(x.capexCum)} + ${eur(x.hCum)} = ${eur(v)}`] };
@@ -671,6 +686,7 @@ function vistaTes(box, M, Y, R, nodos){
   fila("per", 1, "Pagos de personal (nóminas, S. Social y retenciones)", tot(F("pagosPers")));
   letra("D", "per|d", 2, "D. Personal directo del mes");
   letra("F", "per|f", 2, "F. Personal de estructura del mes");
+  fila("per|i", 2, ivaTxt("soportado de las facturas de personal (ETT)"), tot(Dk("peIva")), "cie-lin");
   fila("per|v", 2, "+ Aumento de lo pendiente (S. Social y retenciones que se pagan el mes siguiente)", tot(Dk("peVar")), "cie-lin");
   fila("iva", 1, "Liquidaciones de IVA", tot(F("iva")));
   const liq = M.meses.map(m => m.f.d.ivaLiq), ap = liq.map(x => x && x.apertura ? -Math.max(0, x.total) : 0);
@@ -713,6 +729,7 @@ function vistaTes(box, M, Y, R, nodos){
     "pro|v": j => { const m = mm(j), ini = m.prov - m.f.d.prVar, md = med("cm", "Compras con IVA", j); return { formula:[`Saldo de proveedores a fin de mes = compras con IVA medias de 3 meses × días de pago / 30 = ${eur(md.t)} × ${dd(H.dias_prov)} / 30 = ${eur(m.prov)}`, saldoTxt("proveedores", ini, m.prov, 1)], filas:md.filas }; },
     "acr|i": j => { const x = mm(j).x; return { formula:[`IVA soportado = (coste de ventas + otros gastos) × % de gastos con IVA × IVA = ${eur(x.ext)} × ${dd(x.gi * 100, 1)} % × ${dd(x.iva * 100)} % = ${eur(x.sopG)}`] }; },
     "acr|v": j => { const m = mm(j), ini = m.acr - m.f.d.acVar, md = med("ex", "Gastos con IVA", j); return { formula:[`Saldo de acreedores a fin de mes = gastos con IVA medios de 3 meses × días de pago / 30 = ${eur(md.t)} × ${dd(H.dias_acr)} / 30 = ${eur(m.acr)}`, saldoTxt("acreedores", ini, m.acr, 1)], filas:md.filas }; },
+    "per|i": j => { const x = mm(j).x; return { formula:[`IVA de ETT = coste de personal × % facturado con IVA × IVA = ${eur(x.cp)} × ${dd(x.gp * 100, 1)} % × ${dd(x.iva * 100)} % = ${eur(x.sopP)}`] }; },
     "per|v": j => { const x = mm(j).x, ini = x.persN - mm(j).f.d.peVar; return { formula:[`Pendiente a fin de mes = coste de personal × % pendiente = ${eur(x.cp)} × ${dd(H.pers_dif_pct, 1)} % = ${eur(x.persN)}`, saldoTxt("pendiente de personal", ini, x.persN, 1)] }; },
     "iva|ap": j => ({ formula:[`IVA pendiente en la apertura (472, 477, 470 y 475) = ${eur(M.P0.ivaPend0)}: se paga en enero si sale a pagar.`] }),
     "iva|r": j => { const l = mm(j).f.d.ivaLiq; return l && !l.apertura ? { formula:[`IVA repercutido de ${MESL[j - 1]} = ${eur(l.rep)}; se paga en ${MESL[j]}`] } : null; },
