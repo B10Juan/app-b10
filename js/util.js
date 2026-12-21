@@ -118,9 +118,10 @@ export async function saveXlsx(wb, name){
 
 // Exporta a Excel las tablas que se están viendo dentro de «box» (una hoja por tabla).
 // Convierte a número los importes con formato español (1.234,56), los porcentajes y las fechas dd/mm/aaaa.
-export function exportarVista(box, nombre){
+// opts: { wb, usados, prefijo } para juntar varias vistas en un mismo libro (entonces no lo descarga)
+export function exportarVista(box, nombre, opts = {}){
   const tablas = [...box.querySelectorAll("table")].filter(t => t.offsetParent !== null);
-  if (!tablas.length){ toast("No hay ninguna tabla en esta vista"); return; }
+  if (!tablas.length){ if (!opts.wb) toast("No hay ninguna tabla en esta vista"); return; }
   const valor = td => {
     const sel = td.querySelector("select"); if (sel) return sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text.replace(/^—$/, "") : "";
     if (td.dataset.xv != null) return td.dataset.xv === "" ? "" : { n:+td.dataset.xv };   // valor numérico explícito para exportar
@@ -134,7 +135,7 @@ export function exportarVista(box, nombre){
     if (/^[+-]?\d+(\.\d{3})*(,\d+)? %$/.test(t)) return { n: +t.replace(" %", "").replace(/\./g, "").replace(",", ".") / 100, z: "0.0%" };
     return t;
   };
-  const wb = XLSX.utils.book_new(), usados = new Set();
+  const wb = opts.wb || XLSX.utils.book_new(), usados = opts.usados || new Set();
   tablas.forEach((t, i) => {
     const filas = [], tipos = [];
     const ocup = [];   // celdas que ocupan filas de abajo (rowSpan): [fila relativa] → Set de columnas
@@ -158,9 +159,11 @@ export function exportarVista(box, nombre){
     const anchos = []; for (const f of aoa) f.forEach((v, c) => { const l = String(v ?? "").length; anchos[c] = Math.min(45, Math.max(anchos[c] || 6, l + 2)); }); ws["!cols"] = anchos.map(w => ({ wch:w }));
     // nombre de hoja: el título que tenga encima la tabla
     let tit = ""; let n = t.closest(".tblwrap") || t; while (n && n !== box && !tit){ let p = n.previousElementSibling; while (p && !tit){ if (/^H[1-4]$/.test(p.tagName)) tit = p.textContent; p = p.previousElementSibling; } n = n.parentElement; }
+    if (opts.prefijo) tit = tit && tablas.length > 1 ? `${opts.prefijo} · ${tit}` : opts.prefijo + (tablas.length > 1 ? ` ${i + 1}` : "");
     let base = (tit || (tablas.length > 1 ? `${nombre} ${i + 1}` : nombre)).replace(/[\[\]:*?\/\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 28) || "Hoja", nm = base, k = 2;
     while (usados.has(nm.toLowerCase())) nm = `${base.slice(0, 26)} ${k++}`; usados.add(nm.toLowerCase());
     XLSX.utils.book_append_sheet(wb, ws, nm);
   });
-  saveXlsx(wb, `${safe(nombre)}_${stamp()}.xlsx`);
+  if (!opts.wb) saveXlsx(wb, `${safe(nombre)}_${stamp()}.xlsx`);
 }
+export function guardarLibro(wb, nombre){ saveXlsx(wb, `${safe(nombre)}_${stamp()}.xlsx`); }
