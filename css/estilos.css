@@ -2086,6 +2086,16 @@ dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items
 .pto .tbl.pto-bal th,.pto .tbl.pto-hip th,.pto .tbl.pto-capex th{white-space:nowrap;max-width:none}
 .pto .tbl.pto-bal td.n,.pto .tbl.pto-bal th.n{min-width:92px}
 .pto .tbl.pto-bal td.pto-rojo{color:var(--red);font-weight:600}
+.pto .tbl.pto-bal td.pto-ed0{cursor:pointer}
+.pto .tbl.pto-bal td.pto-calc{cursor:pointer}
+.pto .tbl.pto-bal td.pto-calc:hover{text-decoration:underline dotted}
+.pto .tbl.pto-bal td.pto-ed0:hover{outline:1px dashed var(--ink-3);outline-offset:-3px}
+.pto .tbl.pto-bal td.pto-aj{color:#1f4fbf;font-weight:600}
+.pto .tbl.pto-bal td input{width:100%;box-sizing:border-box;text-align:right;font:inherit;padding:1px 4px}
+.pto .pto-ap{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 10px;font-size:13px}
+.pto .pto-ap .pto-rojo{color:var(--red);font-weight:600}
+.pto .pto-ap-add{display:inline-flex;gap:6px;margin-left:auto}
+.pto .pto-ap-add input{width:170px}
 .pto .tbl.pto-hip td.pto-como{font-size:12.5px;color:var(--ink-2);min-width:420px;white-space:normal}
 .pto .tbl.pto-hip td.pto-u{white-space:nowrap;color:var(--ink-2)}
 .pto .tbl.pto-hip input.pto-sug{color:var(--ink-3)}
@@ -2098,3 +2108,8 @@ dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items
 .pto .pto-capex-h{display:flex;align-items:center;gap:12px}
 .pto .tblwrap.pto-capex-w{display:inline-block;max-width:100%}
 .pto .tbl.pto-capex input.pin{width:84px}
+
+#dlgPtoExp{max-width:min(560px,96vw)}
+#dlgPtoExp .pto-exp{display:grid;grid-template-columns:1fr;gap:4px;margin:6px 0 12px 22px}
+#dlgPtoExp label{display:flex;align-items:center;gap:6px;cursor:pointer}
+#dlgPtoExp .pto-exp-todos{font-weight:600;margin-top:6px}
