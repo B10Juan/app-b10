@@ -272,11 +272,27 @@ export function tabRF(box, Y, H, ctx){
   // que Presupuestos y Proyecciones lo puedan usar como apertura (eligiendo el rolling forecast)
   const pygRF = {}; for (const L of LET){ const a = X.m.get("G|" + GN(L)) || z13(); pygRF[L] = Array.from({ length:12 }, (_, i) => a[i + 1] || 0); }
   const guardarHip = patch => guardar(Y, id, { ...d, bal:{ ...(d.bal || {}), ...patch } });
-  if (H < 12 && ed){ const MB = motorRF(Y, H, pygRF, d.bal || {}); if (MB) guardarCierre31(Y, id, d, MB, ptos); }
+  // «Guardar cambios»: fija el balance previsto a 31/12 que usan Presupuestos y Proyecciones (no se guarda solo)
+  if (H < 12){
+    const MB = motorRF(Y, H, pygRF, d.bal || {}), sal = MB ? saldos31(MB) : null, c31 = d.cierre31;
+    const igual = !!(c31 && sal && JSON.stringify(c31.saldos) === JSON.stringify(sal) && c31.H === MB.i0);
+    const fecha = c31 && c31.calculado ? new Date(c31.calculado).toLocaleString("es-ES", { day:"2-digit", month:"2-digit", year:"2-digit", hour:"2-digit", minute:"2-digit" }) : null;
+    const fg = el("div","fld cie-rfsave"), b = el("button","btn", R.guardando31 ? "Guardando…" : igual ? "Guardado ✓" : "Guardar cambios"); b.type = "button";
+    b.classList.toggle("pend", !igual); b.disabled = !ed || !sal || igual || !!R.guardando31;
+    b.title = !ed ? "Necesitas permiso de edición en Cierres" : "Fija este rolling forecast (su balance previsto a 31/12) para que Presupuestos y Proyecciones lo usen como balance de partida";
+    b.addEventListener("click", async () => {
+      const p = ptos.find(x => x.id === id); R.guardando31 = true; render();
+      try { await guardar(Y, id, { ...d, cierre31:{ H:MB.i0, modo:R.modo, presupuesto: p ? p.nombre : null, saldos:sal, calculado:new Date().toISOString() } }); }
+      finally { R.guardando31 = false; render(); }
+      if (!R.datErr) toast("Rolling forecast guardado: Presupuestos y Proyecciones ya lo pueden usar como balance de partida.");
+    });
+    fg.append(el("span", null, !c31 ? "Sin guardar para Presupuestos" : igual ? `Guardado el ${fecha}` : c31.H !== MB.i0 ? `Guardado con real hasta ${MESES_L[(c31.H || 1) - 1]}: hay cierres nuevos` : `Cambios sin guardar (guardado el ${fecha})`), b);
+    ctl.insertBefore(fg, acc);
+  }
   if (R.ver === "bal"){
     if (H >= 12) return;
     tabBalanceRF(box, { Y, H, pyg:pygRF, hip:d.bal || {}, guardarHip, puedeEd:ed });
-    box.append(el("p","hint", `La cuenta de resultados es la del rolling forecast ${R.modo === "ppto" ? "sobre presupuesto" : "con datos actuales"} (vista «Cuenta de resultados»). El balance previsto a 31/12 se guarda con este rolling forecast: en Presupuestos y Proyecciones › Balance y tesorería se puede elegir como balance de partida.`));
+    box.append(el("p","hint", `La cuenta de resultados es la del rolling forecast ${R.modo === "ppto" ? "sobre presupuesto" : "con datos actuales"} (vista «Cuenta de resultados»). Con «Guardar cambios» se fija su balance previsto a 31/12: en Presupuestos y Proyecciones › Balance y tesorería se puede elegir como balance de partida (usan lo último guardado).`));
     return;
   }
   const totX = (d0, h) => calcColumna(g => suma(X.m.get("G|" + g), d0, h));
@@ -489,12 +505,8 @@ function dlgFin(ctx, Y, H, T, F){
   dlg.showModal();
 }
 
-// Guarda el balance previsto a 31/12 (saldos por cuenta) en el rolling forecast si ha cambiado
-function guardarCierre31(Y, id, d, M, ptos){
+// Balance previsto a 31/12 (saldos por cuenta, redondeados) del rolling forecast
+function saldos31(M){
   const s = M.meses[M.meses.length - 1].s, sal = {}; for (const [c, v] of [...s].sort((a, b) => a[0] < b[0] ? -1 : 1)) if (Math.abs(v) >= 0.005) sal[c] = Math.round(v * 100) / 100;
-  const js = JSON.stringify(sal), k = `${Y}|${R.modo}|${id}`;
-  if (d.cierre31 && JSON.stringify(d.cierre31.saldos) === js) return;
-  if (R.snap.get(k) === js) return; R.snap.set(k, js);   // un intento por cambio (evita bucles si no se puede guardar)
-  const p = (ptos || []).find(x => x.id === id);
-  guardar(Y, id, { ...d, cierre31:{ H:M.i0, modo:R.modo, presupuesto: p ? p.nombre : null, saldos:sal, calculado:new Date().toISOString() } });
+  return sal;
 }

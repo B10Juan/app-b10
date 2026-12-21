@@ -548,12 +548,13 @@ export function tabBalance(box, ctx){
   { // Selector de la apertura
     const ca = el("div","ctrl pto-ap-sel"), sel = el("select"); sel.dataset.k = "pto-aprf";
     sel.append(new Option(`Último cierre (${MESL[h - 1]} ${Y0})`, ""));
-    for (const x of rfs) sel.append(new Option(`Rolling forecast ${x.modo === "ppto" ? "sobre presupuesto" : "con datos actuales"}${x.c31.presupuesto ? ` · ${x.c31.presupuesto}` : ""} (31/12/${Y0})`, `${x.modo}|${x.presupuesto_id}`));
+    for (const x of rfs) sel.append(new Option(`Rolling forecast ${x.modo === "ppto" ? "sobre presupuesto" : "con datos actuales"}${x.c31.presupuesto ? ` · ${x.c31.presupuesto}` : ""} (31/12/${Y0}, guardado ${x.c31.calculado ? new Date(x.c31.calculado).toLocaleDateString("es-ES") : ""})`, `${x.modo}|${x.presupuesto_id}`));
     sel.value = rfSel ? hip.apertura_rf : ""; sel.disabled = !ctx.puedeEd || !rfs.length;
-    sel.title = rfs.length ? "Balance del que parte el presupuesto: el del último cierre o el previsto a 31/12 de un rolling forecast de Finanzas › Cierres internos" : `No hay rolling forecast de ${Y0} con balance guardado (se guarda al abrir su vista «Balance y tesorería» en Cierres internos)`;
+    sel.title = rfs.length ? "Balance del que parte el presupuesto: el del último cierre o el previsto a 31/12 de un rolling forecast de Finanzas › Cierres internos" : `No hay rolling forecast de ${Y0} con balance guardado (se fija con «Guardar cambios» en Finanzas › Cierres internos › Rolling forecast)`;
     sel.addEventListener("change", () => ctx.guardarHip({ apertura_rf: sel.value || null }));
     const fa = el("div","fld"); fa.append(el("span",null,"Balance de partida (apertura)"), sel); ca.append(fa); box.append(ca);
     if (hip.apertura_rf && !rfSel) box.append(el("p","cie-aviso","El rolling forecast elegido como apertura ya no tiene balance guardado: se usa el último cierre."));
+    if (rfSel && (rfSel.c31.H || 0) < h) box.append(el("p","cie-aviso",`El rolling forecast elegido se guardó con real hasta ${MESL[(rfSel.c31.H || 1) - 1]} y ya está cargado ${MESL[h - 1]}: ábrelo en Finanzas › Cierres internos › Rolling forecast y pulsa «Guardar cambios» para actualizarlo.`));
   }
   box.append(el("p","hint pto-bal-ref", `Balance de partida: ${apLab}${!rfSel && R.fichero ? ` (${R.fichero})` : ""}${!rfSel && h < 12 ? `. Mientras no se cargue diciembre de ${Y0}, se toma como si fuera el 31/12/${Y0}; al cargarlo se actualiza solo` : ""}. El resultado de ${Y0} pasa a ${M.resAnt > 0 ? "resultados negativos de ejercicios anteriores" : "reservas"}.`));
   for (const a of M.avisos) box.append(el("p","cie-aviso", a));

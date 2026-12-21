@@ -2146,3 +2146,8 @@ body:has(.cie-full){overflow:hidden}
 .cie-rfhip .cie-rfhtog{margin-right:-6px}
 .cie-rfhip.cie-rfoculta{padding-top:10px;padding-bottom:10px}
 .cie-rfhip.cie-rfoculta .pto-dbar{margin-top:0}
+/* Rolling forecast: «Guardar cambios» (fija el balance a 31/12 para Presupuestos) */
+.cie .cie-rfsave .btn{height:36px;min-width:150px}
+.cie .cie-rfsave .btn.pend{background:#1b3a6b;border-color:#1b3a6b;color:#fff;font-weight:600}
+.cie .cie-rfsave .btn.pend:hover:not(:disabled){filter:brightness(1.15)}
+.cie .cie-rfsave .btn:disabled:not(.pend){opacity:1;color:var(--arrive);border-color:var(--arrive)}
