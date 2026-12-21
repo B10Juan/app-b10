@@ -78,11 +78,11 @@ function prestamosMes(Y){
 // CIRCULANTE por el resto (pólizas, descuento, confirming, comisiones…), sacado de los últimos 3 meses cerrados para recoger
 // los cambios recientes de tipos y condiciones; lo demás del grupo J (ingresos financieros, diferencias de cambio) con su
 // media de esos 3 meses. Circulante = cuentas con «Tipo Deuda» Circulante, sin las cuentas de los préstamos y leasing de
-// Financiación (p. ej. su parte a corto plazo), las de arrendamiento financiero ni las que se llaman «préstamo». Deuda de circulante prevista = la del último cierre.
+// Financiación (p. ej. su parte a corto plazo) ni las de arrendamiento financiero (la financiación de impuestos sí es circulante). Deuda de circulante prevista = la del último cierre.
 function finSugerido(ctx, Y, H, P){
   const B = ctx.bal(Y), g = GN("J"), n = Math.min(3, H), d0 = H - n + 1;
   const dePrest = new Set(((R.fin && R.fin.ops) || []).flatMap(o => o.cuentas || []));
-  const esCirc = c => { const k = ctx.cta(Y, c); return (k.deuda1 || "").trim() === "Circulante" && !dePrest.has(c) && !/arrendamiento financiero/i.test(k.n4 || "") && !/pr[eé]stamo/i.test(`${k.nombre || ""} ${k.deuda2 || ""}`); };
+  const esCirc = c => { const k = ctx.cta(Y, c); return (k.deuda1 || "").trim() === "Circulante" && !dePrest.has(c) && !/arrendamiento financiero/i.test(k.n4 || ""); };
   const deuda = z13(); let nCtas = 0; if (B) for (const [c, acu] of B.acu) if (esCirc(c)){ nCtas++; for (let i = 0; i <= 12; i++) deuda[i] -= acu[i] || 0; }
   const ctas = [...P.cta].filter(([, x]) => x.g1 === g).map(([c]) => c), gfC = ctas.filter(c => /^66/.test(c) && !/^668/.test(c) && !/^662[012]/.test(c));   // sin diferencias de cambio ni intereses de deudas con grupo, asociadas y vinculadas (van con su media, como los ingresos financieros)
   const gf = z13(), jr = P.m.get("G|" + g) || z13();
@@ -391,7 +391,7 @@ function dlgFin(ctx, Y, H, T, F){
     + `Gastos financieros bancarios ${T.periodo} (cuentas 66 sin diferencias de cambio 668 ni intereses de deudas con grupo, asociadas y vinculadas 6620-6622): ${eur(T.GF)} € − intereses de los préstamos según sus cuadros: ${eur(T.IP)} € = ${eur(T.GF - T.IP)} € de resto; ÷ ${T.n} meses ÷ deuda de circulante media ${eur(T.Dm)} € = ${pct2(T.r * 100)} al mes (≈ ${pct2(T.r * 1200)} anual). `
     + `Cada mes previsto: intereses de los préstamos de su cuadro + ese % × la deuda de circulante (la del último cierre) `
     + `+ lo demás del grupo J (ingresos financieros, diferencias de cambio, intereses con grupo y vinculadas…) con su media de ${T.periodo}: ${eur(T.resto)} € al mes. `
-    + `Circulante: ${T.nCtas} cuentas con «Tipo Deuda» Circulante, sin las cuentas de los préstamos y leasing de Financiación (también su parte a corto plazo), las de arrendamiento financiero ni las que se llaman «préstamo». `
+    + `Circulante: ${T.nCtas} cuentas con «Tipo Deuda» Circulante, sin las cuentas de los préstamos y leasing de Financiación (también su parte a corto plazo) ni las de arrendamiento financiero; la financiación de impuestos cuenta como circulante. `
     + (T.sinCuadros ? "No hay préstamos en Financiación: los intereses de préstamos van a 0 y todo sale del %." : "Préstamos y leasing de Finanzas › Tesorería › Financiación que están como deuda en contabilidad.")));
   dlg.showModal();
 }
