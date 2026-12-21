@@ -244,6 +244,7 @@ export function motor(R, Y, pyg, hipIn){
   const hv = { v:ult2("A").map(x => x * (1 + nac * iva)), co:ult2("consumo"), cm:ult2("compras").map(x => x * (1 + gi * iva)), ex:ult2("ext").map(x => x * (1 + gi * iva)) };
   const media3 = (k, x) => { hv[k].push(x); const a = hv[k].slice(-3); return a.reduce((s, y) => s + y, 0) / a.length; };
   const consumoMedio = -L("C").reduce((s, x) => s + (x || 0), 0) / 12;   // existencias objetivo sobre el consumo medio del año
+  let ivaLiqAnt = { apertura:true, total:ivaPend0 };   // lo que se liquida en enero: el IVA pendiente de la apertura
   const meses = []; let cli = cli0, exi = exi0, prov = prov0, acr = acr0, pers = pers0, ivaPend = ivaPend0, isNuevo = 0, caja = caja0, circ = circ0;
   let capexCum = 0, hCum = 0, amCum = 0, baiCum = 0; const P = {};   // PyG acumulada por cuenta de previsión
   const addP = (c, v) => { P[c] = (P[c] || 0) + v; };
@@ -253,29 +254,31 @@ export function motor(R, Y, pyg, hipIn){
     const f = {};
     // Ventas y cobros
     const ventasIva = A * (1 + nac * iva), rep = A * nac * iva, cliN = media3("v", ventasIva) * H.dias_cobro / 30;
-    f.cobros = ventasIva - (cliN - cli); cli = cliN;
+    f.cobros = ventasIva - (cliN - cli); f.d = { cobA:A, cobIva:rep, cobVar:-(cliN - cli), cliIni:cli, cliFin:cliN }; cli = cliN;
     // Existencias, compras y pagos a proveedores
     const consumo = -C, exiN = consumoMedio * H.dias_exist / 30, compras = consumo + exiN - exi; exi = exiN;
     const sopC = compras * gi * iva, provN = media3("cm", compras + sopC) * H.dias_prov / 30;
-    f.pagosProv = -(compras + sopC - (provN - prov)); prov = provN;
+    f.pagosProv = -(compras + sopC - (provN - prov)); Object.assign(f.d, { prCons:-consumo, prExi:-(compras - consumo), prIva:-sopC, prVar:provN - prov }); prov = provN;
     // Coste de ventas y otros gastos de explotación (acreedores)
     const ext = -(E + G), sopG = ext * gi * iva, acrN = media3("ex", ext + sopG) * H.dias_acr / 30;
-    f.pagosAcr = -(ext + sopG - (acrN - acr)); acr = acrN;
+    f.pagosAcr = -(ext + sopG - (acrN - acr)); Object.assign(f.d, { acE:E, acG:G, acIva:-sopG, acVar:acrN - acr }); acr = acrN;
     // Personal: lo del mes menos lo que queda pendiente (Seguridad Social y retenciones) más lo pendiente del mes anterior
     const cp = -(Dd + F), persN = cp * H.pers_dif_pct / 100;
-    f.pagosPers = -(cp - (persN - pers)); pers = persN;
+    f.pagosPers = -(cp - (persN - pers)); Object.assign(f.d, { peD:Dd, peF:F, peVar:persN - pers }); pers = persN;
     // Inversiones (con IVA) y trabajos para el inmovilizado
     const capex = capexM[i], sopK = capex * iva; f.capex = -(capex + sopK); capexCum += capex; hCum += Hh; amCum += I;
     // IVA: la liquidación del mes anterior se paga este mes; si sale a compensar, se arrastra
     let pagoIva = 0, arrastre = 0; if (ivaPend > 0) pagoIva = ivaPend; else arrastre = ivaPend;
-    f.iva = -pagoIva; ivaPend = rep - sopC - sopG - sopK + arrastre;
+    f.iva = -pagoIva; Object.assign(f.d, { ivaLiq:ivaLiqAnt, kCap:-capex, kIva:-sopK });
+    ivaPend = rep - sopC - sopG - sopK + arrastre; ivaLiqAnt = { rep, sop:-(sopC + sopG + sopK), arr:arrastre, total:ivaPend };
     // Impuesto del año anterior: en julio
     f.is = i === 6 ? -is0 : 0;
     // Otros ingresos y extraordinarios: al contado
     f.otros = Bi + K;
     // Financieros: intereses de los préstamos según sus cuadros y coste del circulante sobre el dispuesto del mes anterior
     let intP = 0, capP = 0;
-    for (const o of ops){ let c2 = 0; for (const r of o.filas) if (enMes(r, i)){ intP += r.int || 0; c2 += +r.capital || 0; } c2 = Math.min(o.tot, c2); o.tot -= c2; capP += c2; }
+    f.d.ops = [];
+    for (const o of ops){ let c2 = 0, i2 = 0; for (const r of o.filas) if (enMes(r, i)){ i2 += r.int || 0; c2 += +r.capital || 0; } c2 = Math.min(o.tot, c2); o.tot -= c2; capP += c2; intP += i2; f.d.ops.push({ id:o.op.id, nombre:o.op.nombre, int:-i2, cap:-c2 }); }
     const intC = Math.max(0, circ) * H.coste_circ_pct / 100 / 12, J = -(intP + intC);
     f.intereses = J; f.intP = -intP; f.intC = -intC;
     f.prestamos = -capP;
@@ -402,7 +405,7 @@ export function tabBalance(box, ctx){
   const colsM = [{ lab:`Apert.`, cls:"cie-acu" }, ...MES.map(m => ({ lab:`${m} ${String(Y).slice(2)}` }))];
   if (S.vista === "hip") vistaHip(box, ctx, M, R);
   else if (S.vista === "bal") vistaBal(box, M, colsM);
-  else if (S.vista === "tes") vistaTes(box, M, Y, R);
+  else if (S.vista === "tes") vistaTes(box, M, Y, R, ctx.nodos);
   else if (S.vista === "eoaf") vistaEoaf(box, M, Y);
   else vistaRat(box, M, Y, ctx.pyg, R);
 }
@@ -494,33 +497,67 @@ function vistaBal(box, M, colsM){
   box.append(el("p","hint","Mismo balance según el PGC que Finanzas › Cierres. Apertura = último cierre del año anterior con su resultado pasado a reservas. Las cuentas «(previsión)» recogen lo que mueve el presupuesto: clientes, existencias, proveedores y acreedores se recalculan con los días de las hipótesis; los préstamos bajan según su cuadro (con el corto plazo = lo que vence en los 12 meses siguientes); las líneas de circulante cuadran la tesorería; el resto de cuentas se mantiene como en la apertura."));
 }
 
-function vistaTes(box, M, Y, R){
-  const F = k => M.meses.map(m => m.f[k]), tot = a => [...a, a.reduce((x, y) => x + (y || 0), 0)];
+function vistaTes(box, M, Y, R, nodos){
+  const F = k => M.meses.map(m => m.f[k]), Dk = k => M.meses.map(m => m.f.d[k] || 0), tot = a => [...a, a.reduce((x, y) => x + (y || 0), 0)];
   const cols = [...MES.map(m => ({ lab:`${m} ${String(Y).slice(2)}` })), { lab:`Total ${Y}`, cls:"cie-acu" }];
-  const filas = [
-    { key:"t|exp", niv:0, lab:"Flujo de explotación", vals:tot(F("explotacion")), cls:"wk" },
-    { key:"t|cob", niv:1, lab:"Cobros de clientes", vals:tot(F("cobros")) },
-    { key:"t|otr", niv:1, lab:"Otros ingresos y extraordinarios", vals:tot(F("otros")) },
-    { key:"t|pro", niv:1, lab:"Pagos a proveedores", vals:tot(F("pagosProv")) },
-    { key:"t|acr", niv:1, lab:"Pagos a acreedores (servicios y otros gastos)", vals:tot(F("pagosAcr")) },
-    { key:"t|per", niv:1, lab:"Pagos de personal (nóminas, S. Social y retenciones)", vals:tot(F("pagosPers")) },
-    { key:"t|iva", niv:1, lab:"Liquidaciones de IVA", vals:tot(F("iva")) },
-    { key:"t|is", niv:1, lab:`Impuesto sobre beneficios de ${Y - 1}`, vals:tot(F("is")) },
-    { key:"t|inv", niv:0, lab:"Inversiones (capex con IVA)", vals:tot(F("capex")), cls:"wk" },
-    { key:"t|lib", niv:0, lab:"Flujo de caja libre", vals:tot(F("libre")), cls:"cie-calc" },
-    { key:"t|fin", niv:0, lab:"Financiación", vals:tot(M.meses.map(m => m.f.intereses + m.f.prestamos)), cls:"wk" },
-    { key:"t|int", niv:1, lab:"Intereses de préstamos (según sus cuadros)", vals:tot(F("intP")) },
-    { key:"t|inc", niv:1, lab:"Coste de las líneas de circulante", vals:tot(F("intC")) },
-    { key:"t|cap", niv:1, lab:"Cuotas de préstamos (capital)", vals:tot(F("prestamos")) },
-    { key:"t|nec", niv:0, lab:"Excedente (+) / necesidad (−) del mes", vals:tot(F("necesidad")), cls:"cie-calc", rojo: v => v < -0.5 },
-    { key:"t|cir", niv:0, lab:"Disposición (+) / devolución (−) de líneas de circulante", vals:tot(F("circulante")), cls:"wk" },
-    { key:"t|ci", niv:0, lab:"Tesorería al inicio", vals:[...F("cajaIni"), M.meses[0].f.cajaIni], cls:"cie-lin" },
-    { key:"t|cf", niv:0, lab:"Tesorería al final", vals:[...F("cajaFin"), M.meses[11].f.cajaFin], cls:"cie-calc" },
-    { key:"t|cd", niv:0, lab:"Circulante dispuesto a fin de mes", vals:[...F("circFin"), M.meses[11].f.circFin], cls:"cie-calc" },
-  ];
-  if (R.limPool) filas.push({ key:"t|lim", niv:0, lab:"Disponible en el pool (límite del CRM − dispuesto)", vals:[...M.meses.map(m => R.limPool - m.circ), R.limPool - M.meses[11].circ], cls:"cie-lin", rojo: v => v < -0.5 });
-  tabla(box, null, cols, filas, { lab0:"Tesorería previsional" });
-  box.append(el("p","hint", `Cobros = ventas con IVA menos el aumento del saldo de clientes; pagos = compras o gastos con IVA menos el aumento del saldo de proveedores o acreedores. El IVA del mes se liquida el mes siguiente (si sale a compensar, se arrastra). Gastos financieros = intereses de los préstamos según sus cuadros + coste del circulante sobre el dispuesto del mes anterior. Si la tesorería baja de la mínima se dispone de las líneas de circulante, y los excedentes las devuelven. Dispuesto de circulante en la apertura: ${eur(M.circ0)} €.`));
+  const filas = [], fila = (key, niv, lab, vals, cls, extra) => filas.push({ key:"t|" + key, niv, lab, vals, cls, ...(extra || {}) });
+  // Partidas de la cuenta de resultados del presupuesto (con su detalle hasta la cuenta o la persona), devengado del mes
+  const arbol = (n, key, niv) => { for (const h of n.hijos || []){ fila(key + "›" + h.lab, niv, h.lab, tot(h.meses), "cie-lin"); arbol(h, key + "›" + h.lab, niv + 1); } };
+  const letra = (L, key, niv, lab) => { const n = nodos && nodos[L]; if (!n) return; fila(key, niv, lab, tot(n.meses)); arbol(n, key, niv + 1); };
+  const ivaTxt = a => `IVA ${a}`;
+  fila("exp", 0, "Flujo de explotación", tot(F("explotacion")), "wk");
+  fila("cob", 1, "Cobros de clientes", tot(F("cobros")));
+  fila("cob|a", 2, "Cifra de negocio del mes", tot(Dk("cobA")), "cie-lin");
+  fila("cob|i", 2, ivaTxt("repercutido (ventas en España)"), tot(Dk("cobIva")), "cie-lin");
+  fila("cob|v", 2, "− Aumento del saldo de clientes (lo vendido que queda por cobrar)", tot(Dk("cobVar")), "cie-lin");
+  fila("cob|s", 3, "Saldo de clientes al final del mes", [...Dk("cliFin"), M.meses[11].f.d.cliFin], "cie-lin");
+  fila("otr", 1, "Otros ingresos y extraordinarios", tot(F("otros")));
+  fila("pro", 1, "Pagos a proveedores", tot(F("pagosProv")));
+  fila("pro|c", 2, "Consumo del mes", tot(Dk("prCons")), "cie-lin");
+  fila("pro|e", 2, "Variación de existencias (compras − consumo)", tot(Dk("prExi")), "cie-lin");
+  fila("pro|i", 2, ivaTxt("soportado de las compras"), tot(Dk("prIva")), "cie-lin");
+  fila("pro|v", 2, "+ Aumento del saldo de proveedores (lo comprado que queda por pagar)", tot(Dk("prVar")), "cie-lin");
+  fila("acr", 1, "Pagos a acreedores (servicios y otros gastos)", tot(F("pagosAcr")));
+  letra("E", "acr|e", 2, "E. Coste de ventas del mes");
+  letra("G", "acr|g", 2, "G. Otros gastos de explotación del mes");
+  fila("acr|i", 2, ivaTxt("soportado de los gastos"), tot(Dk("acIva")), "cie-lin");
+  fila("acr|v", 2, "+ Aumento del saldo de acreedores", tot(Dk("acVar")), "cie-lin");
+  fila("per", 1, "Pagos de personal (nóminas, S. Social y retenciones)", tot(F("pagosPers")));
+  letra("D", "per|d", 2, "D. Personal directo del mes");
+  letra("F", "per|f", 2, "F. Personal de estructura del mes");
+  fila("per|v", 2, "+ Aumento de lo pendiente (S. Social y retenciones que se pagan el mes siguiente)", tot(Dk("peVar")), "cie-lin");
+  fila("iva", 1, "Liquidaciones de IVA", tot(F("iva")));
+  const liq = M.meses.map(m => m.f.d.ivaLiq), ap = liq.map(x => x && x.apertura ? -Math.max(0, x.total) : 0);
+  if (ap.some(v => Math.abs(v) >= 0.5)) fila("iva|ap", 2, "IVA pendiente de la apertura (472, 477, 470 y 475 del cierre)", tot(ap), "cie-lin");
+  const pago = x => x && !x.apertura && x.total > 0;
+  fila("iva|r", 2, "IVA repercutido del mes anterior", tot(liq.map(x => pago(x) ? -x.rep : 0)), "cie-lin");
+  fila("iva|s", 2, "− IVA soportado del mes anterior", tot(liq.map(x => pago(x) ? -x.sop : 0)), "cie-lin");
+  fila("iva|c", 2, "− IVA a compensar de meses anteriores", tot(liq.map(x => pago(x) ? -x.arr : 0)), "cie-lin");
+  fila("is", 1, `Impuesto sobre beneficios de ${Y - 1}`, tot(F("is")));
+  fila("inv", 0, "Inversiones (capex con IVA)", tot(F("capex")), "wk");
+  fila("inv|c", 1, "Capex del mes", tot(Dk("kCap")), "cie-lin");
+  fila("inv|i", 1, ivaTxt("soportado de las inversiones"), tot(Dk("kIva")), "cie-lin");
+  fila("lib", 0, "Flujo de caja libre", tot(F("libre")), "cie-calc");
+  fila("fin", 0, "Financiación", tot(M.meses.map(m => m.f.intereses + m.f.prestamos)), "wk");
+  const ops = M.meses[0].f.d.ops || [], opV = (id, k) => M.meses.map(m => (m.f.d.ops.find(o => o.id === id) || {})[k] || 0);
+  fila("int", 1, "Intereses de préstamos (según sus cuadros)", tot(F("intP")));
+  for (const o of ops) fila("int|" + o.id, 2, o.nombre, tot(opV(o.id, "int")), "cie-lin");
+  fila("inc", 1, "Coste de las líneas de circulante", tot(F("intC")));
+  fila("inc|b", 2, `Dispuesto del mes anterior × ${num(M.H.coste_circ_pct, 2)} % / 12`, tot(F("intC")), "cie-lin");
+  fila("cap", 1, "Cuotas de préstamos (capital)", tot(F("prestamos")));
+  for (const o of ops) fila("cap|" + o.id, 2, o.nombre, tot(opV(o.id, "cap")), "cie-lin");
+  fila("nec", 0, "Excedente (+) / necesidad (−) del mes", tot(F("necesidad")), "cie-calc", { rojo: v => v < -0.5 });
+  fila("cir", 0, "Disposición (+) / devolución (−) de líneas de circulante", tot(F("circulante")), "wk");
+  fila("ci", 0, "Tesorería al inicio", [...F("cajaIni"), M.meses[0].f.cajaIni], "cie-lin");
+  fila("cf", 0, "Tesorería al final", [...F("cajaFin"), M.meses[11].f.cajaFin], "cie-calc");
+  fila("cd", 0, "Circulante dispuesto a fin de mes", [...F("circFin"), M.meses[11].f.circFin], "cie-calc");
+  if (R.limPool) fila("lim", 0, "Disponible en el pool (límite del CRM − dispuesto)", [...M.meses.map(m => R.limPool - m.circ), R.limPool - M.meses[11].circ], "cie-lin", { rojo: v => v < -0.5 });
+  // Fuera las filas de detalle sin importe
+  const vacia = r => r.vals.every(x => x == null || Math.abs(x) < 0.5);
+  const out = []; let quitado = null;
+  for (const r of filas){ if (quitado != null && r.niv > quitado) continue; quitado = null; if (r.niv > 0 && vacia(r)){ quitado = r.niv; continue; } out.push(r); }
+  tabla(box, null, cols, out, { lab0:"Tesorería previsional" });
+  box.append(el("p","hint", `Cada flujo se despliega en sus componentes: lo devengado en el mes (con el detalle de la cuenta de resultados del presupuesto hasta la cuenta o la persona), el IVA y la variación de los saldos de clientes, proveedores, acreedores y personal. Cobros = ventas con IVA menos el aumento del saldo de clientes; pagos = compras o gastos con IVA menos el aumento del saldo de proveedores o acreedores. El IVA del mes se liquida el mes siguiente (si sale a compensar, se arrastra). Gastos financieros = intereses de cada préstamo según su cuadro + coste del circulante sobre el dispuesto del mes anterior. Si la tesorería baja de la mínima se dispone de las líneas de circulante, y los excedentes las devuelven. Dispuesto de circulante en la apertura: ${eur(M.circ0)} €.`));
 }
 
 function filasEoaf(E, PER, M){
