@@ -1602,6 +1602,9 @@ async function cargarFichero(file, msg, inp){
     r = await fz().from("cierre_cargas").upsert({ anio, carga, fichero:file.name, hasta_mes:R.hasta, filas:A.length, inmueble_asientos:R.inmueble.asientos, inmueble_motivo:R.inmueble.motivo, avisos:R.avisos, cargado_en:new Date().toISOString() }); if (r.error) throw r.error;
     set("Borrando la carga anterior…");
     r = await fz().rpc("cierre_limpiar", { p_anio:anio }); if (r.error) console.warn(r.error);
+    // Facturas con IVA español por cuenta y mes (hipótesis de IVA de Balance y tesorería): se calculan una vez aquí y se guardan (migración 92)
+    set("Calculando las facturas con IVA…");
+    r = await fz().rpc("cierre_calc_base_iva", { p_anio:anio }); if (r.error){ console.warn(r.error); R.avisos.push("No se han podido calcular las facturas con IVA (¿migración 92?): las hipótesis de IVA del balance previsional saldrán sin dato."); await fz().from("cierre_cargas").update({ avisos:R.avisos }).eq("anio", anio).eq("carga", carga); }
     // Préstamos: pendiente de cada cuadro (Financiación) frente al saldo contable al último mes cerrado
     try { const avc = await avisosCuadros(anio, R.hasta); if (avc.length){ R.avisos.push(...avc); await fz().from("cierre_cargas").update({ avisos:R.avisos }).eq("anio", anio).eq("carga", carga); } } catch(e){ console.warn("Aviso de cuadros", e); }
     set(`Hecho: ${A.length.toLocaleString("es-ES")} apuntes de ${anio} cargados, cerrado hasta ${MESES_L[R.hasta - 1]}. ${R.inmueble.asientos.length} asientos de la venta del inmueble. ${R.avisos.join(" ")}`);
