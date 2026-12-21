@@ -251,14 +251,15 @@ export function tabRF(box, Y, H, ctx){
 
   // Controles
   const ctl = el("div","ctrl cie-sub");
-  ctl.append(fld("Previsión", seg([["ppto","Sobre presupuesto","Los meses que faltan siguen el presupuesto"],["real","Con datos actuales","Los meses que faltan se proyectan con variables sugeridas a partir del real del año"]], R.modo, v => { R.modo = v; render(); })));
+  const desp = (k, opts, val, on, title) => { const x = el("select"); x.dataset.k = k; if (title) x.title = title; for (const [v, t] of opts) x.append(new Option(t, v)); x.value = val; x.addEventListener("change", () => on(x.value)); return x; };
+  ctl.append(fld("Previsión", desp("rf-modo", [["ppto","Sobre presupuesto"],["real","Con datos actuales"]], R.modo, v => { R.modo = v; render(); }, "Sobre presupuesto: los meses que faltan siguen el presupuesto. Con datos actuales: se proyectan con variables sugeridas a partir del real del año")));
   const sp = el("select"); sp.dataset.k = "rf-ppto";
   if (!ptos.length) sp.append(new Option(R.listaErr ? "Sin acceso a Presupuestos" : `No hay presupuestos de ${Y}`, 0));
   for (const p of ptos) sp.append(new Option(`${p.nombre}${p.oficial ? " (oficial)" : p.es_base ? " (base del año)" : ""}`, p.id));
   sp.value = id; sp.disabled = !ptos.length; sp.addEventListener("change", () => { R.sel.set(Y, +sp.value); render(); });
   ctl.append(fld("Presupuesto", sp));
   const fi = fld("Venta del inmueble", seg([[true,"Incluida"],[false,"Excluida"]], C.inm, v => { C.inm = v; render(); })); fi.classList.add("cie-inm"); fi.classList.toggle("off", !C.inm); ctl.append(fi);
-  ctl.prepend(fld("Ver", seg([["pyg","Cuenta de resultados"],["bal","Balance y tesorería"]], R.ver, v => { R.ver = v; try { localStorage.setItem("rfVer", v); } catch(e){} render(); })));
+  ctl.prepend(fld("Ver", desp("rf-ver", [["pyg","Cuenta de resultados"],["bal","Balance y tesorería"]], R.ver, v => { R.ver = v; try { localStorage.setItem("rfVer", v); } catch(e){} render(); })));
   const acc = el("div","acc"); const defNiv = R.ver === "pyg" ? botonesPlegar(acc, "rf", 0) : 0; ctl.append(acc); box.append(ctl);
 
   if (H >= 12){ box.append(el("div","card empty", `El año ${Y} está cerrado hasta diciembre: no queda ningún mes por prever. Elige un mes anterior en «Hasta el mes de» para ver la previsión desde ese mes.`)); }
@@ -358,7 +359,8 @@ function hipotesis(box, ctx, Y, H, id, B, S, M, d, ed, P){
   if (R.hipOculta){ const n = Object.keys(d.g || {}).length + Object.keys(d.c || {}).length; hd.append(el("span","cie-nota", n ? `${n} cambio${n === 1 ? "" : "s"} guardado${n === 1 ? "" : "s"}` : "Sin cambios: lo sugerido")); card.append(hd); return; }
   const hayAlgo = Object.keys(d.g || {}).length || Object.keys(d.c || {}).length;
   if (ed && hayAlgo){ const r = el("button","btn small", R.modo === "ppto" ? "Volver al presupuesto" : "Volver a lo sugerido"); r.type = "button"; r.addEventListener("click", () => guardar(Y, id, { ...d, g:{}, c:{} })); hd.append(r); }
-  const xb = el("div","acc"); for (const [tx, f] of [["Desplegar todo", () => { R.abH = new Set(["*"]); }], ["Agrupar todo", () => { R.abH = new Set(); }]]){ const b = el("button","btn small", tx); b.type = "button"; b.addEventListener("click", () => { f(); conScroll(); }); xb.append(b); }
+  const xb = el("div","acc"), hTodo = R.abH.has("*"), xbb = el("button","btn small", hTodo ? "Agrupar todo" : "Desplegar todo"); xbb.type = "button";
+  xbb.addEventListener("click", () => { R.abH = hTodo ? new Set() : new Set(["*"]); conScroll(); }); xb.append(xbb);
   hd.append(xb); card.append(hd);
   const t = el("table","tbl cie-tbl cie-rfh cie-estrecha"), th = t.createTHead(), hr = el("tr");
   hr.append(el("th",null,"Grupo · subgrupo · cuenta"), el("th",null,"Cómo se calcula"), el("th",null, R.modo === "ppto" ? "Base" : "Sugerido"), el("th","n", R.modo === "ppto" ? "% s/ presupuesto" : "Aplicado"));

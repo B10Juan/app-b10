@@ -173,8 +173,8 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
       bar.append(el("strong","cie-tbltit", titulo || opts.lab0 || ""));
       // Desplegar / Agrupar todo de la pestaña, también a pantalla completa
       const acc = el("div","cie-tblacc");
-      for (const tx of ["Desplegar todo","Agrupar todo"]){ const o = [...box.querySelectorAll(".acc button")].find(x => x.textContent === tx); if (!o) continue;
-        const x = el("button","btn small", tx); x.type = "button"; x.addEventListener("click", () => o.click()); acc.append(x); }
+      const o = box.querySelector(".acc .cie-plegar");
+      if (o){ const x = el("button","btn small", o.textContent); x.type = "button"; x.addEventListener("click", () => o.click()); acc.append(x); }
       bar.append(acc);
     }
     const b = el("button","btn small cie-ampliar", full ? "Reducir ✕" : "Ampliar ⤢"); b.type = "button"; b.title = full ? "Volver a la vista normal (Esc)" : "Ver solo esta tabla a pantalla completa";
@@ -223,9 +223,11 @@ function arbolDe(hojas, prefijo){
   return { filas, total: raiz.suma };
 }
 function botonesPlegar(acc, tab, defNiv){
-  const d = el("button","btn small","Desplegar todo"); d.type = "button"; d.addEventListener("click", () => { C.ab = new Map(); C.def[tab] = 99; render(); });
-  const p = el("button","btn small","Agrupar todo"); p.type = "button"; p.addEventListener("click", () => { C.ab = new Map(); C.def[tab] = 0; render(); });
-  acc.append(d, p); return C.def[tab] ?? defNiv;
+  // Un solo botón: con todo desplegado dice «Agrupar todo»; si no, «Desplegar todo»
+  const niv = C.def[tab] ?? defNiv, todo = niv >= 99;
+  const b = el("button","btn small cie-plegar", todo ? "Agrupar todo" : "Desplegar todo"); b.type = "button";
+  b.addEventListener("click", () => { C.ab = new Map(); C.def[tab] = todo ? 0 : 99; render(); });
+  acc.append(b); return niv;
 }
 const seg = (opts, val, on) => { const s = el("div","seg"); for (const [v, t, title] of opts){ const b = el("button", null, t); b.type = "button"; if (title) b.title = title; b.setAttribute("aria-pressed", String(val === v)); b.addEventListener("click", () => on(v)); s.append(b); } return s; };
 const fld = (lab, node) => { const d = el("div","fld"); d.append(el("span",null,lab), node); return d; };
@@ -1452,9 +1454,9 @@ function gruposBox(d){
   // Cuentas agrupadas por grupo: cada grupo se despliega para ver y cambiar sus cuentas
   C.abGr = C.abGr || new Set();
   const porG = new Map(); for (const [c, g] of [...(C.grupos || new Map())].sort((x, y) => x[0].localeCompare(y[0]))){ if (!porG.has(g)) porG.set(g, []); porG.get(g).push(c); }
-  const bar = el("div","acc"); const bd = el("button","btn small","Desplegar todo"), ba0 = el("button","btn small","Agrupar todo"); bd.type = ba0.type = "button";
-  bd.addEventListener("click", () => { C.abGr = new Set(porG.keys()); render(); }); ba0.addEventListener("click", () => { C.abGr = new Set(); render(); });
-  bar.append(bd, ba0); w.append(bar);
+  const bar = el("div","acc"), gTodo = porG.size > 0 && [...porG.keys()].every(g => C.abGr.has(g)), bd = el("button","btn small", gTodo ? "Agrupar todo" : "Desplegar todo"); bd.type = "button";
+  bd.addEventListener("click", () => { C.abGr = gTodo ? new Set() : new Set(porG.keys()); render(); });
+  bar.append(bd); w.append(bar);
   for (const g of [...porG.keys()].sort((a, b) => a.localeCompare(b, "es"))){
     const ab = C.abGr.has(g), th = el("tr","wk cie-grrow"), tdh = el("td"); tdh.colSpan = 4;
     const tg = el("button","pto-tog", ab ? "▾" : "▸"); tg.type = "button"; tg.title = ab ? "Agrupar" : "Desplegar"; tg.setAttribute("aria-expanded", String(ab));

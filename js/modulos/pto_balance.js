@@ -529,9 +529,9 @@ function explicaSaldo(M, c, i){
 
 function botonesGrupos(ctl){
   const acc = el("div","acc");
-  const d1 = el("button","btn small","Desplegar todo"); d1.type = "button"; d1.addEventListener("click", () => { S.ab = new Map(); S.def = 99; render(); });
-  const d2 = el("button","btn small","Agrupar todo"); d2.type = "button"; d2.addEventListener("click", () => { S.ab = new Map(); S.def = 1; render(); });
-  acc.append(d1, d2); ctl.append(acc);
+  const todo = S.def >= 99, b = el("button","btn small", todo ? "Agrupar todo" : "Desplegar todo"); b.type = "button";   // un solo botón que cambia
+  b.addEventListener("click", () => { S.ab = new Map(); S.def = todo ? 1 : 99; render(); });
+  acc.append(b); ctl.append(acc);
 }
 
 // ---------- Exportación: pinta una vista concreta (con todo desplegado si se pide) en el contenedor dado ----------
