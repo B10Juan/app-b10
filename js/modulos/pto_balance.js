@@ -23,7 +23,7 @@ function parseNum(t){ t = String(t ?? "").replace(/[€%\s]/g, ""); if (!t) retu
 
 // ---------- Grupos de cuentas ----------
 const ES = {
-  cli: c => /^43[0-6]/.test(c), prov: c => /^40[0-6]/.test(c), acr: c => /^41/.test(c), exi: c => /^3/.test(c),
+  cli: c => /^43[0-5]/.test(c), prov: c => /^40[0-6]/.test(c), acr: c => /^41/.test(c), exi: c => /^3/.test(c),
   pers: c => /^(476|4751)/.test(c), iva: c => /^(472|477)/.test(c) || c === "470000000" || c === "475000000", is: c => /^4752/.test(c), caja: c => /^57/.test(c),
 };
 // Cuentas de previsión (se añaden a las del cierre)
@@ -43,7 +43,7 @@ export const HIP = [
   { k:"ventas_nac_pct", lab:"Ventas con IVA español", u:"% de la cifra", d:1, como:"IVA repercutido nacional (haber de la 477000000) / tipo de IVA / cifra de negocio. El resto (exportación e intracomunitarias) va sin IVA." },
   { k:"gastos_iva_pct", lab:"Compras y gastos con IVA español", u:"% del total", d:1, como:"IVA soportado nacional (debe de la 472000000) / tipo de IVA / (consumos + coste de ventas + otros gastos). El IVA de las importaciones es diferido (se declara y se deduce en la misma liquidación) y no mueve tesorería." },
   { k:"iva_pct", lab:"Tipo de IVA", u:"%", d:0, como:"Tipo general." },
-  { k:"dias_cobro", lab:"Días de cobro a clientes", u:"días", d:0, como:"Saldo de clientes (430-436) del último mes / ventas con IVA medias de los tres últimos meses × 30." },
+  { k:"dias_cobro", lab:"Días de cobro a clientes", u:"días", d:0, como:"Saldo de clientes (430-435, sin los de dudoso cobro) del último mes / ventas con IVA medias de los tres últimos meses × 30." },
   { k:"dias_exist", lab:"Días de existencias", u:"días de consumo", d:0, como:"Existencias (grupo 3) del último mes / consumo medio mensual del año × 30. En el presupuesto, existencias = consumo medio mensual del año × días / 30, y las compras del mes = consumo + variación de existencias." },
   { k:"dias_prov", lab:"Días de pago a proveedores", u:"días", d:0, como:"Saldo de proveedores (400-406) / compras con IVA medias de los tres últimos meses × 30." },
   { k:"dias_acr", lab:"Días de pago a acreedores", u:"días", d:0, como:"Saldo de acreedores (41x) / coste de ventas y otros gastos con IVA medios de los tres últimos meses × 30." },
@@ -123,7 +123,78 @@ export function sugerencias(R){
     dias_acr: div(-saldo(ES.acr, h), media(m => ext(m) * (1 + (gi || 0) * iva))) * 30,
     pers_dif_pct: div(-saldo(ES.pers, h), media(pers)) * 100, caja_min: Math.round(caja / h / 1000) * 1000,
     coste_circ_pct: ss ? cs / ss * 100 : null, is_pct: 25,
+    det: k => detalle(k),
   };
+  // ---------- Detalle de cada sugerencia (de dónde sale el dato) ----------
+  // Devuelve { formula, tablas:[{ titulo, cols:[[etiqueta, formato]], filas:[{ c:[…], tot? }] }], nota }
+  function detalle(k){
+    const nom = c => `${c} · ${((R.cuentas.get(c) || {}).nombre || "").trim()}`;
+    const ctasDe = (fn, m) => { const o = []; for (const [c, a] of R.B.acu) if (fn(c) && Math.abs(a[m]) >= 0.5) o.push([c, a[m]]); return o.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1])); };
+    const tCtas = (titulo, fn, signo = 1) => { const L = ctasDe(fn, h); return { titulo, cols:[["Cuenta","t"],[`Saldo ${MES[h - 1]} ${R.Y0}`,"e"]],
+      filas:[...L.map(([c, v]) => ({ c:[nom(c), v * signo] })), { c:["Total", L.reduce((s2, x) => s2 + x[1], 0) * signo], tot:true }] }; };
+    const tMeses = (titulo, cols, fila, meses = ms, total) => { const F = meses.map(m => ({ c:[`${MES[m - 1]} ${R.Y0}`, ...fila(m)] }));
+      if (total) F.push({ c:[total[0], ...total[1](meses)], tot:true }); return { titulo, cols:[["Mes","t"], ...cols], filas:F }; };
+    const sumM = (f, meses) => meses.reduce((s2, m) => s2 + f(m), 0), todos = Array.from({ length:h }, (_, i) => i + 1);
+    const fNac = nac == null ? 0 : nac, fGi = gi == null ? 0 : gi, pctTxt = v => v == null ? "—" : num(v * 100, 1) + " %";
+    if (k === "rappel_pct") return { formula:`(rappels + descuentos por pronto pago) / ventas brutas = ${eur(rap)} / ${eur(brutas)} = ${pctTxt(brutas ? rap / brutas : null)}`,
+      tablas:[tMeses("Cifra de negocio real por meses (Finanzas › Cierres, cuenta analítica A)", [["1. Ventas","e"],["3. Pronto pago","e"],["4. Rappel","e"],["% s/ ventas","p"]],
+        m => { const v = rp("A", m, "1."), d = rp("A", m, "3."), r = rp("A", m, "4."); return [v, d, r, v ? -(d + r) / v : null]; }, todos,
+        ["Total", M => { const v = sumM(m => rp("A", m, "1."), M), d = sumM(m => rp("A", m, "3."), M), r = sumM(m => rp("A", m, "4."), M); return [v, d, r, v ? -(d + r) / v : null]; }])] };
+    if (k === "ventas_nac_pct"){ const hb = dh("477000000", "haber");
+      return { formula:`IVA repercutido nacional / 21 % / cifra de negocio = ${eur(hb)} / 21 % / ${eur(A)} = ${eur(hb / iva)} / ${eur(A)} = ${pctTxt(nac)}`,
+        tablas:[tMeses("Por meses", [["Haber 477000000 (IVA repercutido)","e"],["Base con IVA (÷ 21 %)","e"],["Cifra de negocio (A)","e"],["% con IVA","p"]],
+          m => { const x = R.dh.filter(y => y.cuenta === "477000000" && +y.mes === m).reduce((s2, y) => s2 + (+y.haber || 0), 0), a2 = rp("A", m); return [x, x / iva, a2, a2 ? x / iva / a2 : null]; }, todos,
+          ["Total", () => [hb, hb / iva, A, nac]])],
+        nota:"Haber de la 477000000 en los asientos del ejercicio (sin la apertura). El IVA intracomunitario (477000002) y el de importación no cuentan: se compensan con el soportado en la misma liquidación." }; }
+    if (k === "gastos_iva_pct"){ const db = dh("472000000", "debe");
+      return { formula:`IVA soportado nacional / 21 % / (consumos + coste de ventas + otros gastos) = ${eur(db)} / 21 % / ${eur(gasT)} = ${eur(db / iva)} / ${eur(gasT)} = ${pctTxt(gi)}`,
+        tablas:[tMeses("Por meses", [["Debe 472000000 (IVA soportado)","e"],["Base con IVA (÷ 21 %)","e"],["C. Consumos","e"],["E. Coste de ventas","e"],["G. Otros gastos","e"],["% con IVA","p"]],
+          m => { const x = R.dh.filter(y => y.cuenta === "472000000" && +y.mes === m).reduce((s2, y) => s2 + (+y.debe || 0), 0), c = -rp("C", m), e = -rp("E", m), g = -rp("G", m); return [x, x / iva, c, e, g, c + e + g ? x / iva / (c + e + g) : null]; }, todos,
+          ["Total", () => [db, db / iva, -ytd("C"), -ytd("E"), -ytd("G"), gi]])],
+        nota:"Debe de la 472000000 en los asientos del ejercicio. Incluye también el IVA de las inversiones y de otros gastos, por eso es una aproximación; no incluye el IVA de importación (472000001) ni el intracomunitario (472000002)." }; }
+    if (k === "iva_pct") return { formula:"Tipo general del IVA: 21 %.", tablas:[] };
+    if (k === "is_pct") return { formula:"Tipo general del impuesto sobre sociedades: 25 %.", tablas:[], nota:"No se tienen en cuenta las bases imponibles negativas pendientes de compensar ni las deducciones: si las hay, conviene bajar el %." };
+    if (k === "dias_cobro"){ const md = media(ventasIva), sc = saldo(ES.cli, h);
+      return { formula:`Saldo de clientes / ventas con IVA medias de los tres últimos meses × 30 = ${eur(sc)} / ${eur(md)} × 30 = ${num(div(sc, md) * 30, 0)} días`,
+        tablas:[tCtas("Saldo de clientes (cuentas 430 a 435)", ES.cli),
+          tMeses(`Ventas con IVA (cifra de negocio × (1 + ${pctTxt(fNac)} × 21 %))`, [["Cifra de negocio (A)","e"],["Ventas con IVA","e"]], m => [rp("A", m), ventasIva(m)], ms, ["Media", M => [sumM(m => rp("A", m), M) / M.length, md]])],
+        nota:"Incluye los efectos en cartera y descontados (431x): mientras no vencen siguen siendo de clientes. No incluye los clientes de dudoso cobro (436), que están provisionados (490) y se mantienen como en la apertura." }; }
+    if (k === "dias_exist"){ const se = saldo(ES.exi, h), mc = sumM(consumo, todos) / h;
+      return { formula:`Existencias / consumo medio mensual del año × 30 = ${eur(se)} / ${eur(mc)} × 30 = ${num(div(se, mc) * 30, 0)} días`,
+        tablas:[tCtas("Existencias (grupo 3)", ES.exi), tMeses("Consumo por meses (cuenta analítica C)", [["Consumo","e"]], m => [consumo(m)], todos, ["Media mensual", () => [mc]])] }; }
+    if (k === "dias_prov"){ const sp = -saldo(ES.prov, h), md = media(m => compras(m) * (1 + fGi * iva));
+      return { formula:`Saldo de proveedores / compras con IVA medias de los tres últimos meses × 30 = ${eur(sp)} / ${eur(md)} × 30 = ${num(div(sp, md) * 30, 0)} días`,
+        tablas:[tCtas("Saldo de proveedores (cuentas 400 a 406)", ES.prov, -1),
+          tMeses(`Compras = consumo + variación de existencias; con IVA × (1 + ${pctTxt(fGi)} × 21 %)`, [["Consumo","e"],["Var. existencias","e"],["Compras","e"],["Compras con IVA","e"]],
+            m => [consumo(m), saldo(ES.exi, m) - saldo(ES.exi, m - 1), compras(m), compras(m) * (1 + fGi * iva)], ms, ["Media", M => [null, null, sumM(compras, M) / M.length, md]])] }; }
+    if (k === "dias_acr"){ const sa = -saldo(ES.acr, h), md = media(m => ext(m) * (1 + fGi * iva));
+      return { formula:`Saldo de acreedores / coste de ventas y otros gastos con IVA medios de los tres últimos meses × 30 = ${eur(sa)} / ${eur(md)} × 30 = ${num(div(sa, md) * 30, 0)} días`,
+        tablas:[tCtas("Saldo de acreedores (cuentas 41x)", ES.acr, -1),
+          tMeses(`Coste de ventas (E) y otros gastos (G); con IVA × (1 + ${pctTxt(fGi)} × 21 %)`, [["E. Coste de ventas","e"],["G. Otros gastos","e"],["Con IVA","e"]],
+            m => [-rp("E", m), -rp("G", m), ext(m) * (1 + fGi * iva)], ms, ["Media", M => [null, null, md]])] }; }
+    if (k === "pers_dif_pct"){ const sp = -saldo(ES.pers, h), md = media(pers);
+      return { formula:`Seguridad Social y retenciones pendientes / coste de personal medio mensual = ${eur(sp)} / ${eur(md)} = ${pctTxt(div(sp, md))}`,
+        tablas:[tCtas("Pendiente de pago (cuentas 476 y 4751)", ES.pers, -1),
+          tMeses("Coste de personal (D directo + F estructura)", [["D. Directo","e"],["F. Estructura","e"],["Total","e"]], m => [-rp("D", m), -rp("F", m), pers(m)], ms, ["Media", M => [null, null, md]])],
+        nota:"La 4751 incluye también las retenciones de profesionales y alquileres, que se pagan con el mismo modelo." }; }
+    if (k === "caja_min") return { formula:`Saldo medio de tesorería del año = ${eur(caja / h)} €, redondeado a miles = ${eur(Math.round(caja / h / 1000) * 1000)} €`,
+      tablas:[tMeses("Tesorería a fin de mes (cuentas 57x)", [["Saldo","e"]], m => [saldo(ES.caja, m)], todos, ["Media", () => [caja / h]])] };
+    if (k === "coste_circ_pct"){
+      const F = []; let c2 = 0, s2 = 0;
+      for (const t of R.tipos){
+        const ctas = [...R.cuentas.values()].filter(c => c.deuda1 === "Circulante" && c.deuda2 === t.tipo).map(c => c.cuenta);
+        let sm = 0; for (let m = 1; m <= h; m++) sm -= saldo(c => ctas.includes(c), m); sm /= h;
+        const gasto = (t.cuentas_gasto || []).reduce((s3, c) => { const a = R.B.acu.get(c); return s3 + (a ? a[h] - a[0] : 0); }, 0);
+        const sugT = sm > 0 ? gasto * 12 / h / sm : null, tasa = t.coste_pct != null ? +t.coste_pct / 100 : sugT;
+        if (sm > 0){ c2 += tasa * sm; s2 += sm; }
+        F.push({ c:[t.tipo, (t.cuentas_gasto || []).join(", ") || "—", sm, gasto, sugT, t.coste_pct != null ? +t.coste_pct / 100 : null, sm > 0 ? tasa : null] });
+      }
+      F.push({ c:["Media ponderada por el saldo medio", "", s2, null, null, null, s2 ? c2 / s2 : null], tot:true });
+      return { formula:`Σ (coste de cada tipo × su saldo medio) / Σ saldos medios = ${eur(c2)} / ${eur(s2)} = ${s2 ? num(c2 / s2 * 100, 2) + " %" : "—"}`,
+        tablas:[{ titulo:"Por tipo de línea (Finanzas › Tesorería › Financiación › Circulante)", cols:[["Tipo","t"],["Cuentas de gasto","t"],[`Saldo medio ene-${MES[h - 1]}`,"e"],["Gasto financiero","e"],["Coste sugerido","p"],["Coste aplicado","p"],["Coste usado","p"]], filas:F }],
+        nota:"Coste sugerido de cada tipo = gasto financiero de sus cuentas, anualizado, / saldo medio. Si en Financiación hay un coste aplicado, se usa ese. Los tipos sin saldo medio no ponderan." }; }
+    return null;
+  }
 }
 const aplicada = (hip, sug, k) => hip && hip[k] != null && hip[k] !== "" ? +hip[k] : sug[k];
 
@@ -337,7 +408,9 @@ function vistaHip(box, ctx, M, R){
       i.addEventListener("change", async () => { const v = i.value.trim() === "" ? null : parseNum(i.value); if (Number.isNaN(v)){ toast("Escribe un número"); return; } await ctx.guardarHip({ [x.k]:v }); });
       td.append(i); }
     else td.textContent = num(M.H[x.k], x.d);
-    const ts = el("td","n"); ts.textContent = M.sug[x.k] == null ? "sin datos" : num(M.sug[x.k], x.d);
+    const ts = el("td","n");
+    if (M.sug[x.k] == null) ts.textContent = "sin datos";
+    else { const lk = el("a","pto-ir-lk", num(M.sug[x.k], x.d)); lk.href = "#"; lk.title = "Ver de dónde sale el dato"; lk.addEventListener("click", e => { e.preventDefault(); dlgDetalle(x, M); }); ts.append(lk); }
     if (ed && propia){ const b = el("button","btn small","Usar"); b.type = "button"; b.title = "Volver al valor sugerido"; b.addEventListener("click", () => ctx.guardarHip({ [x.k]:null })); ts.append(" ", b); }
     tr.append(el("td",null,x.lab), td, el("td","pto-u", x.u), ts, el("td","pto-como", x.como)); tb.append(tr);
   }
@@ -354,6 +427,27 @@ function vistaHip(box, ctx, M, R){
     r2.append(td); });
   r2.append(el("td","n cie-acu", eur(M.capexM.reduce((a, b) => a + b, 0)))); t2.createTBody().append(r2); box.append(w2);
   box.append(el("p","hint", "Las inversiones se pagan en el mes, con IVA (que se recupera en la liquidación). Su amortización no se calcula aparte: la de la cuenta de resultados es la de la pestaña «Amortizaciones y extraordinarios». Los valores en gris son los sugeridos; al escribir otro se guarda y manda ese (bórralo o pulsa «Usar» para volver al sugerido). Los gastos financieros (J) y el impuesto (L) que salen de aquí se llevan a la cuenta de resultados del presupuesto."));
+}
+
+// Detalle de una sugerencia: fórmula con los importes y tablas con los datos reales de los que sale
+function dlgDetalle(x, M){
+  const D = M.sug.det(x.k); if (!D) return;
+  let dlg = document.getElementById("dlgPtoSug"); if (dlg) dlg.remove(); dlg = el("dialog"); dlg.id = "dlgPtoSug"; dlg.style.maxWidth = "min(1100px, 96vw)"; document.body.append(dlg);
+  const f = el("form"); f.method = "dialog"; dlg.append(f);
+  f.append(el("h2",null, x.lab), el("p","sub", `Sugerida: ${num(M.sug[x.k], x.d)} ${x.u} · datos reales de ${M.R.Y0} hasta ${MESL[M.R.h - 1]} (Finanzas › Cierres)`));
+  f.append(el("p","pto-formula", D.formula));
+  const fmt = (v, t) => v == null || (typeof v === "number" && !isFinite(v)) ? "" : t === "e" ? eur(v) : t === "p" ? num(v * 100, 2) + " %" : t === "d" ? num(v, 0) : String(v);
+  for (const T of D.tablas){
+    f.append(el("h3","pto-h3", T.titulo));
+    const w = el("div","tblwrap"), t = el("table","tbl pto-dtab"); w.append(t);
+    const hr = el("tr"); for (const [lab, ty] of T.cols) hr.append(el("th", ty === "t" ? null : "n", lab)); t.createTHead().append(hr);
+    const tb = el("tbody"); t.append(tb);
+    for (const r of T.filas){ const tr = el("tr", r.tot ? "wk" : null); r.c.forEach((v, i) => tr.append(el("td", T.cols[i][1] === "t" ? null : "n", fmt(v, T.cols[i][1])))); tb.append(tr); }
+    f.append(w);
+  }
+  if (D.nota) f.append(el("p","hint", D.nota));
+  const a = el("div","actions"), ok = el("button","btn primary","Cerrar"); a.append(ok); f.append(a);
+  dlg.showModal();
 }
 
 function vistaBal(box, M, colsM){
