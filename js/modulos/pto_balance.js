@@ -72,8 +72,8 @@ async function cargarBase(Y0){
       paginar(() => fz().from("fin_cuadros").select("operacion_id,version,fecha,capital,interes,pendiente").order("operacion_id").order("version").order("fecha")),
       fz().from("fin_circulante_tipos").select("*"),
       sb.schema("tesoreria").from("bco_productos").select("padre_id,limite,estado"),
-      fz().from("v_cierre_base_iva").select("mes,cuenta,base,facturas").eq("anio", Y0),
-      fz().from("v_cierre_base_iva_rep").select("mes,cuenta,base,facturas").eq("anio", Y0),
+      fz().from("v_cierre_base_iva").select("mes,cuenta,base,base_fact,facturas").eq("anio", Y0),
+      fz().from("v_cierre_base_iva_rep").select("mes,cuenta,base,base_fact,facturas").eq("anio", Y0),
     ]);
     for (const r of [dh, ops, tip]) if (r.error) throw r.error;
     const B = balanceAnio(sal.filter(s => s.tipo === "A" || +s.mes <= h));
@@ -82,8 +82,13 @@ async function cargarBase(Y0){
     const opsC = (ops.data || []).map(op => ({ op, R:cuadroConIntereses(op, cua.filter(f => f.operacion_id === op.id).map(f => ({ ...f, capital:+f.capital, interes:f.interes == null ? null : +f.interes, pendiente:f.pendiente == null ? null : +f.pendiente }))) }));
     // Rolling forecast de Cierres del año (Finanzas › Cierres internos): su balance previsto a 31/12 puede ser la apertura
     let rf = []; try { const r = await fz().from("cierre_rf").select("modo,presupuesto_id,datos,actualizado_en").eq("anio", Y0); if (!r.error) rf = (r.data || []).filter(x => x.datos && x.datos.cierre31 && x.datos.cierre31.saldos).map(x => ({ modo:x.modo, presupuesto_id:+x.presupuesto_id || 0, c31:x.datos.cierre31, actualizado_en:x.actualizado_en })); } catch(e){ console.warn("Sin rolling forecast", e); }
+    // Vistas de facturas con IVA: si fallan (p. ej. por tiempo de espera), un segundo intento; si siguen fallando, se guarda el motivo
+    let bivaR = biva, brepR = brep;
+    if (bivaR.error) bivaR = await fz().from("v_cierre_base_iva").select("mes,cuenta,base,base_fact,facturas").eq("anio", Y0);
+    if (brepR.error) brepR = await fz().from("v_cierre_base_iva_rep").select("mes,cuenta,base,base_fact,facturas").eq("anio", Y0);
+    if (bivaR.error || brepR.error) console.warn("Vistas de facturas con IVA", bivaR.error, brepR.error);
     const limPool = prod.error ? null : (prod.data || []).filter(p => p.estado === "vigente" && !p.padre_id).reduce((s, p) => s + (+p.limite || 0), 0);
-    S.base.set(Y0, { rf, Y0, h, fichero:cg.data.fichero, B, cuentas, como, real:rp, dh:dh.data || [], ops:opsC, tipos:tip.data || [], limPool, biva: biva.error ? null : biva.data || [], brep: brep.error ? null : brep.data || [] });
+    S.base.set(Y0, { rf, Y0, h, fichero:cg.data.fichero, B, cuentas, como, real:rp, dh:dh.data || [], ops:opsC, tipos:tip.data || [], limPool, biva: bivaR.error ? null : bivaR.data || [], brep: brepR.error ? null : brepR.data || [], ivaErr: (bivaR.error || brepR.error) ? ((bivaR.error || brepR.error).message || "error") : null });
   } catch(e){ console.error(e); S.base.set(Y0, { error:true, msg:e.message }); }
   finally { S.cargando.delete(Y0); render(); }
 }
@@ -580,7 +585,7 @@ function vistaHip(box, ctx, M, R){
       td.append(i); }
     else td.textContent = num(M.H[x.k], x.d);
     const ts = el("td","n");
-    if (M.sug[x.k] == null) ts.textContent = "sin datos";
+    if (M.sug[x.k] == null){ ts.textContent = "sin datos"; if (R.ivaErr && /iva_pct$/.test(x.k) && x.k !== "iva_pct"){ ts.textContent = "no se han podido leer las facturas"; ts.title = R.ivaErr; ts.classList.add("pto-rojo"); } }
     else { const lk = el("a","pto-ir-lk", num(M.sug[x.k], x.d)); lk.href = "#"; lk.title = "Ver de dónde sale el dato"; lk.addEventListener("click", e => { e.preventDefault(); dlgDetalle(x, M); }); ts.append(lk); }
     if (ed && propia){ const b = el("button","btn small","Usar"); b.type = "button"; b.title = "Volver al valor sugerido"; b.addEventListener("click", () => ctx.guardarHip({ [x.k]:null })); ts.append(" ", b); }
     tr.append(el("td",null,x.lab), td, el("td","pto-u", x.u), ts, el("td","pto-como", x.como)); tb.append(tr);
