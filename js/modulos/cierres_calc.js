@@ -119,6 +119,14 @@ export function procesarCombinar(filas, reglas = []){
   const n = Array(13).fill(0); for (const a of apuntes) if (a.tipo === "E") n[a.mes]++;
   const media = n.slice(1).filter(x => x).reduce((s, x) => s + x, 0) / Math.max(1, n.slice(1).filter(x => x).length);
   let hasta = 12; while (hasta > 1 && n[hasta] < media * 0.3) hasta--;
+  // Control de cuadre: en cada mes (y en cada asiento) el debe tiene que ser igual al haber; si no, el balance no cuadra
+  const dhMes = new Map(), dhAs = new Map(), e2 = v => v.toLocaleString("es-ES", { minimumFractionDigits:2, maximumFractionDigits:2 });
+  for (const a of apuntes){ dhMes.set(a.mes, (dhMes.get(a.mes) || 0) + a.importe); const k = a.mes + "|" + a.asiento;
+    const x = dhAs.get(k) || { mes:a.mes, asiento:a.asiento, texto:a.texto, s:0 }; x.s += a.importe; dhAs.set(k, x); }
+  for (const [m, s] of [...dhMes].sort((x, y) => y[0] - x[0])) if (Math.abs(s) >= 0.01){
+    const as = [...dhAs.values()].filter(x => x.mes === m && Math.abs(x.s) >= 0.01).slice(0, 5).map(x => `asiento ${x.asiento}${x.texto ? ` «${x.texto}»` : ""} (${e2(x.s)} €)`);
+    avisos.unshift(`⚠ El balance no cuadra en ${MESES_L[m - 1]}: debe − haber = ${e2(s)} €${as.length ? `. Asientos descuadrados: ${as.join("; ")}` : ""}.`);
+  }
   if (cierre) avisos.push(`No se carga el asiento «Cierre del ejercicio» (${cierre} líneas).`);
   if (descartadas) avisos.push(`${descartadas} líneas sin importe o sin fecha no se cargan.`);
   return { anio, hasta, apuntes, cuentas, inmueble: { asientos:[...inm.asientos].sort(), motivo:inm.motivo }, avisos, porMes:n.slice(1), descartadas, cierre,
