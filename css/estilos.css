@@ -257,7 +257,7 @@ table.tbl{border-collapse:collapse;width:100%;font-size:14px;background:var(--su
 .hits li button{width:100%;text-align:left;background:none;border:0;padding:7px 10px;cursor:pointer;display:flex;gap:10px;align-items:center}
 .hits li button:hover{background:var(--surface-2)}
 .hits img{width:24px;height:24px;border-radius:50%}
-.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-bottom:16px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
 .kpi small{color:var(--ink-2);font-size:13px}
 .kpi b{display:block;font-family:"Barlow Semi Condensed",sans-serif;font-size:24px;font-variant-numeric:tabular-nums}

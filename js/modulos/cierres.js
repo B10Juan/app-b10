@@ -178,8 +178,12 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
       bar.append(acc);
     }
     const b = el("button","btn small cie-ampliar", full ? "Reducir ✕" : "Ampliar ⤢"); b.type = "button"; b.title = full ? "Volver a la vista normal (Esc)" : "Ver solo esta tabla a pantalla completa";
-    b.addEventListener("click", () => { C.full = full ? null : kF; render(); }); bar.append(b);
-    caja.append(bar, w); box.append(caja);
+    b.addEventListener("click", () => { C.full = full ? null : kF; render(); });
+    // Fuera de pantalla completa, el botón va junto a «Desplegar / Agrupar todo» de la pestaña (la primera tabla grande); el resto, encima de su tabla
+    const acc0 = !full && box.querySelector(".ctrl .acc");
+    if (acc0 && !acc0.querySelector(".cie-ampliar")){ acc0.append(b); caja.append(w); }
+    else { bar.append(b); caja.append(bar, w); }
+    box.append(caja);
   } else box.append(w);
   return t;
 }
