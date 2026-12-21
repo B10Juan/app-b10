@@ -1,0 +1,464 @@
+// APP B10 · Finanzas › Presupuestos › Balance y tesorería (Fase 2 del balance previsional)
+// Parte del balance real del último mes cerrado del año anterior (Finanzas › Cierres) y lo mueve mes a mes con la cuenta de
+// resultados del presupuesto y unas hipótesis (días de cobro y pago, IVA, existencias, capex, caja mínima, coste del circulante,
+// impuesto). Los préstamos siguen sus cuadros (Finanzas › Tesorería › Financiación) y las líneas de circulante son la partida
+// de cuadre: cubren lo que falta para dejar la tesorería en el mínimo y se reducen con los excedentes.
+// Se trabaja con SALDOS POR CUENTA (las del cierre más unas cuentas de previsión), así que el balance, el EOAF y los ratios se
+// calculan con las mismas funciones que Cierres (balance según el PGC). Datos: migración 86 (finanzas.pto_balance).
+import { sb, render } from "../app.js";
+import { el, toast } from "../util.js";
+import { balanceAnio } from "./cierres_calc.js";
+import { BAL, balancePGC } from "./cierres_pgc.js";
+import { eoaf, EOAF_ANC, EOAF_PN, EOAF_PNC, EOAF_AC, EOAF_PC } from "./cierres_eoaf.js";
+import { cuadroConIntereses } from "./financiacion.js";
+
+const fz = () => sb.schema("finanzas");
+const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const MESL = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const S = { base:new Map(), cargando:new Set(), vista:"hip", ab:new Map(), def:1, guardando:false };
+const eur = v => { if (v == null || !isFinite(v)) return ""; const r = Math.round(v); if (!r) return Math.abs(v) < 0.5 ? "" : "0"; return (r < 0 ? "-" : "") + String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, "."); };
+const num = (v, d = 1) => v == null || !isFinite(v) ? "" : v.toLocaleString("es-ES", { minimumFractionDigits:d, maximumFractionDigits:d });
+async function paginar(q){ const out = []; for (let i = 0; ; i += 1000){ const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
+function parseNum(t){ t = String(t ?? "").replace(/[€%\s]/g, ""); if (!t) return null; if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ""); const n = Number(t); return isFinite(n) ? n : NaN; }
+
+// ---------- Grupos de cuentas ----------
+const ES = {
+  cli: c => /^43[0-6]/.test(c), prov: c => /^40[0-6]/.test(c), acr: c => /^41/.test(c), exi: c => /^3/.test(c),
+  pers: c => /^(476|4751)/.test(c), iva: c => /^(472|477)/.test(c) || c === "470000000" || c === "475000000", is: c => /^4752/.test(c), caja: c => /^57/.test(c),
+};
+// Cuentas de previsión (se añaden a las del cierre)
+const NOMBRES_PREV = {
+  "475000000":"IVA a pagar (previsión)", "470000000":"IVA a compensar (previsión)", "476000000":"Seguridad Social y retenciones a pagar (previsión)",
+  "475200099":"Impuesto sobre beneficios del año (previsión)", "213000099":"Inversiones del año (previsión)", "281300099":"Amortización del año (previsión)",
+  "520900000":"Líneas de circulante: pólizas, descuento, confirming… (previsión)",
+  "700000000":"Cifra de negocio (presupuesto)", "759000000":"Otros ingresos de explotación (presupuesto)", "600000000":"Consumos (presupuesto)",
+  "640000000":"Personal (presupuesto)", "629000000":"Coste de ventas y otros gastos de explotación (presupuesto)", "730000000":"Trabajos para el inmovilizado (presupuesto)",
+  "681000000":"Amortizaciones (presupuesto)", "662000000":"Gastos financieros (previsión)", "678000000":"Gastos extraordinarios (presupuesto)", "778000000":"Ingresos extraordinarios (presupuesto)",
+  "630000000":"Impuesto sobre beneficios (previsión)", "113000099":"Resultado del año anterior a reservas (apertura)", "121000099":"Resultado negativo del año anterior (apertura)",
+};
+
+// ---------- Hipótesis ----------
+export const HIP = [
+  { k:"rappel_pct", lab:"Rappels y descuentos por pronto pago", u:"% s/ ventas brutas", d:1, como:"(rappels + pronto pago) / ventas brutas del año anterior. El presupuesto trabaja con la cifra neta: con este % se calculan las ventas brutas que salen por encima en la cuenta de resultados." },
+  { k:"ventas_nac_pct", lab:"Ventas con IVA español", u:"% de la cifra", d:1, como:"IVA repercutido nacional (haber de la 477000000) / tipo de IVA / cifra de negocio. El resto (exportación e intracomunitarias) va sin IVA." },
+  { k:"gastos_iva_pct", lab:"Compras y gastos con IVA español", u:"% del total", d:1, como:"IVA soportado nacional (debe de la 472000000) / tipo de IVA / (consumos + coste de ventas + otros gastos). El IVA de las importaciones es diferido (se declara y se deduce en la misma liquidación) y no mueve tesorería." },
+  { k:"iva_pct", lab:"Tipo de IVA", u:"%", d:0, como:"Tipo general." },
+  { k:"dias_cobro", lab:"Días de cobro a clientes", u:"días", d:0, como:"Saldo de clientes (430-436) del último mes / ventas con IVA medias de los tres últimos meses × 30." },
+  { k:"dias_exist", lab:"Días de existencias", u:"días de consumo", d:0, como:"Existencias (grupo 3) del último mes / consumo medio mensual del año × 30. En el presupuesto, existencias = consumo medio mensual del año × días / 30, y las compras del mes = consumo + variación de existencias." },
+  { k:"dias_prov", lab:"Días de pago a proveedores", u:"días", d:0, como:"Saldo de proveedores (400-406) / compras con IVA medias de los tres últimos meses × 30." },
+  { k:"dias_acr", lab:"Días de pago a acreedores", u:"días", d:0, como:"Saldo de acreedores (41x) / coste de ventas y otros gastos con IVA medios de los tres últimos meses × 30." },
+  { k:"pers_dif_pct", lab:"Personal pagado el mes siguiente", u:"% del coste", d:1, como:"Seguridad Social y retenciones pendientes (476 y 4751) del último mes / coste de personal medio mensual. El resto del coste de personal se paga en el mes." },
+  { k:"caja_min", lab:"Tesorería mínima", u:"€", d:0, como:"Saldo medio de tesorería (57x) del año anterior. Si la tesorería baja de aquí, se dispone de las líneas de circulante; los excedentes las reducen." },
+  { k:"coste_circ_pct", lab:"Coste de las líneas de circulante", u:"% anual", d:2, como:"Media del coste de cada tipo de línea (el aplicado en Financiación › Circulante o, si no lo hay, gasto financiero anualizado / saldo medio), ponderada por su saldo medio. Se aplica al dispuesto del mes anterior." },
+  { k:"is_pct", lab:"Impuesto sobre beneficios", u:"% del resultado", d:1, como:"Tipo general del impuesto de sociedades. No tiene en cuenta las bases negativas pendientes de compensar: si las hay, baja el %. Se paga en julio del año siguiente; el del año anterior (4752), en julio." },
+];
+
+// ---------- Datos reales del año anterior ----------
+async function cargarBase(Y0){
+  if (S.cargando.has(Y0)) return; S.cargando.add(Y0);
+  try{
+    const cg = await fz().from("cierre_cargas").select("anio,hasta_mes,fichero").eq("anio", Y0).maybeSingle();
+    if (cg.error) throw cg.error;
+    if (!cg.data){ S.base.set(Y0, { sinCierre:true }); return; }
+    const h = +cg.data.hasta_mes || 12;
+    const [cu, sal, rp, dh, ops, cua, tip, prod] = await Promise.all([
+      paginar(() => fz().from("cierre_cuentas").select("cuenta,nombre,deuda1,deuda2,pgc,como").eq("anio", Y0).order("cuenta")),
+      paginar(() => fz().from("v_cierre_saldos").select("mes,cuenta,tipo,importe").eq("anio", Y0).order("cuenta").order("mes")),
+      paginar(() => fz().from("real_pyg").select("mes,g1,g2,cuenta,importe").eq("anio", Y0).order("mes")),
+      fz().from("v_cierre_dh47").select("mes,cuenta,debe,haber").eq("anio", Y0).in("cuenta", ["472000000","477000000"]),
+      fz().from("fin_operaciones").select("*").eq("activo", true).eq("en_balance", true),
+      paginar(() => fz().from("fin_cuadros").select("operacion_id,version,fecha,capital,interes,pendiente").order("operacion_id").order("version").order("fecha")),
+      fz().from("fin_circulante_tipos").select("*"),
+      sb.schema("tesoreria").from("bco_productos").select("padre_id,limite,estado"),
+    ]);
+    for (const r of [dh, ops, tip]) if (r.error) throw r.error;
+    const B = balanceAnio(sal.filter(s => s.tipo === "A" || +s.mes <= h));
+    const cuentas = new Map(cu.map(c => [c.cuenta, c]));
+    const como = new Map(); for (const c of cu) if (c.pgc || c.como) como.set(c.cuenta, c.pgc || c.como);
+    const opsC = (ops.data || []).map(op => ({ op, R:cuadroConIntereses(op, cua.filter(f => f.operacion_id === op.id).map(f => ({ ...f, capital:+f.capital, interes:f.interes == null ? null : +f.interes, pendiente:f.pendiente == null ? null : +f.pendiente }))) }));
+    const limPool = prod.error ? null : (prod.data || []).filter(p => p.estado === "vigente" && !p.padre_id).reduce((s, p) => s + (+p.limite || 0), 0);
+    S.base.set(Y0, { Y0, h, fichero:cg.data.fichero, B, cuentas, como, real:rp, dh:dh.data || [], ops:opsC, tipos:tip.data || [], limPool });
+  } catch(e){ console.error(e); S.base.set(Y0, { error:true, msg:e.message }); }
+  finally { S.cargando.delete(Y0); render(); }
+}
+
+// Flujos reales por mes del año anterior (1..h): cifra de negocio, consumo, compras (consumo + variación de existencias),
+// coste de ventas y otros gastos, personal
+function flujosReales(R){
+  const rp = (letra, m) => R.real.filter(x => (x.g1 || "").startsWith(letra + ".") && +x.mes === m).reduce((s, x) => s + (+x.importe || 0), 0);
+  const exi = m => { let s = 0; for (const [c, a] of R.B.acu) if (ES.exi(c)) s += a[m]; return s; };
+  const o = { A:[], consumo:[], compras:[], ext:[], pers:[] };
+  for (let m = 1; m <= R.h; m++){ o.A[m] = rp("A", m); o.consumo[m] = -rp("C", m); o.compras[m] = o.consumo[m] + exi(m) - exi(m - 1); o.ext[m] = -(rp("E", m) + rp("G", m)); o.pers[m] = -(rp("D", m) + rp("F", m)); }
+  return o;
+}
+// Sugerencias de las hipótesis con los datos reales del año anterior (hasta el último mes cerrado)
+export function sugerencias(R){
+  const h = R.h, iva = 0.21, ms = [h - 2, h - 1, h].filter(m => m >= 1);
+  const rp = (letra, m, g2) => R.real.filter(x => (x.g1 || "").startsWith(letra + ".") && (m == null || +x.mes === m) && (!g2 || (x.g2 || "").startsWith(g2))).reduce((s, x) => s + (+x.importe || 0), 0);
+  const ytd = (letra, g2) => { let s = 0; for (let m = 1; m <= h; m++) s += rp(letra, m, g2); return s; };
+  const saldo = (fn, m) => { let s = 0; for (const [c, a] of R.B.acu) if (fn(c)) s += a[m]; return s; };
+  const media = f => ms.reduce((s, m) => s + f(m), 0) / (ms.length || 1);
+  const dh = (cta, campo) => R.dh.filter(x => x.cuenta === cta && +x.mes <= h).reduce((s, x) => s + (+x[campo] || 0), 0);
+  const A = ytd("A"), brutas = ytd("A", "1."), rap = -(ytd("A", "3.") + ytd("A", "4."));
+  const nac = A ? Math.min(1, dh("477000000", "haber") / iva / A) : null;
+  const gasT = -(ytd("C") + ytd("E") + ytd("G")), gi = gasT ? Math.min(1, dh("472000000", "debe") / iva / gasT) : null;
+  const ventasIva = m => rp("A", m) * (1 + (nac || 0) * iva), consumo = m => -rp("C", m), compras = m => consumo(m) + saldo(ES.exi, m) - saldo(ES.exi, m - 1);
+  const ext = m => -(rp("E", m) + rp("G", m)), pers = m => -(rp("D", m) + rp("F", m));
+  const div = (a, b) => b ? a / b : null;
+  let caja = 0; for (let m = 1; m <= h; m++) caja += saldo(ES.caja, m);
+  // Coste del circulante: por tipo de línea, el aplicado o el sugerido (gasto anualizado / saldo medio), ponderado por el saldo medio
+  let cs = 0, ss = 0;
+  for (const t of R.tipos){
+    const ctas = [...R.cuentas.values()].filter(c => c.deuda1 === "Circulante" && c.deuda2 === t.tipo).map(c => c.cuenta);
+    let sm = 0; for (let m = 1; m <= h; m++) sm -= saldo(c => ctas.includes(c), m); sm /= h;
+    if (sm <= 0) continue;
+    const gasto = (t.cuentas_gasto || []).reduce((s, c) => { const a = R.B.acu.get(c); return s + (a ? a[h] - a[0] : 0); }, 0);
+    const tasa = t.coste_pct != null ? +t.coste_pct / 100 : gasto * 12 / h / sm;
+    cs += tasa * sm; ss += sm;
+  }
+  return {
+    rappel_pct: brutas ? rap / brutas * 100 : null, ventas_nac_pct: nac == null ? null : nac * 100, gastos_iva_pct: gi == null ? null : gi * 100, iva_pct: 21,
+    dias_cobro: div(saldo(ES.cli, h), media(ventasIva)) * 30, dias_exist: div(saldo(ES.exi, h), (() => { let s = 0; for (let m = 1; m <= h; m++) s += consumo(m); return s / h; })()) * 30,
+    dias_prov: div(-saldo(ES.prov, h), media(m => compras(m) * (1 + (gi || 0) * iva))) * 30,
+    dias_acr: div(-saldo(ES.acr, h), media(m => ext(m) * (1 + (gi || 0) * iva))) * 30,
+    pers_dif_pct: div(-saldo(ES.pers, h), media(pers)) * 100, caja_min: Math.round(caja / h / 1000) * 1000,
+    coste_circ_pct: ss ? cs / ss * 100 : null, is_pct: 25,
+  };
+}
+const aplicada = (hip, sug, k) => hip && hip[k] != null && hip[k] !== "" ? +hip[k] : sug[k];
+
+// ---------- Motor mensual ----------
+// pyg: { A..K: [12] } con el signo de la cuenta analítica (ingresos +, gastos −), sin J ni L.
+export function motor(R, Y, pyg, hipIn){
+  const sug = sugerencias(R), H = {}; for (const x of HIP) H[x.k] = aplicada(hipIn, sug, x.k) ?? 0;
+  const capexM = Array.from({ length:12 }, (_, i) => +((hipIn && hipIn.capex) || [])[i] || 0);
+  const iva = H.iva_pct / 100, nac = H.ventas_nac_pct / 100, gi = H.gastos_iva_pct / 100;
+  const L = k => pyg[k] || Array(12).fill(0);
+  // Apertura: saldos del último mes cerrado; el resultado (cuentas 6 y 7 y 129) pasa a reservas o a resultados negativos
+  const S0 = new Map(); for (const [c, a] of R.B.acu) if (Math.abs(a[R.h]) >= 0.005) S0.set(c, a[R.h]);
+  let resAnt = 0; for (const [c, v] of [...S0]) if (/^[67]/.test(c) || /^129/.test(c)){ resAnt += v; S0.delete(c); }
+  if (Math.abs(resAnt) >= 0.005) S0.set(resAnt > 0 ? "121000099" : "113000099", resAnt);
+  const tot = fn => { let s = 0; for (const [c, v] of S0) if (fn(c)) s += v; return s; };
+  const mayor = (fn, def) => { let best = null, bv = -1; for (const [c, v] of S0) if (fn(c) && Math.abs(v) > bv){ best = c; bv = Math.abs(v); } return best || def; };
+  const circSet = new Set([...R.cuentas.values()].filter(c => c.deuda1 === "Circulante").map(c => c.cuenta));
+  const cli0 = tot(ES.cli), exi0 = tot(ES.exi), prov0 = -tot(ES.prov), acr0 = -tot(ES.acr), pers0 = -tot(ES.pers), ivaPend0 = -tot(ES.iva), is0 = -tot(ES.is), caja0 = tot(ES.caja);
+  const circ0 = -tot(c => circSet.has(c));
+  const aCli = mayor(ES.cli, "430000000"), aExi = mayor(ES.exi, "300000000"), aProv = mayor(ES.prov, "400000000"), aAcr = mayor(ES.acr, "410000000"), aCaja = mayor(ES.caja, "572000000");
+  // Préstamos: total por operación (del saldo contable) y reparto largo / corto según el cuadro
+  const ops = R.ops.map(({ op, R:Q }) => {
+    const lp = (op.cuentas || []).find(c => /^1/.test(c)), cp = (op.cuentas || []).find(c => /^5/.test(c));
+    const t0 = -((op.cuentas || []).reduce((s, c) => s + (S0.get(c) || 0), 0));
+    return { op, filas:Q.filas, lp, cp, tot:Math.max(0, t0), t0 };
+  }).filter(o => o.lp || o.cp);
+  const finMes = i => `${Y}-${String(i + 1).padStart(2, "0")}-31`, iniMes = i => `${Y}-${String(i + 1).padStart(2, "0")}-01`;
+  const enMes = (f, i) => f.fecha >= iniMes(i) && f.fecha <= finMes(i);
+  const venc12 = (o, i) => { const d = new Date(Date.UTC(Y, i + 1, 0)), k0 = d.toISOString().slice(0, 10), d1 = new Date(Date.UTC(Y + 1, i + 1, 0)).toISOString().slice(0, 10); return o.filas.filter(f => f.fecha > k0 && f.fecha <= d1).reduce((s, f) => s + (+f.capital || 0), 0); };
+
+  // Saldos de circulante comercial = flujo medio de los tres últimos meses × días / 30 (los dos primeros meses del año
+  // toman los dos últimos meses reales del año anterior): así no salta con la estacionalidad del presupuesto
+  const FR = flujosReales(R), ult2 = k => [FR[k][R.h - 1], FR[k][R.h]].filter(x => x != null);
+  const hv = { v:ult2("A").map(x => x * (1 + nac * iva)), co:ult2("consumo"), cm:ult2("compras").map(x => x * (1 + gi * iva)), ex:ult2("ext").map(x => x * (1 + gi * iva)) };
+  const media3 = (k, x) => { hv[k].push(x); const a = hv[k].slice(-3); return a.reduce((s, y) => s + y, 0) / a.length; };
+  const consumoMedio = -L("C").reduce((s, x) => s + (x || 0), 0) / 12;   // existencias objetivo sobre el consumo medio del año
+  const meses = []; let cli = cli0, exi = exi0, prov = prov0, acr = acr0, pers = pers0, ivaPend = ivaPend0, isNuevo = 0, caja = caja0, circ = circ0;
+  let capexCum = 0, hCum = 0, amCum = 0, baiCum = 0; const P = {};   // PyG acumulada por cuenta de previsión
+  const addP = (c, v) => { P[c] = (P[c] || 0) + v; };
+  const avisos = [];
+  for (let i = 0; i < 12; i++){
+    const A = L("A")[i], Bi = L("B")[i], C = L("C")[i], Dd = L("D")[i], E = L("E")[i], F = L("F")[i], G = L("G")[i], Hh = L("H")[i], I = L("I")[i], K = L("K")[i];
+    const f = {};
+    // Ventas y cobros
+    const ventasIva = A * (1 + nac * iva), rep = A * nac * iva, cliN = media3("v", ventasIva) * H.dias_cobro / 30;
+    f.cobros = ventasIva - (cliN - cli); cli = cliN;
+    // Existencias, compras y pagos a proveedores
+    const consumo = -C, exiN = consumoMedio * H.dias_exist / 30, compras = consumo + exiN - exi; exi = exiN;
+    const sopC = compras * gi * iva, provN = media3("cm", compras + sopC) * H.dias_prov / 30;
+    f.pagosProv = -(compras + sopC - (provN - prov)); prov = provN;
+    // Coste de ventas y otros gastos de explotación (acreedores)
+    const ext = -(E + G), sopG = ext * gi * iva, acrN = media3("ex", ext + sopG) * H.dias_acr / 30;
+    f.pagosAcr = -(ext + sopG - (acrN - acr)); acr = acrN;
+    // Personal: lo del mes menos lo que queda pendiente (Seguridad Social y retenciones) más lo pendiente del mes anterior
+    const cp = -(Dd + F), persN = cp * H.pers_dif_pct / 100;
+    f.pagosPers = -(cp - (persN - pers)); pers = persN;
+    // Inversiones (con IVA) y trabajos para el inmovilizado
+    const capex = capexM[i], sopK = capex * iva; f.capex = -(capex + sopK); capexCum += capex; hCum += Hh; amCum += I;
+    // IVA: la liquidación del mes anterior se paga este mes; si sale a compensar, se arrastra
+    let pagoIva = 0, arrastre = 0; if (ivaPend > 0) pagoIva = ivaPend; else arrastre = ivaPend;
+    f.iva = -pagoIva; ivaPend = rep - sopC - sopG - sopK + arrastre;
+    // Impuesto del año anterior: en julio
+    f.is = i === 6 ? -is0 : 0;
+    // Otros ingresos y extraordinarios: al contado
+    f.otros = Bi + K;
+    // Financieros: intereses de los préstamos según sus cuadros y coste del circulante sobre el dispuesto del mes anterior
+    let intP = 0, capP = 0;
+    for (const o of ops){ let c2 = 0; for (const r of o.filas) if (enMes(r, i)){ intP += r.int || 0; c2 += +r.capital || 0; } c2 = Math.min(o.tot, c2); o.tot -= c2; capP += c2; }
+    const intC = Math.max(0, circ) * H.coste_circ_pct / 100 / 12, J = -(intP + intC);
+    f.intereses = J; f.intP = -intP; f.intC = -intC;
+    f.prestamos = -capP;
+    // Resultado e impuesto del año (se devenga sobre el resultado acumulado; no baja de cero)
+    const bai = A + Bi + C + Dd + E + F + G + Hh + I + J + K; baiCum += bai;
+    const isAcum = Math.max(0, baiCum) * H.is_pct / 100, Lm = -(isAcum - isNuevo); isNuevo = isAcum;
+    // Tesorería antes de las líneas de circulante y cuadre con la tesorería mínima
+    f.explotacion = f.cobros + f.pagosProv + f.pagosAcr + f.pagosPers + f.iva + f.is + f.otros;
+    f.libre = f.explotacion + f.capex;
+    f.necesidad = f.libre + f.intereses + f.prestamos;
+    let cajaN = caja + f.necesidad, dCirc = 0;
+    if (cajaN < H.caja_min){ dCirc = H.caja_min - cajaN; }
+    else if (circ > 0){ dCirc = -Math.min(cajaN - H.caja_min, circ); }
+    circ += dCirc; cajaN += dCirc; f.circulante = dCirc; f.cajaIni = caja; caja = cajaN; f.cajaFin = caja; f.circFin = circ;
+    // PyG del mes en cuentas de previsión (debe +)
+    const imp = new Map(); const pm = (c, v) => { if (Math.abs(v) >= 0.005){ imp.set(c, (imp.get(c) || 0) + v); addP(c, v); } };
+    pm("700000000", -A); pm("759000000", -Bi); pm("600000000", -C); pm("640000000", -(Dd + F)); pm("629000000", -(E + G)); pm("730000000", -Hh);
+    pm("681000000", -I); pm("662000000", -J); if (K >= 0) pm("778000000", -K); else pm("678000000", -K); pm("630000000", -Lm);
+    // Saldos a fin de mes
+    const s = new Map(S0);
+    const sumar = (c, v) => s.set(c, (s.get(c) || 0) + v);
+    sumar(aCli, cli - cli0); sumar(aExi, exi - exi0); sumar(aProv, -(prov - prov0)); sumar(aAcr, -(acr - acr0)); sumar(aCaja, caja - caja0);
+    for (const c of [...s.keys()]) if (ES.pers(c) || ES.iva(c) || circSet.has(c) || (ES.is(c) && i >= 6 && c !== "475200099")) s.delete(c);
+    if (pers) s.set("476000000", -pers);
+    if (ivaPend > 0) s.set("475000000", -ivaPend); else if (ivaPend < 0) s.set("470000000", -ivaPend);
+    if (isNuevo) s.set("475200099", -isNuevo);
+    if (capexCum + hCum) s.set("213000099", capexCum + hCum);
+    if (amCum) s.set("281300099", amCum);
+    if (circ) s.set("520900000", -circ);
+    for (const o of ops){
+      const c12 = Math.min(o.tot, venc12(o, i));
+      if (o.lp) s.set(o.lp, -(o.tot - (o.cp ? c12 : 0))); if (o.cp) s.set(o.cp, -(o.lp ? c12 : o.tot));
+    }
+    for (const [c, v] of Object.entries(P)) s.set(c, v);
+    // Control: la suma de saldos (debe − haber) tiene que ser cero
+    let cuadre = 0; for (const v of s.values()) cuadre += v;
+    meses.push({ i, s, imp, f, J, L:Lm, bai, cuadre, circ, caja, cli, exi, prov, acr, ventasIva, compras: compras + sopC, ext: ext + sopG });
+  }
+  let cuadre0 = 0; for (const v of S0.values()) cuadre0 += v;
+  if (Math.abs(cuadre0) > 1) avisos.push(`El balance de partida no cuadra (diferencia ${eur(cuadre0)} €): revisa la carga del cierre ${R.Y0}.`);
+  const como = R.como, B0 = balancePGC(S0, { como }), BM = meses.map(m => balancePGC(m.s, { como }));
+  const nombres = c => NOMBRES_PREV[c] || (R.cuentas.get(c) || {}).nombre || "";
+  return { R, Y, H, sug, capexM, S0, B0, BM, meses, avisos, nombres, circ0, caja0, ops, resAnt };
+}
+
+// ---------- Ratios ----------
+function ratios(B, m, ebitdaAnual){
+  const v = id => B.val.get(id) || 0;
+  const deuda = v("PNC.II") + v("PNC.III") + v("PNC.VII") + v("PC.III") + v("PC.IV") + v("PC.VII");
+  const dfn = deuda - v("B.VII") - v("B.V");
+  const nof = v("B.II") + v("B.III") + v("B.VI") - v("PC.V") - v("PC.VI");
+  return { fm: v("B") - v("PC"), nof, dfn, dfnEbitda: ebitdaAnual > 0 ? dfn / ebitdaAnual : null, autonomia: v("PNP") ? v("PN") / v("PNP") : null,
+    liquidez: v("PC") ? v("B") / v("PC") : null, endeud: v("PN") ? (v("PNC") + v("PC")) / v("PN") : null,
+    dCobro: m && m.ventasIva ? m.cli / m.ventasIva * 30 : null };
+}
+
+// ---------- Tabla mensual con grupos desplegables (misma presentación que el Resumen) ----------
+function tabla(box, titulo, cols, filas, opts = {}){
+  if (titulo) box.append(el("h3","pto-h3", titulo));
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pto-bal"); w.append(t);
+  const hr = el("tr"); hr.append(el("th",null, opts.lab0 || ""));
+  for (const c of cols) hr.append(el("th","n" + (c.cls ? " " + c.cls : ""), c.lab));
+  t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+  let oculto = null;
+  filas.forEach((f, i) => {
+    const niv = f.niv; if (oculto != null && niv > oculto) return; oculto = null;
+    const hijos = filas[i + 1] && filas[i + 1].niv > niv;
+    const ab = hijos ? (S.ab.has(f.key) ? S.ab.get(f.key) : niv < S.def) : true;
+    const tr = el("tr", f.cls || null), td = el("td"); td.style.paddingLeft = (8 + 16 * niv + (hijos ? 0 : 24)) + "px";
+    if (hijos){ const b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Agrupar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab));
+      b.addEventListener("click", () => { S.ab.set(f.key, !ab); render(); }); td.append(b); }
+    td.append(document.createTextNode(f.lab)); if (f.nota) td.append(el("small","cie-nota", f.nota)); tr.append(td);
+    f.vals.forEach((v, j) => { const c = cols[j] || {}; const fmt = f.fmt || c.fmt; tr.append(el("td","n" + (c.cls ? " " + c.cls : "") + (f.rojo && f.rojo(v) ? " pto-rojo" : ""),
+      v == null || !isFinite(v) ? "" : fmt === "x" ? num(v, 2) : fmt === "pct" ? num(v * 100, 1) + " %" : fmt === "dias" ? num(v, 0) : eur(v))); });
+    tb.append(tr); if (hijos && !ab) oculto = niv;
+  });
+  box.append(w);
+}
+function botonesGrupos(ctl){
+  const acc = el("div","acc");
+  const d1 = el("button","btn small","Desplegar todo"); d1.type = "button"; d1.addEventListener("click", () => { S.ab = new Map(); S.def = 99; render(); });
+  const d2 = el("button","btn small","Agrupar todo"); d2.type = "button"; d2.addEventListener("click", () => { S.ab = new Map(); S.def = 1; render(); });
+  acc.append(d1, d2); ctl.append(acc);
+}
+
+// ---------- Pantalla ----------
+// ctx: { D (presupuesto cargado), pyg (A..K por meses, sin J ni L), puedeEd, guardarHip(patch), guardarCalc(j, l, aplicadas) }
+export function tabBalance(box, ctx){
+  const p = ctx.D.p, Y = p.anio, Y0 = Y - 1, R = S.base.get(Y0);
+  if (!R){ cargarBase(Y0); box.append(el("div","card empty",`Cargando el cierre de ${Y0} y la financiación…`)); return; }
+  if (R.error){ box.append(el("div","card empty", "No se han podido cargar los datos reales (hace falta permiso de Cierres): " + (R.msg || ""))); return; }
+  if (R.sinCierre){ box.append(el("div","card empty", `No hay cierre de ${Y0} cargado en Finanzas › Cierres: es el balance de partida del presupuesto ${Y}.`)); return; }
+  const hip = (ctx.D.bal && ctx.D.bal.hip) || {};
+  const M = motor(R, Y, ctx.pyg, hip);
+  // Guarda los financieros (J), el impuesto (L) y las hipótesis aplicadas para la cuenta de resultados del presupuesto
+  const J = M.meses.map(m => Math.round(m.J * 100) / 100), Lr = M.meses.map(m => Math.round(m.L * 100) / 100);
+  const ap = {}; for (const x of HIP) ap[x.k] = M.H[x.k];
+  const prev = ctx.D.bal || {}, igual = (a, b) => Array.isArray(a) && a.length === 12 && a.every((x, i) => Math.abs((+x || 0) - b[i]) < 0.01);
+  if (ctx.puedeEd && !S.guardando && (!igual(prev.j_mes, J) || !igual(prev.l_mes, Lr) || !prev.hip || !prev.hip.aplicadas || Math.abs((+prev.hip.aplicadas.rappel_pct || 0) - ap.rappel_pct) > 1e-6)){
+    S.guardando = true; ctx.guardarCalc(J, Lr, ap).finally(() => { S.guardando = false; });
+  }
+  const h = R.h, apLab = `Cierre ${MESL[h - 1]} ${Y0}`;
+  box.append(el("p","hint pto-bal-ref", `Balance de partida: ${apLab}${R.fichero ? ` (${R.fichero})` : ""}${h < 12 ? `. Mientras no se cargue diciembre de ${Y0}, se toma como si fuera el 31/12/${Y0}; al cargarlo se actualiza solo` : ""}. El resultado de ${Y0} pasa a ${M.resAnt > 0 ? "resultados negativos de ejercicios anteriores" : "reservas"}.`));
+  for (const a of M.avisos) box.append(el("p","cie-aviso", a));
+  // KPIs
+  const ultimo = M.BM[11], r12 = ratios(ultimo, M.meses[11], ebitda(ctx.pyg)), r0 = ratios(M.B0, null, ebitda(ctx.pyg));
+  const maxCirc = Math.max(...M.meses.map(m => m.circ)), mMax = M.meses.findIndex(m => m.circ === maxCirc);
+  const res = M.meses.reduce((s, m) => s + m.bai + m.L, 0);
+  const k = el("div","kpis");
+  const kpi = (t, v, d, mal) => { const c = el("div","kpi" + (mal ? " bad" : "")); c.append(el("small",null,t), el("b",null,v)); if (d) c.append(el("span","delta" + (d.c ? " " + d.c : ""), d.t)); return c; };
+  const dv = (a, b, inv) => { const x = a - b; return { t:`${x > 0 ? "+" : ""}${eur(x) || "0"} € frente a la apertura`, c: Math.abs(x) < 0.5 ? "" : (x > 0) !== !!inv ? "up" : "down" }; };
+  k.append(kpi(`Resultado ${Y}`, eur(res) + " €", null, res < 0),
+    kpi(`Fondo de maniobra · dic ${Y}`, eur(r12.fm) + " €", dv(r12.fm, r0.fm), r12.fm < 0),
+    kpi(`Deuda financiera neta · dic ${Y}`, eur(r12.dfn) + " €", dv(r12.dfn, r0.dfn, true)),
+    kpi("Máximo dispuesto de circulante", eur(maxCirc) + " €", { t: `${MESL[mMax]}${R.limPool ? ` · límite del pool ${eur(R.limPool)} €` : ""}`, c: R.limPool && maxCirc > R.limPool ? "down" : "" }, R.limPool && maxCirc > R.limPool));
+  box.append(k);
+  if (R.limPool && maxCirc > R.limPool) box.append(el("p","cie-aviso", `La necesidad de circulante supera el límite del pool (${eur(R.limPool)} € según el CRM Financiero) en ${M.meses.filter(m => m.circ > R.limPool).map(m => MES[m.i]).join(", ")}.`));
+  // Vistas
+  const ctl = el("div","ctrl"), sg = el("div","seg");
+  for (const [v, t] of [["hip","Hipótesis"],["bal","Balance"],["tes","Tesorería"],["eoaf","EOAF"],["rat","Ratios"]]){ const b = el("button", null, t); b.type = "button"; b.setAttribute("aria-pressed", String(S.vista === v)); b.addEventListener("click", () => { S.vista = v; render(); }); sg.append(b); }
+  const fl = el("div","fld"); fl.append(el("span",null,"Vista"), sg); ctl.append(fl);
+  if (S.vista !== "hip") botonesGrupos(ctl);
+  box.append(ctl);
+  const colsM = [{ lab:`Apert.`, cls:"cie-acu" }, ...MES.map(m => ({ lab:`${m} ${String(Y).slice(2)}` }))];
+  if (S.vista === "hip") vistaHip(box, ctx, M, R);
+  else if (S.vista === "bal") vistaBal(box, M, colsM);
+  else if (S.vista === "tes") vistaTes(box, M, Y, R);
+  else if (S.vista === "eoaf") vistaEoaf(box, M, Y);
+  else vistaRat(box, M, Y, ctx.pyg, R);
+}
+function ebitda(pyg){ let s = 0; for (const k of ["A","B","C","D","E","F","G","H"]) s += (pyg[k] || []).reduce((a, b) => a + (b || 0), 0); return s; }
+
+function vistaHip(box, ctx, M, R){
+  const hip = (ctx.D.bal && ctx.D.bal.hip) || {}, ed = ctx.puedeEd;
+  const w = el("div","tblwrap"), t = el("table","tbl pto-hip"); w.append(t);
+  const hr = el("tr"); for (const [x, n] of [["Hipótesis",0],["Aplicada",1],["Unidad",0],[`Sugerida (real ${R.Y0} ene-${MES[R.h - 1]})`,1],["Cómo se calcula la sugerida",0]]) hr.append(el("th", n ? "n" : null, x));
+  t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+  for (const x of HIP){
+    const tr = el("tr"), propia = hip[x.k] != null && hip[x.k] !== "";
+    const td = el("td","n");
+    if (ed){ const i = el("input","pin pin-s"); i.value = num(M.H[x.k], x.d); i.dataset.k = "hip-" + x.k; i.title = propia ? "Valor escrito a mano: bórralo para usar el sugerido" : "Valor sugerido: escribe otro para cambiarlo";
+      if (!propia) i.classList.add("pto-sug");
+      i.addEventListener("change", async () => { const v = i.value.trim() === "" ? null : parseNum(i.value); if (Number.isNaN(v)){ toast("Escribe un número"); return; } await ctx.guardarHip({ [x.k]:v }); });
+      td.append(i); }
+    else td.textContent = num(M.H[x.k], x.d);
+    const ts = el("td","n"); ts.textContent = M.sug[x.k] == null ? "sin datos" : num(M.sug[x.k], x.d);
+    if (ed && propia){ const b = el("button","btn small","Usar"); b.type = "button"; b.title = "Volver al valor sugerido"; b.addEventListener("click", () => ctx.guardarHip({ [x.k]:null })); ts.append(" ", b); }
+    tr.append(el("td",null,x.lab), td, el("td","pto-u", x.u), ts, el("td","pto-como", x.como)); tb.append(tr);
+  }
+  box.append(w);
+  // Inversiones por meses
+  box.append(el("h3","pto-h3","Inversiones (capex) por meses, sin IVA"));
+  const w2 = el("div","tblwrap"), t2 = el("table","tbl pto-capex"); w2.append(t2);
+  const h2 = el("tr"); h2.append(el("th",null,"")); MES.forEach(m => h2.append(el("th","n", m))); h2.append(el("th","n cie-acu","Total")); t2.createTHead().append(h2);
+  const r2 = el("tr"); r2.append(el("td",null,"Capex"));
+  M.capexM.forEach((v, i) => { const td = el("td","n");
+    if (ed){ const inp = el("input","pin pin-s"); inp.value = v ? eur(v) : ""; inp.dataset.k = "capex-" + i;
+      inp.addEventListener("change", async () => { const n = inp.value.trim() === "" ? 0 : parseNum(inp.value); if (Number.isNaN(n)){ toast("Escribe un importe"); return; } const arr = M.capexM.slice(); arr[i] = n; await ctx.guardarHip({ capex:arr }); });
+      td.append(inp); } else td.textContent = eur(v);
+    r2.append(td); });
+  r2.append(el("td","n cie-acu", eur(M.capexM.reduce((a, b) => a + b, 0)))); t2.createTBody().append(r2); box.append(w2);
+  box.append(el("p","hint", "Las inversiones se pagan en el mes, con IVA (que se recupera en la liquidación). Su amortización no se calcula aparte: la de la cuenta de resultados es la de la pestaña «Amortizaciones y extraordinarios». Los valores en gris son los sugeridos; al escribir otro se guarda y manda ese (bórralo o pulsa «Usar» para volver al sugerido). Los gastos financieros (J) y el impuesto (L) que salen de aquí se llevan a la cuenta de resultados del presupuesto."));
+}
+
+function vistaBal(box, M, colsM){
+  const todos = [M.B0, ...M.BM], filas = [];
+  const hoja = new Set(BAL.filter((b, i) => !(BAL[i + 1] && BAL[i + 1].niv > b.niv)).map(b => b.id));
+  for (const b of BAL){
+    const v = todos.map(x => x.val.get(b.id) || 0);
+    if (b.niv > 0 && v.every(x => Math.abs(x) < 0.5)) continue;
+    filas.push({ key:"bal|" + b.id, niv:b.niv, lab:b.lab, vals:v, cls: b.niv === 0 ? "cie-calc" : b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null });
+    if (!hoja.has(b.id)) continue;
+    const ctas = new Map(); todos.forEach((x, i) => { for (const d of x.det.get(b.id) || []){ const a = ctas.get(d.cuenta) || Array(13).fill(0); a[i] += d.v; ctas.set(d.cuenta, a); } });
+    for (const [c, a] of [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((x, y) => x[0].localeCompare(y[0])))
+      filas.push({ key:`bal|${b.id}|${c}`, niv:b.niv + 1, lab:`${c} · ${M.nombres(c)}`, vals:a, cls:"cie-lin" });
+  }
+  const ctrl = todos.map(x => (x.val.get("ACT") || 0) - (x.val.get("PNP") || 0));
+  filas.push({ key:"bal|ctrl", niv:0, lab:"Control: activo − (patrimonio neto + pasivo)", vals:ctrl, cls:"cie-calc", rojo: v => Math.abs(v) >= 0.5 });
+  tabla(box, null, colsM, filas, { lab0:"Balance según el PGC (saldo a fin de mes)" });
+  box.append(el("p","hint","Mismo balance según el PGC que Finanzas › Cierres. Apertura = último cierre del año anterior con su resultado pasado a reservas. Las cuentas «(previsión)» recogen lo que mueve el presupuesto: clientes, existencias, proveedores y acreedores se recalculan con los días de las hipótesis; los préstamos bajan según su cuadro (con el corto plazo = lo que vence en los 12 meses siguientes); las líneas de circulante cuadran la tesorería; el resto de cuentas se mantiene como en la apertura."));
+}
+
+function vistaTes(box, M, Y, R){
+  const F = k => M.meses.map(m => m.f[k]), tot = a => [...a, a.reduce((x, y) => x + (y || 0), 0)];
+  const cols = [...MES.map(m => ({ lab:`${m} ${String(Y).slice(2)}` })), { lab:`Total ${Y}`, cls:"cie-acu" }];
+  const filas = [
+    { key:"t|exp", niv:0, lab:"Flujo de explotación", vals:tot(F("explotacion")), cls:"wk" },
+    { key:"t|cob", niv:1, lab:"Cobros de clientes", vals:tot(F("cobros")) },
+    { key:"t|otr", niv:1, lab:"Otros ingresos y extraordinarios", vals:tot(F("otros")) },
+    { key:"t|pro", niv:1, lab:"Pagos a proveedores", vals:tot(F("pagosProv")) },
+    { key:"t|acr", niv:1, lab:"Pagos a acreedores (servicios y otros gastos)", vals:tot(F("pagosAcr")) },
+    { key:"t|per", niv:1, lab:"Pagos de personal (nóminas, S. Social y retenciones)", vals:tot(F("pagosPers")) },
+    { key:"t|iva", niv:1, lab:"Liquidaciones de IVA", vals:tot(F("iva")) },
+    { key:"t|is", niv:1, lab:`Impuesto sobre beneficios de ${Y - 1}`, vals:tot(F("is")) },
+    { key:"t|inv", niv:0, lab:"Inversiones (capex con IVA)", vals:tot(F("capex")), cls:"wk" },
+    { key:"t|lib", niv:0, lab:"Flujo de caja libre", vals:tot(F("libre")), cls:"cie-calc" },
+    { key:"t|fin", niv:0, lab:"Financiación", vals:tot(M.meses.map(m => m.f.intereses + m.f.prestamos)), cls:"wk" },
+    { key:"t|int", niv:1, lab:"Intereses de préstamos (según sus cuadros)", vals:tot(F("intP")) },
+    { key:"t|inc", niv:1, lab:"Coste de las líneas de circulante", vals:tot(F("intC")) },
+    { key:"t|cap", niv:1, lab:"Cuotas de préstamos (capital)", vals:tot(F("prestamos")) },
+    { key:"t|nec", niv:0, lab:"Excedente (+) / necesidad (−) del mes", vals:tot(F("necesidad")), cls:"cie-calc", rojo: v => v < -0.5 },
+    { key:"t|cir", niv:0, lab:"Disposición (+) / devolución (−) de líneas de circulante", vals:tot(F("circulante")), cls:"wk" },
+    { key:"t|ci", niv:0, lab:"Tesorería al inicio", vals:[...F("cajaIni"), M.meses[0].f.cajaIni], cls:"cie-lin" },
+    { key:"t|cf", niv:0, lab:"Tesorería al final", vals:[...F("cajaFin"), M.meses[11].f.cajaFin], cls:"cie-calc" },
+    { key:"t|cd", niv:0, lab:"Circulante dispuesto a fin de mes", vals:[...F("circFin"), M.meses[11].f.circFin], cls:"cie-calc" },
+  ];
+  if (R.limPool) filas.push({ key:"t|lim", niv:0, lab:"Disponible en el pool (límite del CRM − dispuesto)", vals:[...M.meses.map(m => R.limPool - m.circ), R.limPool - M.meses[11].circ], cls:"cie-lin", rojo: v => v < -0.5 });
+  tabla(box, null, cols, filas, { lab0:"Tesorería previsional" });
+  box.append(el("p","hint", `Cobros = ventas con IVA menos el aumento del saldo de clientes; pagos = compras o gastos con IVA menos el aumento del saldo de proveedores o acreedores. El IVA del mes se liquida el mes siguiente (si sale a compensar, se arrastra). Gastos financieros = intereses de los préstamos según sus cuadros + coste del circulante sobre el dispuesto del mes anterior. Si la tesorería baja de la mínima se dispone de las líneas de circulante, y los excedentes las devuelven. Dispuesto de circulante en la apertura: ${eur(M.circ0)} €.`));
+}
+
+function filasEoaf(E){
+  const R = [], add = (key, niv, lab, fn, cls) => R.push({ key:"e|" + key, niv, lab, vals:E.map(fn), cls });
+  const pos = x => x > 0.5 ? x : 0, neg = x => x < -0.5 ? -x : 0, sum = (l, f) => l.reduce((s, x) => s + f(x.v), 0);
+  add("O", 0, "A) ORÍGENES DE FONDOS", e => e.origenes, "cie-calc");
+  add("O.ope", 1, "Recursos procedentes de las operaciones", e => pos(e.ope.total));
+  add("O.ope.res", 2, "Resultado del periodo", e => e.ope.total > 0 ? e.ope.res : 0, "cie-lin");
+  add("O.ope.am", 2, "+ Amortización del inmovilizado", e => e.ope.total > 0 ? e.ope.am : 0, "cie-lin");
+  add("O.pn", 1, "Aumentos de patrimonio neto", e => sum(e.pn, pos));
+  add("O.pnc", 1, "Aumentos de pasivo no corriente", e => sum(e.pnc, pos));
+  for (const x of EOAF_PNC) add("O.pnc." + x[0], 2, x[1], e => pos(e.pnc.find(y => y.id === x[0]).v), "cie-lin");
+  add("O.anc", 1, "Desinversiones en activo no corriente", e => sum(e.anc, neg));
+  add("A", 0, "B) APLICACIONES DE FONDOS", e => e.aplicaciones, "cie-calc");
+  add("A.ope", 1, "Recursos aplicados en las operaciones", e => neg(e.ope.total));
+  add("A.anc", 1, "Inversiones en activo no corriente", e => sum(e.anc, pos));
+  for (const x of EOAF_ANC) add("A.anc." + x[0], 2, x[1], e => pos(e.anc.find(y => y.id === x[0]).v), "cie-lin");
+  add("A.pn", 1, "Disminuciones de patrimonio neto", e => sum(e.pn, neg));
+  add("A.pnc", 1, "Cancelación o traspaso a corto plazo de pasivo no corriente", e => sum(e.pnc, neg));
+  for (const x of EOAF_PNC) add("A.pnc." + x[0], 2, x[1], e => neg(e.pnc.find(y => y.id === x[0]).v), "cie-lin");
+  add("FM", 0, "C) VARIACIÓN DEL FONDO DE MANIOBRA (A − B)", e => e.varFM, "cie-calc");
+  add("D", 0, "D) DETALLE DE LA VARIACIÓN DEL FONDO DE MANIOBRA", e => e.varFMdet, "wk");
+  add("D.ac", 1, "Variación del activo corriente", e => e.ac.reduce((s, x) => s + x.v, 0));
+  for (const x of EOAF_AC) add("D.ac." + x[0], 2, x[1], e => e.ac.find(y => y.id === x[0]).v, "cie-lin");
+  add("D.pc", 1, "Variación del pasivo corriente (aumento = −)", e => e.pc.reduce((s, x) => s + x.v, 0));
+  for (const x of EOAF_PC) add("D.pc." + x[0], 2, x[1], e => e.pc.find(y => y.id === x[0]).v, "cie-lin");
+  add("fm0", 0, "Fondo de maniobra al inicio", e => e.fm0, "cie-lin");
+  add("fm1", 0, "Fondo de maniobra al final", e => e.fm1, "cie-lin");
+  const vacia = r => r.vals.every(x => x == null || Math.abs(x) < 0.5);
+  return R.filter(r => r.niv === 0 || !vacia(r));
+}
+function vistaEoaf(box, M, Y){
+  const E = M.meses.map((m, i) => eoaf(i ? M.BM[i - 1] : M.B0, M.BM[i], m.imp, M.R.como));
+  const imp = new Map(); for (const m of M.meses) for (const [c, v] of m.imp) imp.set(c, (imp.get(c) || 0) + v);
+  E.push(eoaf(M.B0, M.BM[11], imp, M.R.como));
+  const ok = E.every(e => Math.abs(e.varFM - e.varFMdet) < 0.5);
+  if (!ok) box.append(el("p","cie-aviso","El EOAF no cuadra: la variación del fondo de maniobra (A − B) no coincide con la del activo y el pasivo corriente."));
+  tabla(box, null, [...MES.map(m => ({ lab:`${m} ${String(Y).slice(2)}` })), { lab:`Año ${Y}`, cls:"cie-acu" }], filasEoaf(E), { lab0:"Estado de origen y aplicación de fondos" });
+  box.append(el("p","hint","Mismo cuadro de financiación que Finanzas › Cierres oficiales, mes a mes (del balance del mes anterior al del mes) y del año (de la apertura a diciembre). Recursos de las operaciones = resultado + amortizaciones."));
+}
+
+function vistaRat(box, M, Y, pyg, R){
+  const eb = ebitda(pyg), todos = [M.B0, ...M.BM], RT = todos.map((b, i) => ratios(b, i ? M.meses[i - 1] : null, eb));
+  const dPago = [null, ...M.meses.map(m => m.compras ? m.prov / m.compras * 30 : null)];
+  const dExist = [null, ...M.meses.map(m => { const c = -(pyg.C || [])[m.i]; return c ? m.exi / c * 30 : null; })];
+  const v = k => RT.map(r => r[k]);
+  const filas = [
+    { key:"r|fm", niv:0, lab:"Fondo de maniobra (activo corriente − pasivo corriente)", vals:v("fm"), rojo: x => x < 0 },
+    { key:"r|nof", niv:0, lab:"NOF (existencias + deudores − acreedores comerciales)", vals:v("nof") },
+    { key:"r|liq", niv:0, lab:"Liquidez (activo corriente / pasivo corriente)", vals:v("liquidez"), fmt:"x", rojo: x => x != null && x < 1 },
+    { key:"r|dc", niv:0, lab:"Días de cobro", vals:v("dCobro"), fmt:"dias" },
+    { key:"r|dp", niv:0, lab:"Días de pago a proveedores", vals:dPago, fmt:"dias" },
+    { key:"r|de", niv:0, lab:"Días de existencias", vals:dExist, fmt:"dias" },
+    { key:"r|dfn", niv:0, lab:"Deuda financiera neta (deuda financiera − tesorería)", vals:v("dfn") },
+    { key:"r|dfe", niv:0, lab:`DFN / EBITDA anual del presupuesto (${eur(eb)} €)`, vals:v("dfnEbitda"), fmt:"x", rojo: x => x != null && x > 4 },
+    { key:"r|aut", niv:0, lab:"Autonomía financiera (patrimonio neto / total)", vals:v("autonomia"), fmt:"pct", rojo: x => x != null && x < 0.2 },
+    { key:"r|end", niv:0, lab:"Endeudamiento (pasivo / patrimonio neto)", vals:v("endeud"), fmt:"x" },
+  ];
+  tabla(box, null, [{ lab:"Apert.", cls:"cie-acu" }, ...MES.map(m => ({ lab:`${m} ${String(Y).slice(2)}` }))], filas, { lab0:"Ratios a fin de mes" });
+  box.append(el("p","hint","Calculados con el balance previsional de cada mes. Días: saldo / flujo del mes × 30. Varían alrededor de los de las hipótesis por la estacionalidad: las hipótesis se aplican sobre la media de los tres últimos meses (clientes, proveedores y acreedores) y, en existencias, sobre el consumo medio del año. Deuda financiera = deudas con entidades de crédito, arrendamiento financiero, empresas del grupo y otros pasivos financieros, a largo y corto plazo. En rojo: fondo de maniobra negativo, liquidez < 1, DFN/EBITDA > 4 y autonomía < 20 %."));
+}
