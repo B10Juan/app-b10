@@ -2090,8 +2090,11 @@ dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items
 .pto .tbl.pto-hip td.pto-u{white-space:nowrap;color:var(--ink-2)}
 .pto .tbl.pto-hip input.pto-sug{color:var(--ink-3)}
 .pto .tbl.pto-hip input.pin,.pto .tbl.pto-capex input.pin{width:90px;text-align:right}
-.pto .tbl.pto-capex td.n,.pto .tbl.pto-capex th.n{min-width:96px}
+.pto .tbl.pto-capex td.n,.pto .tbl.pto-capex th.n{min-width:92px;padding-left:4px;padding-right:4px}
 .pto p.pto-bal-ref{margin:0 0 8px}
 #dlgPtoSug p.pto-formula{background:var(--surface-2);border-left:4px solid var(--steel,#3b5b7a);padding:8px 12px;border-radius:6px;font-variant-numeric:tabular-nums}
 #dlgPtoSug .tbl.pto-dtab th{white-space:nowrap}
 #dlgPtoSug .tbl.pto-dtab td.n,#dlgPtoSug .tbl.pto-dtab th.n{min-width:110px}
+.pto .pto-capex-h{display:flex;align-items:center;gap:12px}
+.pto .tblwrap.pto-capex-w{display:inline-block;max-width:100%}
+.pto .tbl.pto-capex input.pin{width:84px}
