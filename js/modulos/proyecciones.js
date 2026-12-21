@@ -75,7 +75,8 @@ function resumen(C, y){
 }
 function lista(app){
   document.title = "Proyecciones";
-  cabecera(app, "Proyecciones", "Escenarios de la cuenta de resultados analítica a varios años, cada uno a partir de un presupuesto. Uno es el escenario base del año; los demás se comparan con él.", { txt:"Finanzas › Presupuestos" }, "presupuestos");
+  cabecera(app, "Proyecciones", null, { txt:"Finanzas › Presupuestos" }, "presupuestos");
+  Q.infoBox = infoTitulo(app, "Escenarios de la cuenta de resultados analítica a varios años, cada uno a partir de un presupuesto. Uno es el escenario base del año; los demás se comparan con él. El oficial es el escenario aprobado (uno por año base).");
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
   if (!Q.lista){ if (!Q.loading) cargarLista(); box.append(el("div","card empty","Cargando proyecciones…")); return; }
   const ctl = el("div","ctrl"), acc = el("div","acc");
@@ -123,7 +124,7 @@ function lista(app){
       tr.append(ac); tb.append(tr);
     }
   }
-  box.append(el("p","hint","Importes anuales en euros del año elegido arriba de cada grupo. Ventas = cifra de negocio. Costes variables = comisiones, transportes de ventas y promociones. Mg. contribución = ventas − consumos − M.O.D − costes variables. M.O.E = personal de estructura (M.O.E y M.O.I). Gastos de explotación = otros gastos de la explotación. EBITDA = Mg. contribución − M.O.E − gastos de explotación. Debajo, el % sobre las ventas. Dif. EBITDA con la base: con el escenario base del grupo; positiva (verde) = mejor. Marca dos o más escenarios para compararlos."));
+  nota(box, "Importes anuales en euros del año elegido arriba de cada grupo. Ventas = cifra de negocio. Costes variables = comisiones, transportes de ventas y promociones. Mg. contribución = ventas − consumos − M.O.D − costes variables. M.O.E = personal de estructura (M.O.E y M.O.I). Gastos de explotación = otros gastos de la explotación. EBITDA = Mg. contribución − M.O.E − gastos de explotación. Debajo, el % sobre las ventas. Dif. EBITDA con la base: con el escenario base del grupo; positiva (verde) = mejor. Marca dos o más escenarios para compararlos.");
 }
 async function marcar(x, campo, v){
   // Solo un escenario base y un oficial por año base: al marcar uno se desmarcan los demás del grupo
@@ -500,7 +501,8 @@ function tabEvolucion(box, X, C){
 // ---------- Comparar escenarios (por grupos de la cuenta analítica, en un año) ----------
 function comparar(app, ids){
   document.title = "Comparar proyecciones";
-  cabecera(app, "Comparar proyecciones", "Cuenta de resultados analítica de cada escenario en el año elegido. La diferencia es con el primero.", { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos");
+  cabecera(app, "Comparar proyecciones", null, { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos");
+  Q.infoBox = infoTitulo(app, "Cuenta de resultados analítica de cada escenario en el año elegido. La diferencia es con el primero.");
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
   const hdr = app.querySelector("header.top"), vl = el("a","btn","‹ Todas las proyecciones"); vl.href = "#proyecciones"; if (hdr){ const acc = el("div","pto-hacc"); acc.append(vl); hdr.append(acc); } else box.append(vl);
   if (!Q.lista){ if (!Q.loading) cargarLista(); box.append(el("div","card empty","Cargando proyecciones…")); return; }
@@ -528,5 +530,5 @@ function comparar(app, ids){
     PYG_CALC.filter(c => c.antes === L).forEach(c => fila(c.lab, c.pct ? "cie-pct" : "cie-calc", v => v[c.id], c.pct));
     fila(g, "wk", v => v[L]);
     PYG_CALC.filter(c => c.tras === L).forEach(c => fila(c.lab, c.pct ? "cie-pct" : "cie-calc", v => v[c.id], c.pct)); }
-  box.append(el("p","hint","— = ese escenario no llega a ese año. Dif.: en verde lo que mejora el resultado frente al primer escenario. Para ver el detalle por cuenta, entra en cada proyección."));
+  nota(box, "— = ese escenario no llega a ese año. Dif.: en verde lo que mejora el resultado frente al primer escenario. Para ver el detalle por cuenta, entra en cada proyección.");
 }
