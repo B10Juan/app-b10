@@ -9,6 +9,7 @@ import { procesarCombinar, pygAnio, calcColumna, PYG_GRUPOS, PYG_CALC, suma, bal
 import { BAL, PG, balancePGC, pygPGC } from "./cierres_pgc.js";
 import { eoaf, EOAF_ANC, EOAF_PN, EOAF_PNC, EOAF_AC, EOAF_PC } from "./cierres_eoaf.js";
 import { pdfInforme } from "./cierres_pdf.js";
+import { tabRF } from "./cierres_rf.js";
 
 const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", tabM:{ internos:"pyg", oficiales:"pygpgc" }, anio:null, hasta:null, pctMes:false, cmpPer:"acum", inm:true,
   bancos:[], ab:new Map(), def:{}, msg:null, pgcVista:"acum", pgcVacias:false, reglas:null,
@@ -18,7 +19,7 @@ const puedeEd = () => nivel("cierres") === "editar";
 // Dos pantallas con los mismos datos: cierres internos (analítica) y cierres oficiales (estados según el PGC)
 const MODOS = {
   internos: { ruta:"cierres", titulo:"Cierres internos", sub:"Cuenta de resultados analítica, balance (el oficial, según el PGC), fondo de maniobra y NOF, capex y deuda a partir de los asientos contables (hoja Combinar1 del fichero de cierre).",
-    tabs:[["pyg","PyG analítica evolución mensual"],["pygcmp","PyG analítica comparativa N-1"],["balpgc","Balance (PGC)"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
+    tabs:[["pyg","PyG analítica evolución mensual"],["pygcmp","PyG analítica comparativa N-1"],["rf","Rolling forecast"],["balpgc","Balance (PGC)"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
   oficiales: { ruta:"cierres-oficiales", titulo:"Cierres oficiales", sub:"Pérdidas y ganancias y balance según el modelo normal del Plan General de Contabilidad, comparativa entre años y estado de origen y aplicación de fondos, a partir de los mismos asientos contables.",
     tabs:[["pygpgc","Pérdidas y ganancias (PGC)"],["balpgc","Balance (PGC)"],["comp","Comparativa"],["eoaf","EOAF (origen y aplicación de fondos)"]] },
 };
@@ -254,15 +255,17 @@ export function renderCierres(app, modo = "internos"){
   else if (C.tab === "capex") tabCapex(cont, Y, H);
   else if (C.tab === "deuda") tabDeuda(cont, Y, H);
   else if (C.tab === "pygcmp") tabPyg(cont, Y, H, "cmp");
+  else if (C.tab === "rf") tabRF(cont, Y, H, { C, pyg, D, carga, cta, fld, seg, kpi, deltaTxt, eur, pctf, varf, mesTxt, puedeEd, filasPyg, tablaArbol, botonesPlegar, dlgCuenta, dialogo });
   else tabPyg(cont, Y, H);
   cargaBox(box);
 }
 
 // ================= Cuenta de resultados =================
 // Valor de una fila de la PyG en un periodo (a, d..h)
-function filasPyg(Y, Yp){
+// otros: cuentas de resultados adicionales con el mismo formato (p. ej. la del rolling forecast, con cuentas solo presupuestadas)
+function filasPyg(Y, Yp, otros = []){
   const P = pyg(Y), Pp = Yp ? pyg(Yp) : null;
-  const claves = (pre) => { const s = new Set(); for (const X of [P, Pp]) if (X) for (const k of X.m.keys()) if (k.startsWith(pre)) s.add(k.slice(pre.length)); return s; };
+  const claves = (pre) => { const s = new Set(); for (const X of [P, Pp, ...otros]) if (X) for (const k of X.m.keys()) if (k.startsWith(pre)) s.add(k.slice(pre.length)); return s; };
   const G = claves("G|"), filas = [], hechos = new Set();
   const ord = (a, b) => a.localeCompare(b, "es", { numeric:true });
   const calc = c => { if (hechos.has(c.id)) return; hechos.add(c.id); filas.push({ key:"calc" + c.id, niv:0, lab:c.lab, calc:c, cls: c.pct ? "cie-pct" : "cie-calc", fmt: c.pct ? "pct" : null }); };
@@ -274,7 +277,7 @@ function filasPyg(Y, Yp){
       for (const s of [...claves("S|" + g + "|")].sort(ord)){
         filas.push({ key:`S|${g}|${s}`, niv:1, lab:s, cls:"cie-n2" });
         if (g.startsWith("E.")) filas.push({ key:`P|${g}|${s}`, niv:2, lab:"% s/ cifra de negocio", cls:"cie-pct", fmt:"pct", pctDe:`S|${g}|${s}` });
-        const ctas = new Set(); for (const X of [P, Pp]) if (X) for (const [c, v] of X.cta) if (v.g1 === g && v.g2 === s) ctas.add(c);
+        const ctas = new Set(); for (const X of [P, Pp, ...otros]) if (X) for (const [c, v] of X.cta) if (v.g1 === g && v.g2 === s) ctas.add(c);
         // Agrupación de la 629: grupo por encima de las cuentas; las que deberían tenerlo y no lo tienen van a «Sin agrupar»
         const porGrupo = new Map(), sueltas = [];
         for (const c of [...ctas].sort()){

@@ -2114,3 +2114,16 @@ dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items
 #dlgPtoExp .pto-exp{display:grid;grid-template-columns:1fr;gap:4px;margin:6px 0 12px 22px}
 #dlgPtoExp label{display:flex;align-items:center;gap:6px;cursor:pointer}
 #dlgPtoExp .pto-exp-todos{font-weight:600;margin-top:6px}
+
+/* Cierres › Rolling forecast: meses previstos sombreados, hipótesis editables */
+.cie-tbl th.cie-prev,.cie-tbl td.cie-prev{background:color-mix(in srgb,#e9c46a 14%,transparent)}
+.cie-tbl thead th.cie-prev{background:color-mix(in srgb,#e9c46a 22%,var(--surface-2))}
+.cie-rfhip{margin:6px 0 16px}
+.cie-rfhip .cie-rfh td:first-child{min-width:260px}
+.cie-rfhip .cie-rfh td.cie-rfc{color:var(--ink-3,#777);font-size:12.5px;white-space:nowrap}
+.cie-rfhip .cie-rfh td small.cie-nota{margin-left:4px}
+.cie-rfhip tr.cie-rfmod td.cie-rfg{font-weight:600}
+.cie-rfhip input.cie-rfman{border-color:#c98a1a;background:color-mix(in srgb,#e9c46a 22%,var(--surface-2))}
+.cie-dlg .cie-tbl.cie-rfo{table-layout:auto}
+.cie-dlg .cie-tbl.cie-rfo th:first-child{width:auto}
+.cie-dlg .cie-tbl.cie-rfo td:first-child{min-width:260px}

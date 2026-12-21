@@ -176,13 +176,14 @@ async function cargarDet(id){
   finally { P.cargando.delete(id); render(); }
 }
 // Para Proyecciones: cuenta de resultados analítica (por meses) de un presupuesto, con la misma lógica que su Resumen
-export async function pygDePresupuesto(id){
+// o.sinFin (por defecto): sin financieros (J) ni impuesto (L); Cierres › Rolling forecast los pide con { sinFin:false }
+export async function pygDePresupuesto(id, o = { sinFin:true }){
   for (let i = 0; i < 300 && P.cargando.has(id); i++) await new Promise(r => setTimeout(r, 100));
   let D = P.det.get(id);
   if (!D || D.error){ P.det.delete(id); await cargarDet(id); D = P.det.get(id); }
   if (!D || D.error) throw new Error("No se ha podido cargar el presupuesto base");
   if (D.noExiste) return null;
-  return { p:D.p, G:pygPresupuesto(D, { sinFin:true }) };
+  return { p:D.p, G:pygPresupuesto(D, o) };
 }
 export const listaPresupuestos = async () => { const r = await fz().from("presupuestos").select("id,nombre,anio,es_base,oficial").order("anio", { ascending:false }).order("es_base", { ascending:false }).order("nombre"); if (r.error) throw r.error; return r.data; };
 // ---------- K. Resultados extraordinarios por cuenta (migración 79) ----------
