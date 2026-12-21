@@ -99,7 +99,7 @@ export const AREAS = [
           { t:"Avisos por email", d:"Un correo cada mañana, solo si hay algo pendiente, al correo que se elige en Ajustes." },
         ]},
       { id:"presupuestos", seccion:"Presupuestos", titulo:"Presupuestos", rutas:["presupuesto*"],
-        origen:"Se introducen en la propia app. El real de cada año sale del fichero «Cierre AAAA.xlsx» (hoja «Combinar1») y la base inicial de los gastos 62x, de la hoja 62.",
+        origen:"Se introducen en la propia app. El real de cada año sale del fichero «Cierre AAAA.xlsx» (hoja «Combinar1») y la base inicial de los gastos 62x, de la hoja 62. El balance de partida, del último cierre cargado; los préstamos, de Financiación; los límites del pool, del CRM Financiero.",
         resumen:"Nos permite crear varios presupuestos con nombre para cada año, partiendo de una base y cambiando partidas. Uno se marca como oficial.",
         apartados:[
           { t:"Resumen analítico", d:"El presupuesto por meses con la misma estructura que la cuenta analítica de Cierres, para poder compararlo con el real." },
@@ -108,6 +108,7 @@ export const AREAS = [
           { t:"Personal de estructura", d:"Coste de cada persona por meses, con el real del año anterior como referencia." },
           { t:"Gastos de explotación", d:"Cuentas 62x con su reparto mensual (constante, personalizado o como el año anterior)." },
           { t:"Amortizaciones y extraordinarios", d:"La amortización anual se reparte en doce meses. Los extraordinarios, por importe anual en cada cuenta contable del grupo K (con el real de los dos años anteriores como referencia; se reparte en doce meses) y, además, a mano mes a mes." },
+          { t:"Balance y tesorería", d:"Parte del balance del último cierre del año anterior (Finanzas › Cierres; el resultado pasa a reservas) y lo mueve mes a mes con la cuenta de resultados del presupuesto y unas hipótesis sugeridas con el real del año anterior: rappels, % de ventas y de compras con IVA, días de cobro, de pago y de existencias, personal pagado el mes siguiente, tesorería mínima, coste del circulante, impuesto y capex por meses. Los préstamos siguen sus cuadros (Financiación) y las líneas de circulante cuadran la tesorería; se avisa si superan el límite del pool (CRM Financiero). Vistas: balance según el PGC, tesorería mensual, EOAF y ratios (fondo de maniobra, NOF, liquidez, días, DFN, DFN/EBITDA, autonomía y endeudamiento). Los gastos financieros (J) y el impuesto (L) pasan a la cuenta de resultados, y con el % de rappels la cifra de negocio se desglosa en ventas brutas y rappels." },
           { t:"Comparar", d:"Marcando dos o más presupuestos en la lista. Pestaña «Importes»: la cuenta de resultados analítica de cada uno, desplegable hasta la cuenta y la persona, con la diferencia frente al primero. Pestaña «Diferencias»: cada dato escrito que no es igual (parámetros, % y meses, personas, cuentas y su detalle por proveedor, extraordinarios), para detectar cambios hechos en uno y no en otro. Pulsando una cifra se abre ese presupuesto en una pestaña nueva, en esa partida, para modificarla." },
         ]},
       { id:"proyecciones", seccion:"Presupuestos", titulo:"Proyecciones", rutas:["proyecci*"],
