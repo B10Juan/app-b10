@@ -74,14 +74,17 @@ function prestamosMes(Y){
   }
   return { int, cap };
 }
-// Financieros (J) con datos actuales: intereses de los préstamos según sus cuadros + un % mensual sobre la deuda financiera
-// total por el resto (pólizas, descuento, confirming, comisiones…), sacado de los últimos 3 meses cerrados para recoger los
-// cambios recientes de tipos y condiciones; lo demás del grupo J (ingresos financieros, diferencias de cambio) con su media
-// de esos 3 meses. Deuda prevista = la del último cierre menos el capital de los préstamos que vence cada mes.
+// Financieros (J) con datos actuales: intereses de los préstamos según sus cuadros + un % mensual sobre la deuda de
+// CIRCULANTE por el resto (pólizas, descuento, confirming, comisiones…), sacado de los últimos 3 meses cerrados para recoger
+// los cambios recientes de tipos y condiciones; lo demás del grupo J (ingresos financieros, diferencias de cambio) con su
+// media de esos 3 meses. Circulante = cuentas con «Tipo Deuda» Circulante, sin las cuentas de los préstamos y leasing de
+// Financiación (p. ej. su parte a corto plazo), las de arrendamiento financiero ni las que se llaman «préstamo». Deuda de circulante prevista = la del último cierre.
 function finSugerido(ctx, Y, H, P){
   const B = ctx.bal(Y), g = GN("J"), n = Math.min(3, H), d0 = H - n + 1;
-  const deuda = z13(); if (B) for (const [c, acu] of B.acu) if (ctx.cta(Y, c).deuda1) for (let i = 0; i <= 12; i++) deuda[i] -= acu[i] || 0;
-  const ctas = [...P.cta].filter(([, x]) => x.g1 === g).map(([c]) => c), gfC = ctas.filter(c => /^66/.test(c) && !/^668/.test(c));
+  const dePrest = new Set(((R.fin && R.fin.ops) || []).flatMap(o => o.cuentas || []));
+  const esCirc = c => { const k = ctx.cta(Y, c); return (k.deuda1 || "").trim() === "Circulante" && !dePrest.has(c) && !/arrendamiento financiero/i.test(k.n4 || "") && !/pr[eé]stamo/i.test(`${k.nombre || ""} ${k.deuda2 || ""}`); };
+  const deuda = z13(); let nCtas = 0; if (B) for (const [c, acu] of B.acu) if (esCirc(c)){ nCtas++; for (let i = 0; i <= 12; i++) deuda[i] -= acu[i] || 0; }
+  const ctas = [...P.cta].filter(([, x]) => x.g1 === g).map(([c]) => c), gfC = ctas.filter(c => /^66/.test(c) && !/^668/.test(c) && !/^662[012]/.test(c));   // sin diferencias de cambio ni intereses de deudas con grupo, asociadas y vinculadas (van con su media, como los ingresos financieros)
   const gf = z13(), jr = P.m.get("G|" + g) || z13();
   for (let i = 1; i <= H; i++) gf[i] = -gfC.reduce((t, c) => t + ((P.m.get("C|" + c) || [])[i] || 0), 0);   // gasto en positivo
   const { int, cap } = prestamosMes(Y);
@@ -89,10 +92,10 @@ function finSugerido(ctx, Y, H, P){
   for (let i = d0; i <= H; i++){ GF += gf[i]; IP += int[i]; RJ += jr[i] + gf[i]; Dm += (deuda[i - 1] + deuda[i]) / 2; }
   Dm /= n;
   const r = Dm > 0 ? Math.max(0, (GF - IP) / n / Dm) : 0, resto = RJ / n;
-  const dprev = z13(); dprev[H] = deuda[H]; for (let m = H + 1; m <= 12; m++) dprev[m] = Math.max(0, dprev[m - 1] - cap[m]);
+  const dprev = z13(); dprev[H] = deuda[H]; for (let m = H + 1; m <= 12; m++) dprev[m] = deuda[H];
   const periodo = n === 1 ? MESES_L[H - 1] : `${MESES[d0 - 1]}-${MESES[H - 1]}`;
-  return { tipo:"fin", r, int, cap, deuda, dprev, gf, resto, d0, n, GF, IP, Dm, periodo, sinCuadros: !R.fin || R.fin.error || !R.fin.ops.length,
-    txt:`Intereses de los préstamos (cuadros de Financiación) + % mensual sobre la deuda total (${periodo})`, corto:`${pct2(r * 100)} al mes s/ deuda + préstamos` };
+  return { tipo:"fin", r, int, cap, deuda, dprev, gf, resto, d0, n, GF, IP, Dm, periodo, nCtas, nExcl:[...dePrest].length, sinCuadros: !R.fin || R.fin.error || !R.fin.ops.length,
+    txt:`Intereses de los préstamos (cuadros de Financiación) + % mensual sobre la deuda de circulante (${periodo})`, corto:`${pct2(r * 100)} al mes s/ circulante + préstamos` };
 }
 const pct2 = v => v == null || !isFinite(v) ? "" : v.toLocaleString("es-ES", { minimumFractionDigits:2, maximumFractionDigits:3 }) + " %";
 // Financieros previstos de un mes con el % mensual r
@@ -309,7 +312,7 @@ function hipotesis(box, ctx, Y, H, id, B, S, F, d, ed, P){
     else if (ed){
       const i = el("input","pin pin-s"); i.dataset.k = `rf-p-${L}`; i.value = x.p == null ? "" : x.p.toLocaleString("es-ES", { maximumFractionDigits:2 });
       i.placeholder = T.tipo === "ppto" ? "0" : T.tipo === "mes" ? eurS(T.v * sgn(L)) : T.tipo === "fin" ? (T.r * 100).toLocaleString("es-ES", { maximumFractionDigits:3 }) : (Math.abs(T.r) * 100).toLocaleString("es-ES", { maximumFractionDigits:1 });
-      i.title = T.tipo === "ppto" ? "% sobre el presupuesto de cada mes previsto (+5 = un 5 % más; vacío = el presupuesto). Borra lo escrito mes a mes." : T.tipo === "mes" ? `Importe al mes${sgn(L) < 0 ? " (gasto en positivo)" : CONSIGNO.has(L) ? " (con su signo: ingreso +, gasto −)" : ""}; vacío = lo sugerido. Borra lo escrito mes a mes.` : T.tipo === "fin" ? "% mensual sobre la deuda total para todo lo que no son intereses de préstamos (0,35 = un 0,35 % al mes); los intereses de los préstamos salen siempre de sus cuadros. Vacío = lo sugerido. Borra lo escrito mes a mes." : "% (en positivo); vacío = lo sugerido. Borra lo escrito mes a mes.";
+      i.title = T.tipo === "ppto" ? "% sobre el presupuesto de cada mes previsto (+5 = un 5 % más; vacío = el presupuesto). Borra lo escrito mes a mes." : T.tipo === "mes" ? `Importe al mes${sgn(L) < 0 ? " (gasto en positivo)" : CONSIGNO.has(L) ? " (con su signo: ingreso +, gasto −)" : ""}; vacío = lo sugerido. Borra lo escrito mes a mes.` : T.tipo === "fin" ? "% mensual sobre la deuda de circulante para todo lo que no son intereses de préstamos (0,35 = un 0,35 % al mes); los intereses de los préstamos salen siempre de sus cuadros. Vacío = lo sugerido. Borra lo escrito mes a mes." : "% (en positivo); vacío = lo sugerido. Borra lo escrito mes a mes.";
       i.addEventListener("change", () => { const n = parseNum(i.value); if (Number.isNaN(n)){ toast("Número mal escrito"); i.value = x.p == null ? "" : String(x.p); return; } set(L, { p:n, m:{} }); });
       tdp.append(i, el("small","cie-nota", unidad));
     } else tdp.textContent = x.p == null ? "" : `${x.p.toLocaleString("es-ES", { maximumFractionDigits:2 })} ${unidad}`;
@@ -376,19 +379,19 @@ function dlgFin(ctx, Y, H, T, F){
   for (let m = 1; m <= 12; m++) hr.append(el("th","n" + (m > H ? " cie-prev" : m >= T.d0 ? " cie-acu" : ""), `${MESES[m - 1]}${m > H ? " prev." : ""}`));
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
   const fila = (lab, fn, cls, fmt) => { const tr = el("tr", cls || null); tr.append(el("td",null,lab)); for (let m = 1; m <= 12; m++){ const v = fn(m); tr.append(el("td","n" + (m > H ? " cie-prev" : m >= T.d0 ? " cie-acu" : ""), v == null ? "" : fmt ? fmt(v) : eur(v))); } tb.append(tr); };
-  fila("Gastos financieros reales (cuentas 66 sin 668)", m => m <= H ? T.gf[m] : null, "wk");
+  fila("Gastos financieros bancarios reales (66 sin 668 ni 6620-6622)", m => m <= H ? T.gf[m] : null, "wk");
   fila("Intereses de los préstamos (cuadros)", m => T.int[m] || 0);
   const restoP = m => -F.J[m] - (T.int[m] || 0) + T.resto;   // en los meses previstos, lo que sale del % aplicado (sugerido o escrito)
   fila("Resto (pólizas, descuento, confirming, comisiones…)", m => m <= H ? T.gf[m] - (T.int[m] || 0) : restoP(m));
-  fila("Deuda financiera total a fin de mes", m => m <= H ? T.deuda[m] : T.dprev[m]);
-  fila("% del resto s/ deuda media del mes", m => { const d = m <= H ? (T.deuda[m - 1] + T.deuda[m]) / 2 : (T.dprev[m - 1] + T.dprev[m]) / 2; const x = m <= H ? T.gf[m] - (T.int[m] || 0) : restoP(m); return d > 0 ? x / d * 100 : null; }, "cie-pct", v => pct2(v));
-  fila("Capital de los préstamos que vence (cuadros)", m => T.cap[m] || 0);
+  fila("Deuda de circulante a fin de mes (sin préstamos)", m => m <= H ? T.deuda[m] : T.dprev[m]);
+  fila("% del resto s/ circulante medio del mes", m => { const d = m <= H ? (T.deuda[m - 1] + T.deuda[m]) / 2 : (T.dprev[m - 1] + T.dprev[m]) / 2; const x = m <= H ? T.gf[m] - (T.int[m] || 0) : restoP(m); return d > 0 ? x / d * 100 : null; }, "cie-pct", v => pct2(v));
   fila("Financieros previstos (grupo J)", m => m > H ? F.J[m] : null, "cie-calc");
   const w = el("div","tblwrap"); w.append(t); f.append(w);
   f.append(el("p","hint", `Periodo para el %: ${T.periodo} (columnas resaltadas), los últimos ${T.n} meses cerrados, para recoger los cambios recientes del euríbor y de las condiciones. `
-    + `Gastos financieros ${T.periodo}: ${eur(T.GF)} € − intereses de los préstamos según sus cuadros: ${eur(T.IP)} € = ${eur(T.GF - T.IP)} € de resto; ÷ ${T.n} meses ÷ deuda total media ${eur(T.Dm)} € = ${pct2(T.r * 100)} al mes (≈ ${pct2(T.r * 1200)} anual). `
-    + `Cada mes previsto: intereses de los préstamos de su cuadro + ese % × la deuda media del mes (la del último cierre menos el capital de los préstamos que vence) `
-    + `+ lo demás del grupo J (ingresos financieros, diferencias de cambio…) con su media de ${T.periodo}: ${eur(T.resto)} € al mes. `
+    + `Gastos financieros bancarios ${T.periodo} (cuentas 66 sin diferencias de cambio 668 ni intereses de deudas con grupo, asociadas y vinculadas 6620-6622): ${eur(T.GF)} € − intereses de los préstamos según sus cuadros: ${eur(T.IP)} € = ${eur(T.GF - T.IP)} € de resto; ÷ ${T.n} meses ÷ deuda de circulante media ${eur(T.Dm)} € = ${pct2(T.r * 100)} al mes (≈ ${pct2(T.r * 1200)} anual). `
+    + `Cada mes previsto: intereses de los préstamos de su cuadro + ese % × la deuda de circulante (la del último cierre) `
+    + `+ lo demás del grupo J (ingresos financieros, diferencias de cambio, intereses con grupo y vinculadas…) con su media de ${T.periodo}: ${eur(T.resto)} € al mes. `
+    + `Circulante: ${T.nCtas} cuentas con «Tipo Deuda» Circulante, sin las cuentas de los préstamos y leasing de Financiación (también su parte a corto plazo), las de arrendamiento financiero ni las que se llaman «préstamo». `
     + (T.sinCuadros ? "No hay préstamos en Financiación: los intereses de préstamos van a 0 y todo sale del %." : "Préstamos y leasing de Finanzas › Tesorería › Financiación que están como deuda en contabilidad.")));
   dlg.showModal();
 }
