@@ -277,7 +277,7 @@ export function renderCierres(app, modo = "internos"){
   else if (C.tab === "capex") tabCapex(cont, Y, H);
   else if (C.tab === "deuda") tabDeuda(cont, Y, H);
   else if (C.tab === "pygcmp") tabPyg(cont, Y, H, "cmp");
-  else if (C.tab === "rf") tabRF(cont, Y, H, { C, pyg, D, carga, cta, fld, seg, kpi, deltaTxt, eur, pctf, varf, mesTxt, puedeEd, filasPyg, tablaArbol, botonesPlegar, dlgCuenta, dialogo, bal });
+  else if (C.tab === "rf") tabRF(cont, Y, H, { C, pyg, D, carga, cta, fld, seg, kpi, deltaTxt, eur, pctf, varf, mesTxt, puedeEd, filasPyg, tablaArbol, botonesPlegar, dlgCuenta, dialogo, bal, nomCta });
   else tabPyg(cont, Y, H);
   cargaBox(box);
 }

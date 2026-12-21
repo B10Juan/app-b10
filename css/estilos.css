@@ -2137,3 +2137,6 @@ dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items
 .cie-tblbox.cie-full .cie-wrap{max-height:none;flex:1;min-height:0}
 body:has(.cie-full){overflow:hidden}
 .cie-tblbox.cie-full .cie-tblacc{display:flex;gap:8px;margin-left:auto}
+.cie-rfhip .cie-rfh td.cie-rfcta{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.cie-rfhip .cie-rfh tr.cie-rfsub td{font-weight:600;font-size:12.5px}
+.cie-rfhip .pto-dbar .acc{display:flex;gap:8px;margin-left:auto}

@@ -15,7 +15,7 @@ import { calcColumna, PYG_GRUPOS, suma, MESES, MESES_L } from "./cierres_calc.js
 import { pygDePresupuesto, listaPresupuestos } from "./presupuestos.js";
 import { cuadroConIntereses } from "./financiacion.js";
 
-const R = { fin:null, modo:"ppto", sel:new Map(), lista:null, listaErr:null, listaCargando:false, ppto:new Map(), dat:new Map(), datCargado:new Set(), datCargando:new Set(), datErr:false };
+const R = { abH:new Set(), fin:null, modo:"ppto", sel:new Map(), lista:null, listaErr:null, listaCargando:false, ppto:new Map(), dat:new Map(), datCargado:new Set(), datCargando:new Set(), datErr:false };
 const fz = () => sb.schema("finanzas");
 const LET = PYG_GRUPOS.map(g => g[0]), GN = L => PYG_GRUPOS.find(g => g[0] === L);
 const ING = new Set(["A","B","H"]), CONSIGNO = new Set(["J","K"]);
@@ -145,58 +145,89 @@ function sugerencias(P, H, B, fin){
 const eurS = v => { const r = Math.round(v || 0); return (r < 0 ? "-" : "") + String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, "."); };
 // Tipo de cada grupo en el modo actual
 const tipoDe = (L, S) => R.modo === "ppto" ? { tipo:"ppto", txt:"Presupuesto del mes", corto:"Presupuesto" } : S[L];
-// Previsión por letra y mes (H+1..12) en «Importe PyG» (ingresos +, gastos −)
-function prevision(H, B, S, d){
-  const F = {}; for (const L of LET) F[L] = z13();
-  const g = L => (d.g || {})[L] || {};
-  const val = (L, m, base) => { const x = g(L); if (x.m && x.m[m] != null) return x.m[m] * sgn(L); return base; };
+// ---------- Motor: previsión por grupo y por cuenta ----------
+// Cuentas de cada grupo: las del real del año y, en el modo presupuesto, las del presupuesto (con su subgrupo)
+function cuentasGrupo(ctx, Y, P, B, L){
+  const g = GN(L), out = new Map();
+  for (const [c, x] of P.cta) if (x.g1 === g) out.set(c, x.g2 || "(sin subgrupo)");
+  if (R.modo === "ppto" && B[L]) for (const c of B[L].ctas.keys()){ const x = ctx.cta(Y, c); if (x.g1 === g && !out.has(c)) out.set(c, x.g2 || "(sin subgrupo)"); }
+  return out;
+}
+// Para cada mes previsto: objetivo del grupo (su regla, el valor para todos los meses o el mes escrito a mano) repartido
+// entre sus cuentas según la base de cada una (con datos actuales, la misma regla aplicada al real de la cuenta; sobre
+// presupuesto, las cuentas del presupuesto y el resto con el peso de cada cuenta en el real). Una cuenta escrita a mano
+// (valor para todos los meses o un mes) manda sobre el reparto. Lo que no se puede repartir va a «sin desglose».
+// Devuelve F (grupo), Fc (cuenta), PS (sin desglose), CT (cuentas por grupo) y SC (sugerencia por cuenta).
+function motor(ctx, Y, H, P, B, S, d){
+  const F = {}, Fc = new Map(), PS = {}, CT = {}, SC = new Map();
+  const real = c => P.m.get("C|" + c) || z13(), ytd = c => suma(real(c), 1, H);
+  const gd = L => (d.g || {})[L] || {}, cd = c => (d.c || {})[c] || {};
+  const Aytd = suma(P.m.get("G|" + GN("A")), 1, H), vR = calcColumna(g => suma(P.m.get("G|" + g), 1, H));
+  for (const L of LET){ F[L] = z13(); PS[L] = z13(); CT[L] = cuentasGrupo(ctx, Y, P, B, L); for (const c of CT[L].keys()) Fc.set(c, z13()); }
+  for (const L of LET){
+    const T = tipoDe(L, S), ctas = [...CT[L].keys()], W = ctas.reduce((t, c) => t + ytd(c), 0);
+    for (const c of ctas){
+      const y = ytd(c); let sc;
+      if (R.modo === "ppto") sc = { tipo:"ppto", pres:!!(B[L] && B[L].ctas.has(c)) };
+      else if (T.tipo === "mes") sc = { tipo:"mes", v: L === "I" ? real(c)[H] : L === "K" ? 0 : y / H };
+      else if (T.tipo === "pctA") sc = { tipo:"pctA", r: Aytd ? y / Aytd : 0 };
+      else if (T.tipo === "pctBAI") sc = { tipo:"pctBAI", r: vR.BAI > 0 ? y / vR.BAI : 0 };
+      else sc = { tipo:T.tipo, w: Math.abs(W) >= 0.5 ? y / W : 0 };   // ventas del presupuesto y financieros: reparto con el peso del real
+      SC.set(c, sc);
+    }
+  }
+  const regla = (L, T, p, m, BAIm) => {
+    if (T.tipo === "ppto"){ const bp = B[L] ? B[L].m[m] : 0; return p != null ? bp * (1 + p / 100) : bp; }
+    if (T.tipo === "pctA") return (p != null ? sgn(L) * p / 100 : T.r) * F.A[m];
+    if (T.tipo === "mes") return p != null ? p * sgn(L) : T.v;
+    if (T.tipo === "fin") return finMes(T, m, p != null ? p / 100 : T.r);
+    if (T.tipo === "pctBAI") return (p != null ? sgn(L) * p / 100 : T.r) * BAIm;
+    return 0;
+  };
   for (let m = H + 1; m <= 12; m++){
     for (const L of LET){
-      if (L === "L") continue;
-      const T = tipoDe(L, S), p = g(L).p; let b = 0;
-      if (T.tipo === "ppto"){ const bp = B[L] ? B[L].m[m] : 0; b = p != null ? bp * (1 + p / 100) : bp; }
-      else if (T.tipo === "pctA") b = (p != null ? -p / 100 : T.r) * F.A[m];
-      else if (T.tipo === "mes") b = p != null ? p * sgn(L) : T.v;
-      else if (T.tipo === "fin") b = finMes(T, m, p != null ? p / 100 : T.r);
-      F[L][m] = val(L, m, b);
-      if (L === "A") continue;
+      const T = tipoDe(L, S), x = gd(L), ctas = [...CT[L].keys()];
+      const BAIm = L === "L" ? calcColumna(gr => gr[0] === "L" ? 0 : F[gr[0]][m]).BAI : 0;
+      const tgt = x.m && x.m[m] != null ? x.m[m] * sgn(L) : regla(L, T, x.p, m, BAIm), sug = regla(L, T, null, m, BAIm);
+      // Base de cada cuenta
+      const base = new Map(); let pb = 0;
+      if (R.modo === "ppto"){
+        const bc = B[L] ? B[L].ctas : new Map(); let rem = B[L] ? B[L].m[m] : 0;
+        for (const c of ctas) if (bc.has(c)){ base.set(c, bc.get(c)[m]); rem -= bc.get(c)[m]; }
+        const otras = ctas.filter(c => !bc.has(c)), W = otras.reduce((t, c) => t + ytd(c), 0);
+        if (Math.abs(rem) >= 0.005){ if (Math.abs(W) >= 0.5) for (const c of otras) base.set(c, rem * ytd(c) / W); else pb = rem; }
+      } else {
+        let hayPeso = false;
+        for (const c of ctas){ const sc = SC.get(c); const v = sc.tipo === "mes" ? sc.v : sc.tipo === "pctA" ? sc.r * F.A[m] : sc.tipo === "pctBAI" ? sc.r * BAIm : sc.w * sug; if (sc.w) hayPeso = true; base.set(c, v); }
+        if ((T.tipo === "ppto" || T.tipo === "fin") && !hayPeso) pb = sug;
+      }
+      const sb = [...base.values()].reduce((a, b) => a + b, 0) + pb, k = Math.abs(sb) >= 0.5 ? tgt / sb : null;
+      let tot = 0;
+      for (const c of ctas){
+        const y = cd(c), sc = SC.get(c), b = base.get(c) || 0; let v;
+        if (y.m && y.m[m] != null) v = y.m[m] * sgn(L);
+        else if (y.p != null) v = sc.tipo === "mes" ? y.p * sgn(L) : sc.tipo === "pctA" ? sgn(L) * y.p / 100 * F.A[m] : sc.tipo === "pctBAI" ? sgn(L) * y.p / 100 * BAIm : b * (1 + y.p / 100);
+        else v = k != null ? b * k : 0;
+        Fc.get(c)[m] = v; tot += v;
+      }
+      PS[L][m] = k != null ? pb * k : tgt;
+      F[L][m] = tot + PS[L][m];
     }
-    // Impuesto: sobre el resultado antes de impuestos del mes
-    const T = tipoDe("L", S), p = g("L").p, bai = calcColumna(gr => gr[0] === "L" ? 0 : F[gr[0]][m]).BAI;
-    let b = 0;
-    if (T.tipo === "ppto"){ const bp = B.L ? B.L.m[m] : 0; b = p != null ? bp * (1 + p / 100) : bp; }
-    else b = (p != null ? -p / 100 : T.r) * bai;
-    F.L[m] = val("L", m, b);
   }
-  return F;
+  return { F, Fc, PS, CT, SC };
 }
 // Cuenta de resultados combinada (real hasta H, previsión después) con el mismo formato que pygAnio: { m, cta }
-function combinada(ctx, Y, H, P, B, F){
+function combinada(Y, H, P, M){
   const m = new Map(), cta = new Map(P.cta);
   const add = (k, i, v) => { let a = m.get(k); if (!a){ a = z13(); m.set(k, a); } a[i] += v; };
   for (const [k, a] of P.m) for (let i = 1; i <= H; i++) if (a[i]) add(k, i, a[i]);
   for (const L of LET){
     const g = GN(L);
-    // Pesos de las cuentas: real del año (en amortización, el último mes); en el modo presupuesto, sus cuentas (otros gastos y extraordinarios)
-    const pesos = new Map();
-    if (R.modo === "real") for (const [c, x] of P.cta) if (x.g1 === g){ const a = P.m.get("C|" + c); const w = L === "I" ? (a ? a[H] : 0) : suma(a, 1, H); if (Math.abs(w) >= 0.005) pesos.set(c, w); }
-    for (let i = H + 1; i <= 12; i++){
-      const v = F[L][i]; if (!v) continue;
-      add("G|" + g, i, v);
-      let resto = v;
-      if (R.modo === "real"){
-        const W = [...pesos.values()].reduce((s, x) => s + x, 0);
-        if (Math.abs(W) >= 0.5) for (const [c, w] of pesos){ const x = cta.get(c); const y = v * w / W; add("C|" + c, i, y); add(`S|${g}|${x.g2}`, i, y); resto -= y; }
-      } else if (B[L] && B[L].ctas.size && B[L].m[i]){
-        const k = v / B[L].m[i];
-        for (const [c, a] of B[L].ctas){
-          const x = ctx.cta(Y, c); if (x.g1 !== g) continue;
-          const g2 = x.g2 || "(sin subgrupo)"; if (!cta.has(c)) cta.set(c, { g1:g, g2 });
-          const y = a[i] * k; add("C|" + c, i, y); add(`S|${g}|${cta.get(c).g2}`, i, y); resto -= y;
-        }
-      }
-      if (Math.abs(resto) >= 0.005) add(`S|${g}|${SIN_DESGLOSE[R.modo]}`, i, resto);
+    for (const [c, g2] of M.CT[L]){
+      if (!cta.has(c)) cta.set(c, { g1:g, g2 });
+      const a = M.Fc.get(c); for (let i = H + 1; i <= 12; i++) if (a[i]){ add("C|" + c, i, a[i]); add(`S|${g}|${cta.get(c).g2}`, i, a[i]); add("G|" + g, i, a[i]); }
     }
+    for (let i = H + 1; i <= 12; i++) if (Math.abs(M.PS[L][i]) >= 0.005){ add(`S|${g}|${SIN_DESGLOSE[R.modo]}`, i, M.PS[L][i]); add("G|" + g, i, M.PS[L][i]); }
   }
   return { m, cta };
 }
@@ -233,7 +264,7 @@ export function tabRF(box, Y, H, ctx){
   if (R.modo === "ppto" && !id) box.append(el("p","cie-aviso", R.listaErr ? "No tienes acceso a Presupuestos: sin presupuesto, los meses previstos quedan a 0 salvo lo que se escriba a mano. Usa «Con datos actuales»." : `No hay ningún presupuesto de ${Y}: los meses previstos quedan a 0 salvo lo que se escriba a mano. Usa «Con datos actuales» o crea el presupuesto.`));
   if (R.datErr) box.append(el("p","cie-aviso","No se puede guardar el rolling forecast: falta ejecutar la migración 88 (tabla finanzas.cierre_rf). Lo que cambies se verá hasta recargar."));
 
-  const S = sugerencias(P, H, B, R.modo === "real" && H < 12 ? finSugerido(ctx, Y, H, P) : null), F = prevision(H, B, S, d), X = combinada(ctx, Y, H, P, B, F);
+  const S = sugerencias(P, H, B, R.modo === "real" && H < 12 ? finSugerido(ctx, Y, H, P) : null), M = motor(ctx, Y, H, P, B, S, d), F = M.F, X = combinada(Y, H, P, M);
   if (R.modo === "real" && S.J && S.J.sinCuadros) box.append(el("p","cie-aviso","Financieros: no se han encontrado préstamos en Financiación; los financieros previstos salen solo del % sobre la deuda."));
   const totX = (d0, h) => calcColumna(g => suma(X.m.get("G|" + g), d0, h));
   const vRF = totX(1, 12), vB = id && Object.keys(B).length ? calcColumna(g => B[g[0]] ? suma(B[g[0]].m, 1, 12) : 0) : null;
@@ -246,7 +277,7 @@ export function tabRF(box, Y, H, ctx){
     kpi(`Resultado del ejercicio ${Y} (RF)`, eur(vRF.RN) + " €", vP ? dl(vRF.RN, vP.RN, `vs ${Yp}`) : null, vRF.RN < 0 ? "bad" : ""));
   box.append(kk);
 
-  if (H < 12) hipotesis(box, ctx, Y, H, id, B, S, F, d, ed, P);
+  if (H < 12) hipotesis(box, ctx, Y, H, id, B, S, M, d, ed, P);
 
   // Tabla: 12 meses (real y previstos), total del año y comparación con el presupuesto y con el año anterior
   const cols = [];
@@ -280,65 +311,107 @@ export function tabRF(box, Y, H, ctx){
     if (/\|Previsión (del presupuesto )?sin desglose/.test(f.key)) f.cls = "cie-singrupo";
   }
   tablaArbol(box, null, cols, filas, defNiv, { lab0:"Rolling forecast", grupos, cls:"cie-pyg cie-rf", tab:"rf" });
-  box.append(el("p","hint", `Meses reales: cierre contable (como «PyG analítica evolución mensual»). Meses «prev.»: ${R.modo === "ppto" ? "presupuesto elegido; en otros gastos y extraordinarios se reparte por cuenta como en el presupuesto y el resto va a «Previsión del presupuesto (sin desglose por cuenta)»" : "variables de arriba; el importe de cada grupo se reparte entre sus cuentas con el peso que tienen en el real del año (amortización: el del último mes)"}. Presupuesto: total del año de cada grupo (cuenta de resultados de Presupuestos › Resumen, con financieros e impuesto si están calculados en «Balance y tesorería»). Real ${Yp || "N-1"}: año completo. Importes en euros: ingresos en positivo y gastos en negativo.`));
+  box.append(el("p","hint", `Meses reales: cierre contable (como «PyG analítica evolución mensual»). Meses «prev.»: ${R.modo === "ppto" ? "presupuesto elegido; las cuentas que tiene el presupuesto (otros gastos y extraordinarios) con su importe y el resto de cada grupo repartido entre sus cuentas con el peso que tienen en el real del año (si no hay real, en «Previsión del presupuesto (sin desglose por cuenta)»)" : "variables de arriba, calculadas cuenta a cuenta con el real de cada cuenta (ventas del presupuesto y financieros: repartidos con el peso de cada cuenta en el real del año)"}; lo escrito a mano en una cuenta manda. Presupuesto: total del año de cada grupo (cuenta de resultados de Presupuestos › Resumen, con financieros e impuesto si están calculados en «Balance y tesorería»). Real ${Yp || "N-1"}: año completo. Importes en euros: ingresos en positivo y gastos en negativo.`));
 }
 
-// Hipótesis de los meses previstos: una fila por grupo, con lo sugerido (pinchando, de dónde sale), el valor para todos
-// los meses y cada mes (editable). Manda lo último que se pone.
-function hipotesis(box, ctx, Y, H, id, B, S, F, d, ed, P){
-  const { eur } = ctx;
+// Hipótesis de los meses previstos: una fila por grupo, desplegable por subgrupo hasta las cuentas contables, con lo
+// sugerido (pinchando, de dónde sale), el valor para todos los meses y cada mes (editables en grupo y en cuenta).
+// Manda lo último que se pone: un valor del grupo borra lo escrito en sus cuentas; lo escrito en una cuenta borra los
+// meses escritos a mano del grupo (el % o valor del grupo para todos los meses se sigue aplicando al resto de cuentas).
+function hipotesis(box, ctx, Y, H, id, B, S, M, d, ed, P){
+  const { eur } = ctx, F = M.F;
   const card = el("div","card cie-rfhip"); box.append(card);
   const hd = el("div","pto-dbar"); hd.append(el("h3","cie-h3", R.modo === "ppto" ? "Previsión de los meses que faltan · sobre el presupuesto" : "Previsión de los meses que faltan · con datos actuales"));
-  if (ed && d.g && Object.keys(d.g).length){ const r = el("button","btn small", R.modo === "ppto" ? "Volver al presupuesto" : "Volver a lo sugerido"); r.type = "button"; r.addEventListener("click", () => guardar(Y, id, { ...d, g:{} })); hd.append(r); }
-  card.append(hd);
+  const hayAlgo = Object.keys(d.g || {}).length || Object.keys(d.c || {}).length;
+  if (ed && hayAlgo){ const r = el("button","btn small", R.modo === "ppto" ? "Volver al presupuesto" : "Volver a lo sugerido"); r.type = "button"; r.addEventListener("click", () => guardar(Y, id, { ...d, g:{}, c:{} })); hd.append(r); }
+  const xb = el("div","acc"); for (const [tx, f] of [["Desplegar todo", () => { R.abH = new Set(["*"]); }], ["Agrupar todo", () => { R.abH = new Set(); }]]){ const b = el("button","btn small", tx); b.type = "button"; b.addEventListener("click", () => { f(); conScroll(); }); xb.append(b); }
+  hd.append(xb); card.append(hd);
   const t = el("table","tbl cie-tbl cie-rfh cie-estrecha"), th = t.createTHead(), hr = el("tr");
-  hr.append(el("th",null,"Grupo"), el("th",null,"Cómo se calcula"), el("th",null, R.modo === "ppto" ? "Base" : "Sugerido"), el("th","n", R.modo === "ppto" ? "% s/ presupuesto" : "Aplicado"));
+  hr.append(el("th",null,"Grupo · subgrupo · cuenta"), el("th",null,"Cómo se calcula"), el("th",null, R.modo === "ppto" ? "Base" : "Sugerido"), el("th","n", R.modo === "ppto" ? "% s/ presupuesto" : "Aplicado"));
   for (let m = H + 1; m <= 12; m++) hr.append(el("th","n cie-prev", mesTxtC(m, Y)));
   hr.append(el("th","n cie-acu","Total previsto"), el("th")); th.append(hr);
   const tb = el("tbody"); t.append(tb);
-  const set = (L, x) => guardar(Y, id, { ...d, g:{ ...(d.g || {}), [L]: x } });
+  const abierto = k => R.abH.has("*") || R.abH.has(k);
+  const tog = (k, td) => { const b = el("button","pto-tog", abierto(k) ? "▾" : "▸"); b.type = "button"; b.addEventListener("click", () => { if (R.abH.has("*")){ R.abH = new Set(); } else if (R.abH.has(k)) R.abH.delete(k); else R.abH.add(k); conScroll(); }); td.append(b); };
+  const G = () => ({ g:{ ...(d.g || {}) }, c:{ ...(d.c || {}) } });
+  const guardarX = x => guardar(Y, id, { ...d, ...x });
+  // Setters con la regla «manda lo último»
+  const setGp = (L, p) => { const x = G(); x.g[L] = { p, m:{} }; for (const c of M.CT[L].keys()) delete x.c[c]; guardarX(x); };
+  const setGm = (L, m, v) => { const x = G(), o = x.g[L] || {}; const mm = { ...(o.m || {}) }; if (v == null) delete mm[m]; else mm[m] = v; x.g[L] = { ...o, m:mm };
+    if (v != null) for (const c of M.CT[L].keys()) if (x.c[c] && x.c[c].m && x.c[c].m[m] != null){ const cm = { ...x.c[c].m }; delete cm[m]; x.c[c] = { ...x.c[c], m:cm }; } guardarX(x); };
+  const setCp = (L, c, p) => { const x = G(); x.c[c] = { p, m:{} }; if (x.g[L]) x.g[L] = { ...x.g[L], m:{} }; guardarX(x); };
+  const setCm = (L, c, m, v) => { const x = G(), o = x.c[c] || {}; const mm = { ...(o.m || {}) }; if (v == null) delete mm[m]; else mm[m] = v; x.c[c] = { ...o, m:mm };
+    if (v != null && x.g[L] && x.g[L].m && x.g[L].m[m] != null){ const gm = { ...x.g[L].m }; delete gm[m]; x.g[L] = { ...x.g[L], m:gm }; } guardarX(x); };
+  const borrarG = L => { const x = G(); delete x.g[L]; for (const c of M.CT[L].keys()) delete x.c[c]; guardarX(x); };
+  const borrarC = c => { const x = G(); delete x.c[c]; guardarX(x); };
+  const inMes = (k, val, man, L, on) => { const i = el("input","pin pin-m" + (man ? " cie-rfman" : "")); i.dataset.k = k; i.value = eurS(val * sgn(L)); i.style.width = "84px";
+    i.title = man ? "Escrito a mano (vacíalo para volver al cálculo)" : "Calculado; escribe un importe para fijar este mes" + (sgn(L) < 0 ? " (gasto en positivo)" : "");
+    i.addEventListener("change", () => { const n = i.value.trim() === "" ? null : parseNum(i.value); if (Number.isNaN(n)){ toast("Importe mal escrito"); i.value = eurS(val * sgn(L)); return; } on(n); }); return i; };
+  const inP = (k, p, ph, title, on) => { const i = el("input","pin pin-s"); i.dataset.k = k; i.value = p == null ? "" : p.toLocaleString("es-ES", { maximumFractionDigits:3 }); i.placeholder = ph; i.title = title;
+    i.addEventListener("change", () => { const n = i.value.trim() === "" ? null : parseNum(i.value); if (Number.isNaN(n)){ toast("Número mal escrito"); i.value = p == null ? "" : String(p); return; } on(n); }); return i; };
+  const unidadDe = tipo => tipo === "fin" ? "% mes" : tipo === "ppto" || tipo === "pctA" || tipo === "pctBAI" ? "%" : "€/mes";
+  const celdasMes = (tr, L, arr, edit) => { for (let m = H + 1; m <= 12; m++){ const td = el("td","n cie-prev"); if (edit) td.append(edit(m)); else td.textContent = eurS(arr[m] * sgn(L)); tr.append(td); } tr.append(el("td","n cie-acu", eurS(sumaPrev(arr, H) * sgn(L)))); };
+  const nada = a => !a.some(v => Math.abs(v) >= 0.5);
+
   for (const L of LET){
     const T = R.modo === "ppto" ? { tipo:"ppto", txt:"Presupuesto del mes", corto:"Presupuesto" } : S[L];
     const x = (d.g || {})[L] || {}, real = P.m.get("G|" + GN(L)), hayReal = real && real.some(v => Math.abs(v) >= 0.5), hayB = B[L] && B[L].m.some(v => Math.abs(v) >= 0.5);
-    const hayX = x.p != null || (x.m && Object.keys(x.m).length);
-    if (!hayReal && !hayB && !hayX && !F[L].some(v => Math.abs(v) >= 0.5)) continue;
-    const tr = el("tr", hayX ? "cie-rfmod" : null);
-    tr.append(el("td","cie-rfg", GN(L)));
+    const ctas = [...M.CT[L]].filter(([c]) => !nada(M.Fc.get(c)) || Math.abs(suma(P.m.get("C|" + c), 1, H)) >= 0.5 || (d.c || {})[c]);
+    const hayXc = ctas.some(([c]) => (d.c || {})[c]), hayX = x.p != null || (x.m && Object.keys(x.m).length) || hayXc;
+    if (!hayReal && !hayB && !hayX && nada(F[L])) continue;
+    const kG = "G|" + L, tr = el("tr", "wk" + (hayX ? " cie-rfmod" : "")), tdg = el("td","cie-rfg");
+    if (ctas.length || !nada(M.PS[L])) tog(kG, tdg); tdg.append(document.createTextNode(GN(L))); tr.append(tdg);
     const tdc = el("td","cie-rfc", T.tipo === "ppto" ? (hayB ? "Presupuesto del mes" + (x.p != null ? " ± %" : "") : "Sin presupuesto: 0") : T.txt);
     tdc.title = T.tipo === "ppto" ? (hayB ? "Presupuesto de cada mes previsto" : "No hay importe en el presupuesto: 0 salvo lo que se escriba") : (T.largo || T.txt); tr.append(tdc);
     const ts = el("td"); const a = el("a","cie-lnk", T.tipo === "ppto" ? (hayB ? `${eurS(sumaPrev(B[L].m, H) * sgn(L))} €` : "—") : T.corto); a.href = "#"; a.title = "De dónde sale"; a.addEventListener("click", e => { e.preventDefault(); dlgOrigen(ctx, Y, H, L, T, B, P, F); }); ts.append(a); tr.append(ts);
-    // Valor para todos los meses previstos
-    const unidad = T.tipo === "fin" ? "% mes" : T.tipo === "ppto" || T.tipo === "pctA" || T.tipo === "pctBAI" ? "%" : "€/mes";
-    const tdp = el("td","n");
+    const unidad = unidadDe(T.tipo), tdp = el("td","n");
     if (T.tipo === "ppto" && !hayB && x.p == null){ /* sin presupuesto: el % no tiene sobre qué aplicarse */ }
     else if (ed){
-      const i = el("input","pin pin-s"); i.dataset.k = `rf-p-${L}`; i.value = x.p == null ? "" : x.p.toLocaleString("es-ES", { maximumFractionDigits:2 });
-      i.placeholder = T.tipo === "ppto" ? "0" : T.tipo === "mes" ? eurS(T.v * sgn(L)) : T.tipo === "fin" ? (T.r * 100).toLocaleString("es-ES", { maximumFractionDigits:3 }) : (Math.abs(T.r) * 100).toLocaleString("es-ES", { maximumFractionDigits:1 });
-      i.title = T.tipo === "ppto" ? "% sobre el presupuesto de cada mes previsto (+5 = un 5 % más; vacío = el presupuesto). Borra lo escrito mes a mes." : T.tipo === "mes" ? `Importe al mes${sgn(L) < 0 ? " (gasto en positivo)" : CONSIGNO.has(L) ? " (con su signo: ingreso +, gasto −)" : ""}; vacío = lo sugerido. Borra lo escrito mes a mes.` : T.tipo === "fin" ? "% mensual sobre la deuda de circulante para todo lo que no son intereses de préstamos (0,35 = un 0,35 % al mes); los intereses de los préstamos salen siempre de sus cuadros. Vacío = lo sugerido. Borra lo escrito mes a mes." : "% (en positivo); vacío = lo sugerido. Borra lo escrito mes a mes.";
-      i.addEventListener("change", () => { const n = parseNum(i.value); if (Number.isNaN(n)){ toast("Número mal escrito"); i.value = x.p == null ? "" : String(x.p); return; } set(L, { p:n, m:{} }); });
-      tdp.append(i, el("small","cie-nota", unidad));
-    } else tdp.textContent = x.p == null ? "" : `${x.p.toLocaleString("es-ES", { maximumFractionDigits:2 })} ${unidad}`;
+      const ph = T.tipo === "ppto" ? "0" : T.tipo === "mes" ? eurS(T.v * sgn(L)) : T.tipo === "fin" ? (T.r * 100).toLocaleString("es-ES", { maximumFractionDigits:3 }) : (Math.abs(T.r) * 100).toLocaleString("es-ES", { maximumFractionDigits:1 });
+      const tt = T.tipo === "ppto" ? "% sobre el presupuesto de cada mes previsto (+5 = un 5 % más; vacío = el presupuesto)." : T.tipo === "mes" ? `Importe al mes${sgn(L) < 0 ? " (gasto en positivo)" : CONSIGNO.has(L) ? " (con su signo: ingreso +, gasto −)" : ""}; vacío = lo sugerido.` : T.tipo === "fin" ? "% mensual sobre la deuda de circulante para todo lo que no son intereses de préstamos (0,35 = un 0,35 % al mes); los intereses de los préstamos salen siempre de sus cuadros. Vacío = lo sugerido." : "% (en positivo); vacío = lo sugerido.";
+      tdp.append(inP(`rf-p-${L}`, x.p, ph, tt + " Borra lo escrito mes a mes y en sus cuentas.", n => setGp(L, n)), el("small","cie-nota", unidad));
+    } else tdp.textContent = x.p == null ? "" : `${x.p.toLocaleString("es-ES", { maximumFractionDigits:3 })} ${unidad}`;
     tr.append(tdp);
-    // Meses previstos
-    for (let m = H + 1; m <= 12; m++){
-      const td = el("td","n cie-prev"), man = x.m && x.m[m] != null;
-      if (ed){
-        const i = el("input","pin pin-m" + (man ? " cie-rfman" : "")); i.dataset.k = `rf-${L}-${m}`; i.value = eurS(F[L][m] * sgn(L)); i.style.width = "84px";
-        i.title = man ? "Escrito a mano (vacíalo para volver al cálculo)" : "Calculado; escribe un importe para fijar este mes" + (sgn(L) < 0 ? " (gasto en positivo)" : "");
-        i.addEventListener("change", () => { const n = i.value.trim() === "" ? null : parseNum(i.value); if (Number.isNaN(n)){ toast("Importe mal escrito"); i.value = eurS(F[L][m] * sgn(L)); return; }
-          const mm = { ...(x.m || {}) }; if (n == null) delete mm[m]; else mm[m] = n; set(L, { ...x, m:mm }); });
-        td.append(i);
-      } else td.textContent = eurS(F[L][m] * sgn(L));
-      tr.append(td);
-    }
-    tr.append(el("td","n cie-acu", eurS(sumaPrev(F[L], H) * sgn(L))));
-    const tdr = el("td");
-    if (ed && hayX){ const r = el("button","btn small","↺"); r.type = "button"; r.title = R.modo === "ppto" ? "Volver al presupuesto" : "Volver a lo sugerido"; r.addEventListener("click", () => { const g = { ...(d.g || {}) }; delete g[L]; guardar(Y, id, { ...d, g }); }); tdr.append(r); }
+    celdasMes(tr, L, F[L], ed ? m => inMes(`rf-${L}-${m}`, F[L][m], x.m && x.m[m] != null, L, n => setGm(L, m, n)) : null);
+    const tdr = el("td"); if (ed && hayX){ const r = el("button","btn small","↺"); r.type = "button"; r.title = (R.modo === "ppto" ? "Volver al presupuesto" : "Volver a lo sugerido") + " (grupo y sus cuentas)"; r.addEventListener("click", () => borrarG(L)); tdr.append(r); }
     tr.append(tdr); tb.append(tr);
+    if (!abierto(kG)) continue;
+    // Subgrupos y cuentas
+    const subs = new Map(); for (const [c, g2] of ctas){ if (!subs.has(g2)) subs.set(g2, []); subs.get(g2).push(c); }
+    for (const [g2, lc] of [...subs].sort((a, b) => a[0].localeCompare(b[0], "es", { numeric:true }))){
+      const kS = `S|${L}|${g2}`, sum = z13(); for (const c of lc){ const a2 = M.Fc.get(c); for (let m = H + 1; m <= 12; m++) sum[m] += a2[m]; }
+      const trs = el("tr","cie-rfsub"), tds = el("td"); tds.style.paddingLeft = "24px"; tog(kS, tds); tds.append(document.createTextNode(g2)); trs.append(tds, el("td"), el("td"), el("td"));
+      celdasMes(trs, L, sum, null); trs.append(el("td")); tb.append(trs);
+      if (!abierto(kS)) continue;
+      for (const c of lc.sort()){
+        const sc = M.SC.get(c), y = (d.c || {})[c] || {}, hayC = y.p != null || (y.m && Object.keys(y.m).length), Fa = M.Fc.get(c);
+        const trc = el("tr", hayC ? "cie-rfmod" : null), tdn = el("td","cie-rfcta"), nom = ctx.nomCta(c); tdn.style.paddingLeft = "48px"; tdn.textContent = nom; tdn.title = nom; trc.append(tdn);
+        const como = sc.tipo === "mes" ? (L === "I" ? `Último mes (${MESES[H - 1]})` : L === "K" ? "0 si no se escribe" : "Media mensual del real") : sc.tipo === "pctA" ? "% s/ ventas del real" : sc.tipo === "pctBAI" ? "% s/ result. a. i. del real"
+          : R.modo === "ppto" ? (sc.pres ? "Presupuesto de la cuenta" : "Presupuesto × peso en el real") : sc.tipo === "fin" ? "Reparto con su peso en el real" : "Presupuesto × peso en el real";
+        trc.append(el("td","cie-rfc", como));
+        const sug = sc.tipo === "mes" ? `${eurS(sc.v * sgn(L))} €/mes` : sc.tipo === "pctA" || sc.tipo === "pctBAI" ? `${pct1(Math.abs(sc.r) * 100)}` : `${eurS(sumaPrev(Fa, H) * sgn(L))} €`;
+        const tsg = el("td"); const al = el("a","cie-lnk", sug); al.href = "#"; al.title = "Ver el real de la cuenta"; al.addEventListener("click", e => { e.preventDefault(); ctx.dlgCuenta({ anio:Y, cuenta:c, hasta:H, signo:-1, pyg:true }); }); tsg.append(al); trc.append(tsg);
+        const tdpc = el("td","n");
+        if (ed && sc.tipo !== "fin"){
+          const tipoU = R.modo === "ppto" ? "ppto" : sc.tipo;
+          const ph = tipoU === "mes" ? eurS(sc.v * sgn(L)) : tipoU === "pctA" || tipoU === "pctBAI" ? (Math.abs(sc.r) * 100).toLocaleString("es-ES", { maximumFractionDigits:1 }) : "0";
+          const tt = tipoU === "mes" ? `Importe al mes de esta cuenta${sgn(L) < 0 ? " (gasto en positivo)" : ""}; vacío = el reparto del grupo.` : tipoU === "ppto" ? "% sobre la base de la cuenta en cada mes previsto; vacío = el reparto del grupo." : "% (en positivo) de esta cuenta; vacío = el reparto del grupo.";
+          tdpc.append(inP(`rf-cp-${c}`, y.p, ph, tt + " Borra lo escrito mes a mes en la cuenta y en su grupo.", n => setCp(L, c, n)), el("small","cie-nota", unidadDe(tipoU)));
+        } else if (y.p != null) tdpc.textContent = `${y.p.toLocaleString("es-ES", { maximumFractionDigits:3 })} ${unidadDe(sc.tipo)}`;
+        trc.append(tdpc);
+        celdasMes(trc, L, Fa, ed ? m => inMes(`rf-c-${c}-${m}`, Fa[m], y.m && y.m[m] != null, L, n => setCm(L, c, m, n)) : null);
+        const tdrc = el("td"); if (ed && hayC){ const r = el("button","btn small","↺"); r.type = "button"; r.title = "Volver al reparto del grupo"; r.addEventListener("click", () => borrarC(c)); tdrc.append(r); }
+        trc.append(tdrc); tb.append(trc);
+      }
+    }
+    if (!nada(M.PS[L])){ const trp = el("tr","cie-rfsub cie-singrupo"), tdq = el("td"); tdq.style.paddingLeft = "24px"; tdq.textContent = SIN_DESGLOSE[R.modo]; trp.append(tdq, el("td"), el("td"), el("td")); celdasMes(trp, L, M.PS[L], null); trp.append(el("td")); tb.append(trp); }
   }
   const w = el("div","tblwrap"); w.append(t); card.append(w);
-  card.append(el("p","hint", (ed ? "Escribe un valor en la columna de todos los meses o en un mes concreto; manda lo último que se pone (un valor para todos los meses borra lo escrito mes a mes). Gastos en positivo; financieros y extraordinarios con su signo. " : puedeEd() ? "" : "Solo lectura: para cambiar la previsión hace falta el permiso de edición de Cierres. ") + "Pincha en lo sugerido para ver de dónde sale. Los cambios se guardan para este año, modo y presupuesto, y los ve todo el equipo."));
+  card.append(el("p","hint", (ed ? "Escribe un valor en la columna de todos los meses o en un mes concreto, en el grupo o en una cuenta; manda lo último que se pone (el valor de un grupo borra lo escrito en sus cuentas; lo escrito en una cuenta borra los meses escritos a mano del grupo). Gastos en positivo; financieros y extraordinarios con su signo. " : puedeEdTxt(ctx)) + "Pincha en lo sugerido para ver de dónde sale (en las cuentas, su real). Los cambios se guardan para este año, modo y presupuesto, y los ve todo el equipo."));
 }
+const puedeEdTxt = ctx => ctx.puedeEd() ? "" : "Solo lectura: para cambiar la previsión hace falta el permiso de edición de Cierres. ";
+// Abrir o cerrar filas del cuadro sin perder la posición de la página
+const conScroll = () => { const y = window.scrollY; render(); requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y))); };
 const mesTxtC = (m, a) => `${MESES[m - 1]} ${String(a).slice(2)} prev.`;
 const sumaPrev = (a, H) => { let s = 0; for (let i = H + 1; i <= 12; i++) s += a[i] || 0; return s; };
 
