@@ -266,6 +266,9 @@ las facturas que esos asientos citan y la columna «Asiento vta inmueble» si ex
 comparativa N-1, con o sin la venta del inmueble), Balance, Fondo de maniobra y NOF, Capex, Deuda y financieros.
 Lógica de lectura y cálculo en `js/modulos/cierres_calc.js`; balance y pérdidas y ganancias según el PGC (modelo normal, por número de cuenta y signo) en `js/modulos/cierres_pgc.js` (ambos sin dependencias del navegador).
 Reglas de cuentas (`finanzas.cierre_reglas`): «mover» (000000001 → 768000000) y «tratar como» (692000006 como 629200006); al cargar, las cuentas sin estructura se proponen agrupar con la más parecida.
+v0.79.5 (21/12/2026, migración 85 = la «80_demanda_estado_resumen» del 18/12, renumerada porque el 80 ya era otra): Análisis de
+la demanda › Inicio: cuadros de clientes nuevos y recuperados, tabla de todos los clientes con compra (ordenable, % y % acumulado),
+etiquetas de clientes pulsables y cuadros de crecen/caen a la misma altura.
 v0.72.2 (18/12/2026, sin migraciones): Análisis de la demanda: se quita el filtro «Delegado» (el de AX); en la cabecera agente,
 grupo de cliente, país, delegado APP, zona comercial, UEN, familia, producto y cliente; provincias en «Más filtros». Ranking por
 delegados APP (suma de sus agentes) y columna «Delegado APP» en estado de clientes, clientes nuevos/recuperados y perdidos.

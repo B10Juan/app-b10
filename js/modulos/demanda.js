@@ -260,6 +260,13 @@ function cabeceraFiltros(box, tit, fl){
 }
 
 // ---------- KPIs ----------
+// Etiqueta pulsable que baja a su detalle en la misma página
+function ir(c, id){
+  c.classList.add("dem-kgo"); c.tabIndex = 0; c.setAttribute("role","button"); c.title = "Ver los clientes";
+  const go = () => { const d = document.getElementById(id); if (d){ d.scrollIntoView({ behavior:"smooth", block:"start" }); d.classList.add("dem-flash"); setTimeout(() => d.classList.remove("dem-flash"), 1200); } };
+  c.addEventListener("click", go); c.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); go(); } });
+  return c;
+}
 function kpis(box, A, B, P, desdeDatos){
   const k = el("div","dem-kpis");
   const vA = UDS() ? +(A.unidades || 0) : +(A.importe || 0), vB = UDS() ? +(B.unidades || 0) : +(B.importe || 0), dif = vA - vB;
@@ -274,9 +281,9 @@ function kpis(box, A, B, P, desdeDatos){
     kpi(UDS() ? "Unidades del periodo" : "Pedidos del periodo", vT(vA), delta(varf(vA, vB), `vs ${vT(vB)}`), "dem-k1"),
     kpi("Diferencia", (dif > 0 ? "+" : "") + vT(dif), nota("frente al mismo periodo año anterior"), null, dif > 0 ? "up" : dif < 0 ? "down" : ""),
     kpi(UDS() ? "Unidades por pedido" : "Ticket medio", tA == null ? "—" : UDS() ? tA.toLocaleString("es-ES", { maximumFractionDigits:1 }) + " uds" : eurT(tA), delta(varf(tA, tB), `${nf(A.pedidos) || "0"} pedidos`)),
-    kpi("Clientes con compra", nf(A.clientes) || "0", delta(varf(A.clientes, B.clientes), `vs ${nf(B.clientes) || "0"}`)),
-    cuenta("Clientes nuevos", A.nuevos, B.nuevos),
-    cuenta("Recuperados", A.recuperados, B.recuperados),
+    ir(kpi("Clientes con compra", nf(A.clientes) || "0", delta(varf(A.clientes, B.clientes), `vs ${nf(B.clientes) || "0"}`)), "dem-concompra"),
+    ir(cuenta("Clientes nuevos", A.nuevos, B.nuevos), "dem-nuevos"),
+    ir(cuenta("Recuperados", A.recuperados, B.recuperados), "dem-recup"),
   );
   box.append(k);
 }
@@ -454,7 +461,7 @@ function ranking(box, D, P, est, R){
   if (g === "cliente"){ const tc = L.reduce((s, x) => s + x.a, 0), ord = L.filter(x => x.a > 0), sh = n => tc ? ord.slice(0, n).reduce((s, x) => s + x.a, 0) / tc : null;
     if (ord.length) card.append(el("p","dem-sub", `Concentración: los 10 primeros clientes suman el ${pctf(sh(10))} de los pedidos, los 20 primeros el ${pctf(sh(20))} y los 50 primeros el ${pctf(sh(50))}${UDS() ? " (en unidades)" : ""}.`)); }
   // Los que más crecen y más caen
-  const g2 = el("div","dem-g2 dem-g2b"); box.append(g2);
+  const g2 = el("div","dem-g2 dem-g2b dem-g2eq"); box.append(g2);
   for (const [sg2, tt] of [[1, "que más crecen"], [-1, "que más caen"]]){
     const c = el("div","card dem-card"); g2.append(c);
     c.append(el("h3",null, `${GRUPOS.find(x => x[0] === g)[1]} ${tt}`));
@@ -468,6 +475,67 @@ function ranking(box, D, P, est, R){
     }
     if (!M.length) c.append(el("p","dem-sub", sg2 > 0 ? "Ninguno crece." : "Ninguno cae."));
   }
+  clientesDelPeriodo(box, D, est, R);
+}
+
+// ---------- Inicio: clientes nuevos, recuperados y todos los clientes con compra (21/12) ----------
+// Salen de los mismos datos que las etiquetas (comercial.demanda_inicio): no hace falta otra consulta.
+function clientesDelPeriodo(box, D, est, R){
+  const nue = new Set(R.nuevos || []), rec = new Set(R.recuperados || []);
+  const ag = c => (est.map.get(c) || {}).agente || "";
+  const lab = x => `${etiqueta("cliente", x.clave, x.nombre)} (${x.clave})`;
+  const C = D.cliente.filter(x => x.a > 0.005).sort((x, y) => y.a - x.a);
+  // Dos cuadros iguales: nuevos y recuperados
+  const g = el("div","dem-g2 dem-g2b dem-g2eq"); box.append(g);
+  for (const [id, set, t, vacio, tab] of [["dem-nuevos", nue, "Clientes nuevos", "Ningún cliente nuevo en el periodo.", "nuevos"],
+                                          ["dem-recup", rec, "Clientes recuperados", "Ningún cliente recuperado en el periodo.", "recuperados"]]){
+    const c = el("div","card dem-card"); c.id = id; g.append(c);
+    const L = C.filter(x => set.has(x.clave)), tot = L.reduce((s, x) => s + x.a, 0);
+    const hd = el("div","dem-ch"), ht = el("div"); ht.append(el("h3",null, t), el("p","dem-sub", L.length ? `${nf(L.length)} clientes · ${vT(tot)} en el periodo` : ""));
+    hd.append(ht);
+    const b = el("button","btn small","Ver detalle"); b.type = "button"; b.title = "Abrir la pestaña " + t; b.addEventListener("click", () => { S.tab = tab; render(); }); hd.append(b);
+    c.append(hd);
+    for (const x of L.slice(0, 12)){
+      const r = el("button","dem-mov"); r.type = "button"; r.title = "Ver su evolución mensual";
+      const iz = el("span"); iz.append(el("span","dem-movn", lab(x)), el("small",null, [ag(x.clave) || "(sin agente)", delApp(ag(x.clave))].filter(Boolean).join(" · ")));
+      r.append(iz, el("b",null, vT(x.a))); r.addEventListener("click", () => detalle("cliente", x.clave, lab(x))); c.append(r);
+    }
+    if (L.length > 12) c.append(el("p","dem-sub", `Y ${nf(L.length - 12)} más: pulsa «Ver detalle».`));
+    if (!L.length) c.append(el("p","dem-sub", vacio));
+  }
+  // Todos los clientes con compra en el periodo
+  const card = el("div","card dem-card dem-rank"); card.id = "dem-concompra"; box.append(card);
+  const tot = C.reduce((s, x) => s + x.a, 0);
+  const hd = el("div","dem-ch"), ht = el("div"), ex = el("button","btn small","Exportar a Excel"); ex.type = "button";
+  ht.append(el("h3",null,"Clientes con compra en el periodo"), el("p","dem-sub", `${nf(C.length) || 0} clientes · ${vT(tot)} · pulsa uno para ver su evolución; pulsa una cabecera para ordenar`));
+  hd.append(ht, ex); card.append(hd);
+  if (!C.length){ card.append(el("p","hint","Sin clientes con compra en el periodo.")); return; }
+  let acc = 0;
+  const F = C.map(x => { acc += x.a; const a = ag(x.clave);
+    return { ...x, lab:lab(x), ag:a, del:delApp(a), tipo: nue.has(x.clave) ? "Nuevo" : rec.has(x.clave) ? "Recuperado" : "", dif:x.a - x.b, v:varf(x.a, x.b), pt: tot ? x.a / tot : null, pa: tot ? acc / tot : null }; });
+  const COLS = [["lab","Cliente"],["ag","Agente"],["del","Delegado APP"],["tipo","Tipo"],["a", UDS() ? "Unidades" : "Pedidos", 1],["b","Año ant.", 1],["dif", UDS() ? "Dif." : "Dif. €", 1],["v","Var. %", 1],["pt","% s/ total", 1],["pa","% acumulado", 1]];
+  const o = S.ccord || { k:"a", dir:-1 };
+  const cmp = (x, y) => { const u = x[o.k], w = y[o.k]; if (typeof u === "string" || typeof w === "string") return o.dir * String(u || "").localeCompare(String(w || ""), "es"); return o.dir * ((u ?? -Infinity) - (w ?? -Infinity)); };
+  const L = F.slice().sort(cmp), id = "concompra", max = 25, todo = S.verTodo.has(id), vis = todo ? L : L.slice(0, max);
+  const t = el("table","tbl dem-tbl"), hr = el("tr");
+  for (const [k, h, n] of COLS){
+    const th = el("th", (n ? "n " : "") + "dem-ord" + (o.k === k ? " on" : ""), h + (o.k === k ? (o.dir > 0 ? " ▲" : " ▼") : "")); th.title = "Ordenar";
+    th.addEventListener("click", () => { S.ccord = o.k === k ? { k, dir:-o.dir } : { k, dir: n ? -1 : 1 }; render(); }); hr.append(th);
+  }
+  t.createTHead().append(hr);
+  const tb = el("tbody"); t.append(tb);
+  for (const x of vis){
+    const tr = el("tr","dem-fila"); tr.title = "Ver su evolución mensual";
+    tr.append(el("td","dem-nom", x.lab), el("td",null, x.ag || "(sin agente)"), el("td",null, x.del), el("td",null, x.tipo),
+      el("td","n dem-cur", vT(x.a)), el("td","n dem-ant", vT(x.b)), el("td","n " + (x.dif > 0.5 ? "up" : x.dif < -0.5 ? "down" : ""), (x.dif > 0 ? "+" : "") + vT(x.dif)),
+      el("td","n " + (x.v == null ? "" : x.v > 0.0005 ? "up" : x.v < -0.0005 ? "down" : ""), x.v == null ? "nuevo" : (x.v > 0 ? "+" : "") + pctf(x.v)),
+      el("td","n", pctf(x.pt)), el("td","n", pctf(x.pa)));
+    tr.addEventListener("click", () => detalle("cliente", x.clave, x.lab)); tb.append(tr);
+  }
+  const w = el("div","tblwrap dem-rkw"); w.append(t); card.append(w);
+  ex.addEventListener("click", () => exportarVista(w, "Clientes con compra"));
+  if (L.length > max){ const b = el("button","btn small dem-vermas", todo ? "Ver menos" : `Ver todos (${nf(L.length - max)} más)`); b.type = "button"; b.addEventListener("click", () => { todo ? S.verTodo.delete(id) : S.verTodo.add(id); render(); }); card.append(b); }
+  if (!todo && L.length > max) card.append(el("p","dem-sub","«Exportar a Excel» exporta las filas visibles: pulsa antes «Ver todos» para exportarlos todos."));
 }
 
 // ================= Clientes nuevos y recuperados =================

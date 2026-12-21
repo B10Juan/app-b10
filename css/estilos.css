@@ -2077,3 +2077,8 @@ dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items
 .cie-tbl .cie-togtxt{cursor:pointer}
 .cie-tbl .cie-togtxt:hover{text-decoration:underline;text-decoration-color:var(--line-strong)}
 .cie-tbl tr.cie-apu td{font-size:12px;color:var(--ink-3,#777);background:color-mix(in srgb,var(--surface-2,#f6f4f1) 60%,transparent)}
+/* Demanda › Inicio: etiquetas que bajan al detalle de clientes (21/12) */
+.dem2 .dem-kgo{cursor:pointer}
+.dem2 .dem-kgo:hover{border-color:var(--dem-azul,#7A1F2B)}
+.dem2 .dem-flash{box-shadow:0 0 0 2px var(--dem-azul,#7A1F2B);transition:box-shadow .3s}
+.dem2 .dem-g2b.dem-g2eq > .card{display:flex;flex-direction:column}
