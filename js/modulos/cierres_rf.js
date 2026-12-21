@@ -95,7 +95,7 @@ function finSugerido(ctx, Y, H, P){
   const dprev = z13(); dprev[H] = deuda[H]; for (let m = H + 1; m <= 12; m++) dprev[m] = deuda[H];
   const periodo = n === 1 ? MESES_L[H - 1] : `${MESES[d0 - 1]}-${MESES[H - 1]}`;
   return { tipo:"fin", r, int, cap, deuda, dprev, gf, resto, d0, n, GF, IP, Dm, periodo, nCtas, nExcl:[...dePrest].length, sinCuadros: !R.fin || R.fin.error || !R.fin.ops.length,
-    txt:`Intereses de los préstamos (cuadros de Financiación) + % mensual sobre la deuda de circulante (${periodo})`, corto:`${pct2(r * 100)} al mes s/ circulante + préstamos` };
+    txt:`Préstamos + % s/ circulante (${periodo})`, largo:`Intereses de los préstamos (cuadros de Financiación) + % mensual sobre la deuda de circulante (${periodo})`, corto:`${pct2(r * 100)}/mes s/ circulante` };
 }
 const pct2 = v => v == null || !isFinite(v) ? "" : v.toLocaleString("es-ES", { minimumFractionDigits:2, maximumFractionDigits:3 }) + " %";
 // Financieros previstos de un mes con el % mensual r
@@ -128,15 +128,16 @@ function sugerencias(P, H, B, fin){
   const A = ytd("A"), v = calcColumna(g => suma(P.m.get("G|" + g), 1, H)), S = {};
   for (const L of LET){
     const y = ytd(L), media = y / H;
-    if (L === "A") S.A = B.A ? { tipo:"ppto", txt:"Ventas del presupuesto", corto:"Presupuesto" } : { tipo:"mes", v:media, txt:"Media mensual del real (no hay presupuesto)", corto:`${eurS(media)} €/mes` };
-    else if (L === "C" || L === "E") S[L] = { tipo:"pctA", r: A ? y / A : 0, txt:"% sobre las ventas del real del año" };
-    else if (L === "I") S[L] = { tipo:"mes", v: real(L)[H] || 0, txt:`La del último mes (${MESES_L[H - 1]})` };
-    else if (L === "K") S[L] = { tipo:"mes", v:0, txt:"0 salvo que se escriba" };
+    if (L === "A") S.A = B.A ? { tipo:"ppto", txt:"Presupuesto del mes", corto:"Presupuesto" } : { tipo:"mes", v:media, txt:"Media mensual (sin presupuesto)", largo:"Media mensual del real del año (no hay presupuesto)", corto:`${eurS(media)} €/mes` };
+    else if (L === "C" || L === "E") S[L] = { tipo:"pctA", r: A ? y / A : 0, txt:"% s/ ventas del real", largo:"% sobre las ventas del real del año" };
+    else if (L === "I") S[L] = { tipo:"mes", v: real(L)[H] || 0, txt:`Último mes (${MESES[H - 1]})`, largo:`La del último mes (${MESES_L[H - 1]})` };
+    else if (L === "K") S[L] = { tipo:"mes", v:0, txt:"0 si no se escribe", largo:"0 salvo que se escriba" };
     else if (L === "J" && fin) S[L] = fin;
-    else if (L === "L") S[L] = { tipo:"pctBAI", r: v.BAI > 0 ? y / v.BAI : 0, txt: v.BAI <= 0 ? "0: el resultado antes de impuestos del real es negativo" : Math.abs(y) < 0.5 ? "0: no hay impuesto contabilizado en el real del año (escribe el % si quieres preverlo)" : "% sobre el resultado antes de impuestos del real del año" };
-    else S[L] = { tipo:"mes", v:media, txt: L === "D" || L === "F" ? "Coste mensual medio del real del año" : "Media mensual del real del año" };
+    else if (L === "L") S[L] = { tipo:"pctBAI", r: v.BAI > 0 ? y / v.BAI : 0, txt: v.BAI <= 0 ? "0: resultado a. i. negativo" : Math.abs(y) < 0.5 ? "0: sin impuesto en el real" : "% s/ resultado a. i. del real",
+      largo: v.BAI <= 0 ? "0: el resultado antes de impuestos del real es negativo" : Math.abs(y) < 0.5 ? "0: no hay impuesto contabilizado en el real del año (escribe el % si quieres preverlo)" : "% sobre el resultado antes de impuestos del real del año" };
+    else S[L] = { tipo:"mes", v:media, txt:"Media mensual del real", largo: L === "D" || L === "F" ? "Coste mensual medio del real del año" : "Media mensual del real del año" };
     if (S[L].tipo === "pctA") S[L].corto = `${pct1(Math.abs(S[L].r) * 100)} de las ventas`;
-    if (S[L].tipo === "pctBAI") S[L].corto = `${pct1(Math.abs(S[L].r) * 100)} del resultado a. i.`;
+    if (S[L].tipo === "pctBAI") S[L].corto = `${pct1(Math.abs(S[L].r) * 100)} del result. a. i.`;
     if (S[L].tipo === "mes" && !S[L].corto) S[L].corto = `${eurS(S[L].v * sgn(L))} €/mes`;
   }
   return S;
@@ -303,7 +304,8 @@ function hipotesis(box, ctx, Y, H, id, B, S, F, d, ed, P){
     if (!hayReal && !hayB && !hayX && !F[L].some(v => Math.abs(v) >= 0.5)) continue;
     const tr = el("tr", hayX ? "cie-rfmod" : null);
     tr.append(el("td","cie-rfg", GN(L)));
-    tr.append(el("td","cie-rfc", T.tipo === "ppto" ? (hayB ? "Presupuesto del mes" + (x.p != null ? " ± %" : "") : "Sin presupuesto: 0 salvo lo que se escriba") : T.txt));
+    const tdc = el("td","cie-rfc", T.tipo === "ppto" ? (hayB ? "Presupuesto del mes" + (x.p != null ? " ± %" : "") : "Sin presupuesto: 0") : T.txt);
+    tdc.title = T.tipo === "ppto" ? (hayB ? "Presupuesto de cada mes previsto" : "No hay importe en el presupuesto: 0 salvo lo que se escriba") : (T.largo || T.txt); tr.append(tdc);
     const ts = el("td"); const a = el("a","cie-lnk", T.tipo === "ppto" ? (hayB ? `${eurS(sumaPrev(B[L].m, H) * sgn(L))} €` : "—") : T.corto); a.href = "#"; a.title = "De dónde sale"; a.addEventListener("click", e => { e.preventDefault(); dlgOrigen(ctx, Y, H, L, T, B, P, F); }); ts.append(a); tr.append(ts);
     // Valor para todos los meses previstos
     const unidad = T.tipo === "fin" ? "% mes" : T.tipo === "ppto" || T.tipo === "pctA" || T.tipo === "pctBAI" ? "%" : "€/mes";
@@ -344,7 +346,7 @@ const sumaPrev = (a, H) => { let s = 0; for (let i = H + 1; i <= 12; i++) s += a
 function dlgOrigen(ctx, Y, H, L, T, B, P, F){
   const { eur, dialogo } = ctx;
   if (T.tipo === "fin") return dlgFin(ctx, Y, H, T, F);
-  const { dlg, f } = dialogo("dlgRfOrigen", `${GN(L)} · de dónde sale`, T.tipo === "ppto" ? "Presupuesto elegido, mes a mes" : T.txt, "1500px");
+  const { dlg, f } = dialogo("dlgRfOrigen", `${GN(L)} · de dónde sale`, T.tipo === "ppto" ? "Presupuesto elegido, mes a mes" : (T.largo || T.txt), "1500px");
   const real = k => P.m.get("G|" + GN(k)) || z13();
   const t = el("table","tbl cie-tbl cie-rfo"), hr = el("tr"); hr.append(el("th",null,""));
   for (let m = 1; m <= 12; m++) hr.append(el("th","n" + (m > H ? " cie-prev" : ""), `${MESES[m - 1]}${m > H ? " prev." : ""}`));
@@ -374,7 +376,7 @@ function dlgOrigen(ctx, Y, H, L, T, B, P, F){
 // De dónde salen los financieros: por mes, gastos financieros reales, intereses de los préstamos, resto, deuda y % del resto
 function dlgFin(ctx, Y, H, T, F){
   const { eur, dialogo } = ctx;
-  const { dlg, f } = dialogo("dlgRfOrigen", "J. Resultados financieros · de dónde sale", T.txt, "1500px");
+  const { dlg, f } = dialogo("dlgRfOrigen", "J. Resultados financieros · de dónde sale", T.largo, "1500px");
   const t = el("table","tbl cie-tbl cie-rfo"), hr = el("tr"); hr.append(el("th",null,""));
   for (let m = 1; m <= 12; m++) hr.append(el("th","n" + (m > H ? " cie-prev" : m >= T.d0 ? " cie-acu" : ""), `${MESES[m - 1]}${m > H ? " prev." : ""}`));
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
