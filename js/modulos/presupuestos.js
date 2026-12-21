@@ -7,6 +7,7 @@ import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 import { PGC3 } from "../pgc.js";
+import { tabBalance } from "./pto_balance.js";
 
 const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), plegRes:new Set(), plegVen:new Set(), plegVar:new Set(), distAb:new Set(), resVista:"meses", abM:new Map(), defM:0, apu:new Map() };
 const fz = () => sb.schema("finanzas");
@@ -165,7 +166,12 @@ async function cargarDet(id){
     if (vv.error) throw vv.error; if (vu.error) throw vu.error;
     const ventas = { v: vv.data ? normVentas(vv.data) : null, uen:(vu.data || []).map(x => numRow(x, ["pct"])), est };
     const extra = await cargarExtra(id, p.anio);
-    P.det.set(id, { p, ventas, extra, gastos:g.data.map(x => { numRow(x, ["base_anual","pct","importe_manual"]); x.distrib = x.distrib || "constante"; x.distrib_pct = Array.isArray(x.distrib_pct) ? x.distrib_pct.map(v => v == null ? null : +v) : null; return x; }), detalle:det, personas, totales, base });
+    // Balance y tesorería (migración 86): hipótesis y financieros / impuesto calculados
+    let bal = { hip:{} };
+    try { const r = await fz().from("pto_balance").select("*").eq("presupuesto_id", id).maybeSingle(); if (r.error) throw r.error;
+      if (r.data) bal = { ...r.data, hip:r.data.hip || {}, j_mes:Array.isArray(r.data.j_mes) ? r.data.j_mes.map(Number) : null, l_mes:Array.isArray(r.data.l_mes) ? r.data.l_mes.map(Number) : null }; }
+    catch(e){ console.warn("Sin balance del presupuesto (¿migración 86?)", e); }
+    P.det.set(id, { p, ventas, extra, bal, gastos:g.data.map(x => { numRow(x, ["base_anual","pct","importe_manual"]); x.distrib = x.distrib || "constante"; x.distrib_pct = Array.isArray(x.distrib_pct) ? x.distrib_pct.map(v => v == null ? null : +v) : null; return x; }), detalle:det, personas, totales, base });
   } catch(e){ console.error(e); toast("No se ha podido cargar el presupuesto."); P.det.set(id, { error:true }); }
   finally { P.cargando.delete(id); render(); }
 }
@@ -176,7 +182,7 @@ export async function pygDePresupuesto(id){
   if (!D || D.error){ P.det.delete(id); await cargarDet(id); D = P.det.get(id); }
   if (!D || D.error) throw new Error("No se ha podido cargar el presupuesto base");
   if (D.noExiste) return null;
-  return { p:D.p, G:pygPresupuesto(D) };
+  return { p:D.p, G:pygPresupuesto(D, { sinFin:true }) };
 }
 export const listaPresupuestos = async () => { const r = await fz().from("presupuestos").select("id,nombre,anio,es_base,oficial").order("anio", { ascending:false }).order("es_base", { ascending:false }).order("nombre"); if (r.error) throw r.error; return r.data; };
 // ---------- K. Resultados extraordinarios por cuenta (migración 79) ----------
@@ -431,7 +437,7 @@ function detalle(app, id){
     if (P.ir.tab === "estructura") P.plegEst.clear();
     if (P.ir.tab === "otros"){ if (P.plegExt) P.plegExt.clear(); if (P.ir.clave) P.extraTodas = true; } }
   const tabs = el("nav","tabs");
-  for (const [k, t] of [["resumen","Resumen analítico"],["ventas","Ventas"],["variables","Gastos variables"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"],["otros","Amortizaciones y extraordinarios"]]){
+  for (const [k, t] of [["resumen","Resumen analítico"],["ventas","Ventas"],["variables","Gastos variables"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"],["otros","Amortizaciones y extraordinarios"],["balance","Balance y tesorería"]]){
     const a = el("a",null,t); a.href = "#presupuesto-" + id; if (P.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); P.tab = k; if (P.ir) P.ir.solo = false; render(); }); tabs.append(a);
   }
@@ -442,6 +448,7 @@ function detalle(app, id){
   else if (P.tab === "estructura") tabEstructura(box, D);
   else if (P.tab === "gastos") tabGastos(box, D);
   else if (P.tab === "otros") tabOtros(box, D);
+  else if (P.tab === "balance") tabBalance(box, ctxBalance(D));
   else {
     // Resumen: por meses (estructura de la cuenta de resultados analítica de Cierres) o anual
     const ctl = el("div","ctrl"), sg = el("div","seg");
@@ -454,6 +461,20 @@ function detalle(app, id){
     box.append(ctl);
     if (P.resVista === "meses") tabResumenMeses(box, D); else tabResumen(box, D);
   }
+}
+
+// Contexto para la pestaña Balance y tesorería (pto_balance.js)
+function ctxBalance(D){
+  const id = D.p.id, G = pygPresupuesto(D, { sinFin:true }), pyg = {};
+  for (const L of ["A","B","C","D","E","F","G","H","I","K"]) if (G[L]) pyg[L] = G[L].meses.slice();
+  const upsert = async patch => {
+    const r = await fz().from("pto_balance").upsert({ presupuesto_id:id, ...patch, actualizado_en:new Date().toISOString() }, { onConflict:"presupuesto_id" }).select("*");
+    if (r.error || !r.data || !r.data.length){ console.error(r.error); toast("No se ha podido guardar (¿migración 86?)"); return false; }
+    const x = r.data[0]; D.bal = { ...x, hip:x.hip || {}, j_mes:Array.isArray(x.j_mes) ? x.j_mes.map(Number) : null, l_mes:Array.isArray(x.l_mes) ? x.l_mes.map(Number) : null }; return true;
+  };
+  return { D, pyg, puedeEd:puedeEd(),
+    guardarHip: async patch => { const h = { ...((D.bal && D.bal.hip) || {}) }; for (const [k, v] of Object.entries(patch)){ if (v == null) delete h[k]; else h[k] = v; } if (await upsert({ hip:h })) render(); },
+    guardarCalc: async (j, l, ap) => { const h = { ...((D.bal && D.bal.hip) || {}), aplicadas:ap }; if (await upsert({ hip:h, j_mes:j, l_mes:l, calculado_en:new Date().toISOString() })) render(); } };
 }
 
 function dlgRenombrar(D){
@@ -478,7 +499,7 @@ function totales(D){
 
 // ---------- Cuenta de resultados analítica del presupuesto, por meses (misma estructura que Finanzas › Cierres) ----------
 // Importes con el signo de «Importe PyG»: ingresos en positivo y gastos en negativo.
-function pygPresupuesto(D){
+function pygPresupuesto(D, o = {}){
   const p = D.p, RR = realDe(D), V = D.ventas, CV = calcVentas(V), neg = a => a.map(x => -x), z = () => Array(12).fill(0);
   const sumN = hs => { const s = z(); for (const h of hs) h.meses.forEach((v, i) => s[i] += v || 0); return s; };
   const nodo = (lab, meses, hijos = [], nota = null) => ({ lab, meses: meses || sumN(hijos), hijos, nota });
@@ -489,6 +510,13 @@ function pygPresupuesto(D){
     for (const n of CV.nodos){ const x = nodo(n.u.nombre, n.meses, [], `${pctf(n.pct)}${n.resto ? " (resto)" : ""}`); porId.set(n.u.id, x); if (n.u.padre_id != null && porId.has(n.u.padre_id)) porId.get(n.u.padre_id).hijos.push(x); else uen.push(x); }
     G.A = nodo("Ventas (cifra bruta)", CV.meses, uen.length ? uen : []);
     G.A = { ...G.A, meses: CV.meses, hijos: [G.A] };
+    // Rappels y pronto pago (Balance y tesorería): la cifra del presupuesto es neta; por encima, ventas brutas y rappels
+    const hb = (D.bal && D.bal.hip) || {}, rp = hb.rappel_pct != null && hb.rappel_pct !== "" ? +hb.rappel_pct : hb.aplicadas ? +hb.aplicadas.rappel_pct : null;
+    if (rp > 0 && rp < 100){
+      const k = 1 / (1 - rp / 100), esc = n => ({ ...n, meses:n.meses.map(x => x * k), hijos:n.hijos.map(esc) });
+      const br = esc(G.A.hijos[0]); br.lab = "Ventas brutas"; br.nota = `cifra neta / (1 − ${pctf(rp)})`;
+      G.A = { ...G.A, hijos:[br, nodo("Rappels y descuentos por pronto pago", CV.meses.map(x => x - x * k), [], `${pctf(rp)} de las ventas brutas`)] };
+    }
   }
   // C, D y E: gastos variables (% sobre ventas)
   const VR = Object.fromEntries(VARIABLES.map(([k, lab]) => [k, { lab, C:calcVariable(V, k) }]));
@@ -522,6 +550,10 @@ function pygPresupuesto(D){
   }
   if (V.v && V.v.extra_mes && V.v.extra_mes.some(x => x != null && x !== 0)) kh.push(nodo("Otros (a mano, mes a mes)", V.v.extra_mes.map(x => +x || 0), [], "a mano"));
   if (kh.length) G.K = nodo(null, null, kh);
+  // J y L: los calcula la pestaña Balance y tesorería (préstamos según sus cuadros, circulante e impuesto)
+  const BL = D.bal || {}, hay = a => Array.isArray(a) && a.some(x => Math.abs(x) >= 0.005);
+  if (!o.sinFin && hay(BL.j_mes)) G.J = nodo(null, null, [nodo("Gastos financieros (préstamos y circulante)", BL.j_mes.slice(), [], "calculado en Balance y tesorería")]);
+  if (!o.sinFin && hay(BL.l_mes)) G.L = nodo(null, null, [nodo("Impuesto sobre beneficios", BL.l_mes.slice(), [], "calculado en Balance y tesorería")]);
   return G;
 }
 
@@ -596,7 +628,7 @@ function tabResumenMeses(box, D){
     if (hijos && !ab) oculto = niv;
   });
   box.append(w);
-  box.append(el("p","hint", `Misma estructura que la cuenta de resultados analítica de Finanzas › Cierres: ingresos en positivo y gastos en negativo. A = ventas brutas del presupuesto (pestaña Ventas, repartidas por días laborables); C, D y E = % sobre ventas (pestaña Gastos variables); F = coste de cada persona mes a mes; G = cuentas de gastos de explotación con su distribución mensual. I = amortizaciones (importe anual / 12) y K = extraordinarios a mano (pestaña Amortizaciones y extraordinarios). Otros ingresos, trabajos para el inmovilizado, resultados financieros e impuesto no están presupuestados (cuentan como 0).`));
+  box.append(el("p","hint", `Misma estructura que la cuenta de resultados analítica de Finanzas › Cierres: ingresos en positivo y gastos en negativo. A = ventas brutas del presupuesto (pestaña Ventas, repartidas por días laborables); C, D y E = % sobre ventas (pestaña Gastos variables); F = coste de cada persona mes a mes; G = cuentas de gastos de explotación con su distribución mensual. I = amortizaciones (importe anual / 12) y K = extraordinarios a mano (pestaña Amortizaciones y extraordinarios). J = gastos financieros e L = impuesto, calculados en la pestaña Balance y tesorería (préstamos según sus cuadros, coste del circulante e impuesto sobre el resultado). Con el % de rappels de esa pestaña, A se desglosa en ventas brutas y rappels. Otros ingresos y trabajos para el inmovilizado no están presupuestados (cuentan como 0).`));
 }
 
 function tabResumen(box, D){
