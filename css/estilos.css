@@ -2186,3 +2186,8 @@ body:has(.cie-full){overflow:hidden}
 .cie-infobox{position:absolute;left:0;top:100%;margin-top:8px;z-index:50;width:min(760px,90vw);background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:12px 16px}
 .cie-infobox p{margin:0 0 6px;color:var(--ink-2);font-size:13.5px;line-height:1.45}
 .cie-infobox p:last-child{margin-bottom:0}
+
+/* Lista de proyecciones: botones a la altura del grupo y renglones por año */
+.pry-gcab .pry-acc{margin-left:auto;display:flex;gap:8px}
+.pto-lista tr.pry-sub td{background:var(--surface-2);font-size:12.5px;color:var(--ink-2)}
+.pto-lista td.pry-sub-lab{padding-left:34px}
