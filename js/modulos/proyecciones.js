@@ -305,6 +305,31 @@ function ponMes(X, C, h, i, m, v){
   return guardarLineas(X, [{ anio:y, clave:h.key, modo:"abs", valor: h.L === "K" ? s : Math.abs(s), dist: s ? mm.map(x => x / s) : null }]);
 }
 
+// «i» de información junto al título (como en Cierres): sustituye al subtítulo y recoge las explicaciones de la pantalla
+function infoTitulo(app, sub){
+  const brand = app.querySelector("header.top .brand"), h1 = brand && brand.querySelector("h1"), box = el("div","cie-infobox");
+  if (!h1) return null;
+  const p = brand.querySelector(":scope > p"); if (p) p.remove();
+  if (sub) box.append(el("p", null, sub));
+  const b = el("button","cie-info","i"); b.type = "button"; b.title = "Información de esta pantalla"; b.setAttribute("aria-expanded", String(!!Q.info));
+  box.hidden = !Q.info;
+  b.addEventListener("click", e => { e.stopPropagation(); Q.info = !Q.info; box.hidden = !Q.info; b.setAttribute("aria-expanded", String(Q.info)); });
+  box.addEventListener("click", e => e.stopPropagation());
+  if (!infoTitulo.ok){ infoTitulo.ok = true;
+    const cerrar = () => { if (!Q.info) return; Q.info = false; document.querySelectorAll(".pry-brand .cie-infobox").forEach(x => { x.hidden = true; }); document.querySelectorAll(".pry-brand .cie-info").forEach(x => x.setAttribute("aria-expanded","false")); };
+    document.addEventListener("click", cerrar); document.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(); }); }
+  h1.append(b); brand.classList.add("cie-brand", "pry-brand"); brand.append(box);
+  return box;
+}
+// Explicaciones de la pantalla: en la «i» del título si la hay; si no, debajo de la tabla
+const nota = (box, txt) => (Q.infoBox && Q.infoBox.isConnected ? Q.infoBox : box).append(el("p", Q.infoBox && Q.infoBox.isConnected ? null : "hint", txt));
+// La tabla tiene su propio scroll: se conserva al volver a pintar (desplegar un grupo, escribir una cifra…)
+function guardaScroll(w, clave){
+  const s = Q.scr && Q.scr.k === clave ? Q.scr : null;
+  w.addEventListener("scroll", () => { Q.scr = { k:clave, t:w.scrollTop, l:w.scrollLeft }; }, { passive:true });
+  if (s) requestAnimationFrame(() => { w.scrollTop = s.t; w.scrollLeft = s.l; });
+}
+
 // ---------- Detalle ----------
 function detalle(app, id){
   const X = Q.det.get(id);
@@ -312,7 +337,8 @@ function detalle(app, id){
   if (X.noExiste || X.error || X.sinBase){ cabecera(app, "Proyección", null, { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos");
     const c = el("div","pad card empty", X.noExiste ? "Esta proyección no existe (puede que se haya eliminado)." : X.sinBase ? "El presupuesto base de esta proyección ya no existe." : "No se ha podido cargar."); const a = el("a",null," Volver a la lista"); a.href = "#proyecciones"; c.append(a); app.append(c); Q.det.delete(id); return; }
   const pr = X.pr, b = X.base.p, C = calcular(X); document.title = "Proyección: " + pr.nombre;
-  cabecera(app, pr.nombre, `${pr.descripcion ? pr.descripcion + " · " : ""}Base: presupuesto «${b.nombre}» ${b.anio} · proyección ${b.anio + 1} – ${b.anio + pr.anios}`, { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos");
+  cabecera(app, pr.nombre, null, { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos");
+  Q.infoBox = infoTitulo(app, `${pr.descripcion ? pr.descripcion + " · " : ""}Base: presupuesto «${b.nombre}» ${b.anio} · proyección ${b.anio + 1} – ${b.anio + pr.anios}`);
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
   const hdr = app.querySelector("header.top"), acc = el("div","pto-hacc");
   if (puedeEd()){ const rn = el("button","btn","Nombre, base y años"); rn.title = "Cambiar el nombre, el presupuesto base (se recalcula todo) o los años"; rn.addEventListener("click", () => dlgProy(X)); acc.append(rn); }
@@ -353,7 +379,7 @@ function celdaLab(n, nota){
   const td = el("td"); td.style.paddingLeft = (8 + 16 * n.niv + (n.hijos.length ? 0 : 24)) + "px";
   if (n.hijos.length){ const ab = estaAb(n), b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Agrupar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab));
     b.addEventListener("click", () => { Q.ab.set(n.key, !ab); render(); }); td.append(b); }
-  td.append(document.createTextNode(n.lab)); if (nota) td.append(el("small","cie-nota", nota)); return td;
+  td.append(document.createTextNode(n.lab)); if (nota){ const sm = el("small","cie-nota", nota === "sin datos en el presupuesto base" ? "sin datos" : nota); sm.title = nota; td.append(sm); } return td;
 }
 const clsFila = n => n.raiz ? "wk" : n.niv === 1 ? "cie-n2" : n.niv >= 3 ? "cie-lin" : null;
 function filaCalc(c, vals, extra){
@@ -367,27 +393,33 @@ const fmtCalc = (c, v) => c.pct ? (v == null ? "" : pctf(v * 100)) : eur(v);
 function inp(val, her, onSave, o = {}){
   const td = el("td","n pry-in" + (o.cls ? " " + o.cls : ""));
   const txt = val == null ? "" : eur(val, o.d ?? 0);
-  if (!puedeEd() || o.ro){ td.textContent = txt; if (her) td.classList.add("pry-her"); return td; }
+  const suf = () => { if (o.suf){ const sp = el("span","pry-suf", o.suf); if (o.sufT) sp.title = o.sufT; td.append(sp); } };
+  if (!puedeEd() || o.ro){ td.textContent = txt; if (her) td.classList.add("pry-her"); suf(); return td; }
   const i = el("input","pin" + (o.pct ? " pin-s" : "") + (her ? " pin-her" : "")); i.value = txt; if (o.key) i.dataset.k = o.key; if (o.title) i.title = o.title;
   i.addEventListener("focus", () => i.select()); i.addEventListener("input", () => i.classList.remove("pin-her"));
   i.addEventListener("change", async () => { if (i.value.trim() === txt) return; const n = parseNum(i.value); if (Number.isNaN(n)){ toast("Número mal escrito"); i.value = txt; return; } await onSave(n); });
-  td.append(i); return td;
+  td.append(i); suf(); return td;
 }
 
 // ---------- Pestaña Hipótesis ----------
 function tabHipotesis(box, X, C){
   const b = X.base.p.anio, N = X.pr.anios;
-  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pry-tbl"); w.append(t); box.append(w);
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pry-tbl pry-hip"); w.append(t); box.append(w); guardaScroll(w, "hip|" + X.pr.id);
+  // Todas las columnas de los años con el mismo ancho, sin barra horizontal
+  const cg = el("colgroup"), pa = 64 / N; cg.append(Object.assign(el("col"), { style:"width:26%" }), Object.assign(el("col"), { style:"width:10%" }));
+  for (let i = 1; i <= N; i++) cg.append(Object.assign(el("col"), { style:`width:${pa * 0.42}%` }), Object.assign(el("col"), { style:`width:${pa * 0.58}%` }));
+  t.append(cg);
   const h1 = el("tr"), h2 = el("tr");
   const th0 = el("th",null,"Cuenta de resultados analítica"); th0.rowSpan = 2; h1.append(th0);
   const thb = el("th","n cie-acu", `${b} (base)`); thb.rowSpan = 2; h1.append(thb);
   for (let i = 1; i <= N; i++){ const th = el("th","pry-anio"); th.colSpan = 2; const bt = el("button","btn small", `${b + i} · meses ›`); bt.type = "button"; bt.title = "Abrir la distribución mensual de " + (b + i);
     bt.addEventListener("click", () => { Q.mes = b + i; render(); }); th.append(bt); h1.append(th);
-    const a = el("th","n pry-sep","Δ % / % s/v"); a.title = "Incremento sobre el año anterior; en costes variables, % sobre las ventas del año"; h2.append(a, el("th","n","Importe")); }
+    const a = el("th","n pry-sep","%"); a.title = "Δ = incremento sobre el año anterior; s/v = % sobre las ventas del año (costes variables)"; h2.append(a, el("th","n","Importe")); }
   t.createTHead().append(h1, h2);
   const tb = el("tbody"); t.append(tb);
   for (const f of filas(X)){
-    if (f.c){ tb.append(filaCalc(f.c, C.cols.map((c, i) => ({ v:c[f.c.id], i })), ({ v, i }) => i === 0 ? [["cie-acu", fmtCalc(f.c, v)]] : [["pry-sep", ""], [null, fmtCalc(f.c, v)]])); continue; }
+    // % s/ cifra de consumos, personal directo y coste de ventas: en los años proyectados es el mismo % que se escribe arriba (no se repite)
+    if (f.c){ const dup = ["pC","pD","pE"].includes(f.c.id); tb.append(filaCalc(f.c, C.cols.map((c, i) => ({ v:c[f.c.id], i })), ({ v, i }) => i === 0 ? [["cie-acu", fmtCalc(f.c, v)]] : [["pry-sep", ""], [null, dup ? "" : fmtCalc(f.c, v)]])); continue; }
     const n = f.n, vals = C.V.get(n.key), sinDatos = n.raiz && !n.hijos.length;
     const tr = el("tr", clsFila(n)); tr.append(celdaLab(n, sinDatos ? "sin datos en el presupuesto base" : null));
     tr.append(el("td","n cie-acu", eur(vals[0].anual)));
@@ -397,12 +429,12 @@ function tabHipotesis(box, X, C){
       const H = hojasDe(n), ls = H.map(h => lin(X, y, h)), escrita = n.base ? !!ls[0] : ls.length && ls.every(Boolean);
       const modoAbs = escrita && ls.every(l => l.modo === "abs");
       if (sinDatos){ tr.append(el("td","n pry-sep",""), el("td","n","")); continue; }
-      tr.append(inp(pct, !escrita || modoAbs, v => ponPct(X, C, n, i, v), { pct:true, d:2, cls:"pry-sep", key:`p${i}|${n.key}`, title: VAR.has(n.L) ? "% sobre las ventas de " + y + " (vacío = el del año anterior)" : "% de incremento sobre " + (y - 1) + " (vacío = 0 %)" }));
+      tr.append(inp(pct, !escrita || modoAbs, v => ponPct(X, C, n, i, v), { pct:true, d:2, cls:"pry-sep", key:`p${i}|${n.key}`, suf: VAR.has(n.L) ? "s/v" : "Δ", sufT: VAR.has(n.L) ? "% sobre las ventas del año" : "% de incremento sobre el año anterior", title: VAR.has(n.L) ? "% sobre las ventas de " + y + " (vacío = el del año anterior)" : "% de incremento sobre " + (y - 1) + " (vacío = 0 %)" }));
       tr.append(inp(cur, !modoAbs, v => ponAbs(X, C, n, i, v), { key:`a${i}|${n.key}`, title: "Importe anual de " + y + (n.base ? "" : " (se reparte entre las partidas en proporción a su importe)") + ". Vacío = volver a la hipótesis en %" }));
     }
     tb.append(tr);
   }
-  box.append(el("p","hint",`Escribe en cada año el % o el importe: manda lo último que se escribe (el otro se calcula). Δ % = incremento sobre el año anterior (ventas, personal de estructura, gastos de explotación, amortizaciones…; si no se escribe nada, 0 %). En consumos, M.O.D y costes de ventas el % es sobre las ventas del año (si no se escribe nada, se mantiene el del año anterior). Los gastos se pueden escribir en positivo: se restan solos. Lo escrito en un grupo se aplica a todas sus partidas. En gris, lo calculado; en negro, lo escrito. Con «${b + 1} · meses ›» se abre la distribución mensual de cada año.`));
+  nota(box, `Escribe en cada año el % o el importe: manda lo último que se escribe (el otro se calcula). Junto a cada % se indica qué es: Δ = incremento sobre el año anterior (ventas, personal de estructura, gastos de explotación, amortizaciones…; si no se escribe nada, 0 %). s/v = % sobre las ventas del año, en consumos, M.O.D y costes de ventas (si no se escribe nada, se mantiene el del año anterior). Los gastos se pueden escribir en positivo: se restan solos. Lo escrito en un grupo se aplica a todas sus partidas. En gris, lo calculado; en negro, lo escrito. Con «${b + 1} · meses ›» se abre la distribución mensual de cada año.`);
 }
 
 // ---------- Distribución mensual de un año ----------
@@ -413,7 +445,7 @@ function selMes(C){
   f.append(el("span",null,"Distribución mensual"), sg); return f;
 }
 function tabMeses(box, X, C, i){
-  const y = X.base.p.anio + i, w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pry-tbl"); w.append(t); box.append(w);
+  const y = X.base.p.anio + i, w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pry-tbl"); w.append(t); box.append(w); guardaScroll(w, "mes|" + X.pr.id + "|" + y);
   const hr = el("tr"); hr.append(el("th",null,"Cuenta de resultados analítica " + y)); for (let m = 0; m < 12; m++) hr.append(el("th","n", `${MESC[m]} ${String(y).slice(2)}`)); hr.append(el("th","n cie-acu","Total " + y), el("th","n","% s/ cifra")); t.createTHead().append(hr);
   const tb = el("tbody"), A = C.ventas[i]; t.append(tb);
   for (const f of filas(X)){
@@ -424,7 +456,7 @@ function tabMeses(box, X, C, i){
     tr.append(el("td","n cie-acu", sinDatos ? "" : eur(v.anual)), el("td","n", sinDatos || !A ? "" : pctf(v.anual / A * 100)));
     tb.append(tr);
   }
-  box.append(el("p","hint",`Reparto mensual de ${y}. Por defecto cada partida se reparte como en el año anterior (el primer año, como en el presupuesto base). Si cambias un mes, el importe anual de esa partida pasa a ser la suma de sus meses; si después cambias el anual en Hipótesis, se reparte con el mismo peso que tiene ahora cada mes. En gris, el reparto heredado; en negro, el escrito.`));
+  nota(box, `Reparto mensual de ${y}. Por defecto cada partida se reparte como en el año anterior (el primer año, como en el presupuesto base). Si cambias un mes, el importe anual de esa partida pasa a ser la suma de sus meses; si después cambias el anual en Hipótesis, se reparte con el mismo peso que tiene ahora cada mes. En gris, el reparto heredado; en negro, el escrito.`);
 }
 
 // ---------- Pestaña Evolución anual (solo lectura) ----------
@@ -441,7 +473,7 @@ function filtroCols(C){
 }
 function tabEvolucion(box, X, C){
   const idx = C.anios.map((a, i) => i).filter(i => Q.anios.has(C.anios[i])), M = METR.filter(([k]) => Q.metr.has(k));
-  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pry-tbl"); w.append(t); box.append(w);
+  const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pry-tbl"); w.append(t); box.append(w); guardaScroll(w, "evo|" + X.pr.id);
   const h1 = el("tr"), h2 = el("tr"); const th0 = el("th",null,"Cuenta de resultados analítica"); th0.rowSpan = 2; h1.append(th0);
   for (const i of idx){ const th = el("th","pry-anio", C.anios[i] + (i ? "" : " (base)")); th.colSpan = M.length; h1.append(th); M.forEach(([k, tt], j) => h2.append(el("th","n" + (j === 0 ? " pry-sep" : ""), k === "vp" ? "Var. %" : k === "ve" ? "Var. €" : tt))); }
   t.createTHead().append(h1, h2); const tb = el("tbody"); t.append(tb);
@@ -462,7 +494,7 @@ function tabEvolucion(box, X, C){
     for (const i of idx) for (const [cls, tx] of sinDatos ? M.map((_, j) => [j === 0 ? "pry-sep" : null, ""]) : celdas(vals[i].anual, i ? vals[i - 1].anual : null, i, C.ventas[i])) tr.append(el("td","n" + (cls ? " " + cls : ""), tx));
     tb.append(tr);
   }
-  box.append(el("p","hint","Solo lectura: las cifras se cambian en Hipótesis. % s/ ventas = peso de cada partida sobre la cifra de negocio del año. Var. % = cuánto crece la partida sobre el año anterior (en un gasto, +5 % = el gasto sube un 5 %); Var. € = diferencia en la cuenta de resultados (los gastos van en negativo). En verde lo que mejora el resultado y en rojo lo que lo empeora. En las filas de %, la variación va en puntos porcentuales. Con «Columnas» eliges qué años y qué datos ver."));
+  nota(box, "Solo lectura: las cifras se cambian en Hipótesis. % s/ ventas = peso de cada partida sobre la cifra de negocio del año. Var. % = cuánto crece la partida sobre el año anterior (en un gasto, +5 % = el gasto sube un 5 %); Var. € = diferencia en la cuenta de resultados (los gastos van en negativo). En verde lo que mejora el resultado y en rojo lo que lo empeora. En las filas de %, la variación va en puntos porcentuales. Con «Columnas» eliges qué años y qué datos ver.");
 }
 
 // ---------- Comparar escenarios (por grupos de la cuenta analítica, en un año) ----------
