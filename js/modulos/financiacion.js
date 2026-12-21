@@ -53,6 +53,28 @@ export function cuadroConIntereses(op, filas){
 const pendienteA = (C, k) => { let p = C.length ? (+C[0].pendiente || 0) + (+C[0].capital || 0) : 0; for (const f of C){ if (f.fecha <= k) p = +f.pendiente || 0; else break; } return p; };
 const sumaAnio = (C, a, campo) => C.filter(f => +f.fecha.slice(0, 4) === a).reduce((s, f) => s + (+f[campo] || 0), 0);
 
+// ---------- Aviso al cargar un cierre: pendiente de cada cuadro frente al saldo contable de sus cuentas ----------
+// Devuelve los avisos (texto) de las operaciones en balance cuya diferencia supera 100 € al último mes cerrado.
+export async function avisosCuadros(anio, hasta){
+  const corte = finMes(anio, hasta), out = [];
+  const [ops, cu] = await Promise.all([
+    fz().from("fin_operaciones").select("id,nombre,cuentas").eq("activo", true).eq("en_balance", true),
+    paginar(() => fz().from("fin_cuadros").select("operacion_id,version,fecha,capital,pendiente").order("operacion_id").order("version").order("fecha")),
+  ]);
+  if (ops.error) throw ops.error;
+  const ctas = [...new Set((ops.data || []).flatMap(o => o.cuentas || []))]; if (!ctas.length) return out;
+  const sal = await paginar(() => fz().from("v_cierre_saldos").select("mes,cuenta,tipo,importe").eq("anio", anio).in("cuenta", ctas));
+  const saldo = c => sal.filter(x => x.cuenta === c && (x.tipo === "A" || +x.mes <= hasta)).reduce((a, x) => a + (+x.importe || 0), 0);
+  for (const o of ops.data || []){
+    const C = cuadroVigente(cu.filter(f => f.operacion_id === o.id).map(f => ({ ...f }))); if (!C.length) continue;
+    // Si el cuadro empieza más de un mes después del corte, no se puede comprobar (faltan cuotas intermedias)
+    const d1 = new Date(C[0].fecha + "T00:00:00Z"); d1.setUTCMonth(d1.getUTCMonth() - 1); if (corte < d1.toISOString().slice(0, 10)) continue;
+    const pc = pendienteA(C, corte), cont = -(o.cuentas || []).reduce((a, c) => a + saldo(c), 0), dif = pc - cont;
+    if (Math.abs(dif) > 100) out.push(`⚠ El cuadro de «${o.nombre}» no cuadra con la contabilidad a ${fec(corte)}: pendiente s/ cuadro ${eur(pc)} € y saldo contable ${eur(cont)} € (diferencia ${eur(dif)} €).`);
+  }
+  return out;
+}
+
 // ---------- Carga ----------
 async function cargar(){
   F.loading = true;
