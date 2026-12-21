@@ -45,7 +45,7 @@ export const HIP = [
   { k:"gastos_iva_pct", lab:"Gastos con IVA español", u:"% de las facturas", d:1, como:"Solo facturas: de las facturas (asientos con proveedor o acreedor 40x-41x) de las cuentas de coste de ventas (E) y otros gastos (G), la parte que lleva IVA soportado nacional (472000000). Seguros, tributos, comisiones de exportación y lo que va sin IVA no lo llevan; periodificaciones y regularizaciones no cuentan." },
   { k:"iva_pct", lab:"Tipo de IVA", u:"%", d:0, como:"Tipo general." },
   { k:"dias_cobro", lab:"Días de cobro a clientes", u:"días", d:0, como:"Saldo de clientes (430-435, sin los de dudoso cobro) del último mes / ventas con IVA medias de los tres últimos meses × 30." },
-  { k:"dias_exist", lab:"Días de existencias", u:"días de consumo", d:0, como:"Existencias (grupo 3) del último mes / consumo medio mensual del año × 30. En el presupuesto, existencias = consumo medio mensual del año × días / 30, y las compras del mes = consumo + variación de existencias." },
+  { k:"dias_exist", lab:"Días de existencias", u:"días de consumo", d:0, como:"Existencias (grupo 3) del último mes / consumo medio mensual del año × 30. En el presupuesto, existencias = consumo medio mensual del año × días / 30 (salvo los meses en que la tabla «Existencias» lleve un % o un importe), y las compras del mes = consumo + variación de existencias." },
   { k:"dias_prov", lab:"Días de pago a proveedores", u:"días", d:0, como:"Saldo de proveedores (400-406) / compras con IVA medias de los tres últimos meses × 30." },
   { k:"dias_acr", lab:"Días de pago a acreedores", u:"días", d:0, como:"Saldo de acreedores (41x) / coste de ventas y otros gastos con IVA medios de los tres últimos meses × 30." },
   { k:"personal_iva_pct", lab:"Personal facturado con IVA (ETT)", u:"% del coste de personal", d:1, como:"Facturas con IVA soportado nacional (472000000) en las cuentas de personal (D y F), sobre todo ETT / coste de personal del año (D + F). Ese IVA se suma al pago de personal y se deduce en la liquidación del mes siguiente." },
@@ -239,19 +239,33 @@ export function sugerencias(R){
 }
 const aplicada = (hip, sug, k) => hip && hip[k] != null && hip[k] !== "" ? +hip[k] : sug[k];
 
-// Capex por meses: importe total del año; los meses escritos a mano (capex_mes) mandan y el resto del total se reparte
-// a partes iguales entre los demás meses. Sin total, solo cuentan los meses escritos. (capex = formato antiguo: meses a mano)
-export function capexMeses(hip, i0 = 0){
+// Capex por líneas (una por inversión o proyecto, con su nota). Cada línea: importe total; los meses escritos a mano mandan y
+// el resto del total se reparte a partes iguales entre los demás meses (sin total, solo cuentan los meses escritos).
+// Al presupuesto solo pasa la suma de las líneas. Formato antiguo (capex_total / capex_mes / capex) = una línea sin nota.
+export function capexLineas(hip){
   hip = hip || {};
-  const fijos = {}; const cm = hip.capex_mes || (Array.isArray(hip.capex) ? Object.fromEntries(hip.capex.map((v, i) => [i, v]).filter(([, v]) => +v)) : {});
-  for (const [k, v] of Object.entries(cm)) if (v != null && v !== "" && isFinite(+v)) fijos[+k] = +v;
-  const total = hip.capex_total != null && hip.capex_total !== "" ? +hip.capex_total : null;
-  for (const k of Object.keys(fijos)) if (+k < i0) delete fijos[k];   // rolling forecast: los meses ya cerrados no llevan capex previsto
+  if (Array.isArray(hip.capex_lineas)) return hip.capex_lineas;
+  const cm = hip.capex_mes || (Array.isArray(hip.capex) ? Object.fromEntries(hip.capex.map((v, i) => [i, v]).filter(([, v]) => +v)) : {});
+  const tot = hip.capex_total != null && hip.capex_total !== "" ? +hip.capex_total : null;
+  return tot != null || Object.keys(cm).length ? [{ nota:"", total:tot, mes:cm }] : [];
+}
+function repartoCapex(l, i0){
+  const fijos = {}; for (const [k, v] of Object.entries(l.mes || {})) if (+k >= i0 && v != null && v !== "" && isFinite(+v)) fijos[+k] = +v;   // rolling forecast: los meses cerrados no llevan capex previsto
+  const total = l.total != null && l.total !== "" ? +l.total : null;
   const libres = Array.from({ length:12 }, (_, i) => i).filter(i => i >= i0 && !(i in fijos)), sf = Object.values(fijos).reduce((a, b) => a + b, 0);
   const resto = total == null ? 0 : total - sf, cada = libres.length ? resto / libres.length : 0;
   const meses = Array.from({ length:12 }, (_, i) => i < i0 ? 0 : i in fijos ? fijos[i] : cada);
-  return { meses, fijos, total, resto, aviso: total != null && !libres.length && Math.abs(resto) >= 0.5 ? `Los meses escritos suman ${eur(sf)} € y el total es ${eur(total)} €.` : total != null && resto < -0.5 ? `Los meses escritos (${eur(sf)} €) superan el total (${eur(total)} €): el resto de meses sale en negativo.` : null };
+  return { meses, fijos, total, aviso: total != null && !libres.length && Math.abs(resto) >= 0.5 ? `los meses escritos suman ${eur(sf)} € y el total es ${eur(total)} €.` : total != null && resto < -0.5 ? `los meses escritos (${eur(sf)} €) superan el total (${eur(total)} €): el resto de meses sale en negativo.` : null };
 }
+export function capexMeses(hip, i0 = 0){
+  const lineas = capexLineas(hip).map(l => ({ ...l, ...repartoCapex(l, i0) })), meses = Array(12).fill(0);
+  for (const l of lineas) l.meses.forEach((v, i) => { meses[i] += v; });
+  const av = lineas.map((l, k) => l.aviso ? `${l.nota || `Inversión ${k + 1}`}: ${l.aviso}` : null).filter(Boolean);
+  return { meses, lineas, aviso: av.length ? av.join(" ") : null };
+}
+// Existencias a fin de mes escritas en la tabla «Existencias» (hip.exi_obj = { g:{t,v} para todos los meses, m:{mes:{t,v}} }):
+// t = "p" (% sobre la cifra de negocio del año) o "a" (importe). Manda lo último: el mes sobre «todos los meses». Sin nada, días.
+const exiObjMes = (hip, i) => { const e = (hip && hip.exi_obj) || {}, x = (e.m || {})[i] || e.g; return x && x.v != null && x.v !== "" && isFinite(+x.v) ? x : null; };
 
 // ---------- Motor mensual ----------
 // pyg: { A..K: [12] } con el signo de la cuenta analítica (ingresos +, gastos −), sin J ni L.
@@ -302,6 +316,7 @@ export function motor(R, Y, pyg, hipIn, o = {}){
   let mesLab = "";
   const media3 = (k, x) => { hv[k].push(x); hl[k].push(mesLab); const a = hv[k].slice(-3), l = hl[k].slice(-3); ult[k] = a.map((y, j) => [l[j], y]); return a.reduce((s, y) => s + y, 0) / a.length; };
   const consumoMedio = -L("C").reduce((s, x) => s + (x || 0), 0) / 12;   // existencias objetivo sobre el consumo medio del año
+  const ventasAno = L("A").reduce((s, x) => s + (x || 0), 0);              // o, si se escriben, % sobre la cifra de negocio del año o importe
   let ivaLiqAnt = { apertura:true, total:ivaPend0 };   // lo que se liquida en enero: el IVA pendiente de la apertura
   const meses = []; let cli = cli0, exi = exi0, prov = prov0, acr = acr0, pers = pers0, ivaPend = ivaPend0, isNuevo = 0, caja = caja0, circ = circ0;
   let capexCum = 0, hCum = 0, amCum = 0, baiCum = 0; const P = {};   // PyG acumulada por cuenta de previsión
@@ -313,7 +328,10 @@ export function motor(R, Y, pyg, hipIn, o = {}){
     const ventasIva = A * (1 + nac * iva), rep = A * nac * iva, bCli = media3("v", ventasIva), cliN = bCli * H.dias_cobro / 30;
     f.cobros = ventasIva - (cliN - cli); f.d = { cobA:A, cobIva:rep, cobVar:-(cliN - cli), cliIni:cli, cliFin:cliN }; cli = cliN;
     // Existencias, compras y pagos a proveedores
-    const consumo = -C, exiN = consumoMedio * H.dias_exist / 30, compras = consumo + exiN - exi; exi = exiN;
+    const eo = exiObjMes(hipIn, i), exiN = eo ? (eo.t === "p" ? ventasAno * eo.v / 100 : +eo.v) : consumoMedio * H.dias_exist / 30;
+    const exiTxt = !eo ? `Existencias = consumo medio mensual del año × días de existencias / 30 = ${eur(consumoMedio)} × ${num(H.dias_exist, 0)} / 30 = ${eur(exiN)}`
+      : eo.t === "p" ? `Existencias = ${num(+eo.v, 1)} % de la cifra de negocio del año (${eur(ventasAno)}) = ${eur(exiN)} (escrito en la tabla «Existencias»)` : `Existencias = ${eur(exiN)} (importe escrito en la tabla «Existencias»)`;
+    const consumo = -C, compras = consumo + exiN - exi; exi = exiN;
     const sopC = compras * gc * iva, bProv = media3("cm", compras + sopC), provN = bProv * H.dias_prov / 30;
     f.pagosProv = -(compras + sopC - (provN - prov)); Object.assign(f.d, { prCons:-consumo, prExi:-(compras - consumo), prIva:-sopC, prVar:provN - prov }); prov = provN;
     // Coste de ventas y otros gastos de explotación (acreedores)
@@ -373,7 +391,7 @@ export function motor(R, Y, pyg, hipIn, o = {}){
     for (const [c, v] of Object.entries(P)) s.set(c, (i0 ? S0.get(c) || 0 : 0) + v);   // a mitad de año, el real del año + lo previsto
     // Control: la suma de saldos (debe − haber) tiene que ser cero
     let cuadre = 0; for (const v of s.values()) cuadre += v;
-    meses.push({ i, s, imp, f, J, L:Lm, bai, cuadre, circ, caja, cli, exi, prov, acr, ventasIva, compras: compras + sopC, ext: ext + sopG, bCli, bProv, bAcr, bExi:consumoMedio,
+    meses.push({ i, s, imp, f, J, L:Lm, bai, cuadre, circ, caja, cli, exi, exiTxt, prov, acr, ventasIva, compras: compras + sopC, ext: ext + sopG, bCli, bProv, bAcr, bExi:consumoMedio,
       x:{ mv:{ v:ult.v, cm:ult.cm, ex:ult.ex }, A, nac, iva, gi, gc, gp, consumo, compras, sopC, sopG, sopK, sopP, ext, rep, arrastre, pagoIva, ivaPend, cp, persN:pers, capexCum, hCum, amCum, baiCum, isAcum:isNuevo, intC, circIni:circ - dCirc, dCirc,
         ops:ops.map(o => ({ op:o.op, lp:o.lp, cp:o.cp, tot:o.tot, c12:Math.min(o.tot, venc12(o, i)) })) } });
   }
@@ -393,7 +411,7 @@ export function motor(R, Y, pyg, hipIn, o = {}){
       let cj = 0, ci = 0; for (const [c, v] of sk){ if (ES.caja(c)) cj += v; if (circSet.has(c)) ci -= v; } pre.caja.push(cj); pre.circ.push(ci);
     }
   }
-  return { pre, aperturaRF:!!o.S0, i0, n:meses.length, jl, R, Y, H, sug, capexM, S0, B0, BM, meses, avisos, nombres, circ0, caja0, ops, resAnt, ajOrig, ajBase, cuadre0, aCaja, aCli, aExi, aProv, aAcr, cli0, exi0, prov0, acr0, circSet, P0:{ pers0, ivaPend0, is0 } };
+  return { pre, ventasAno, consumoMedio, aperturaRF:!!o.S0, i0, n:meses.length, jl, R, Y, H, sug, capexM, S0, B0, BM, meses, avisos, nombres, circ0, caja0, ops, resAnt, ajOrig, ajBase, cuadre0, aCaja, aCli, aExi, aProv, aAcr, cli0, exi0, prov0, acr0, circSet, P0:{ pers0, ivaPend0, is0 } };
 }
 
 // ---------- Ratios ----------
@@ -477,8 +495,8 @@ function explicaSaldo(M, c, i){
       `Ventas con IVA del mes = cifra de negocio × (1 + % ventas en España × IVA) = ${eur(x.A)} × (1 + ${num(x.nac * 100, 1)} % × ${num(x.iva * 100, 0)} %)`);
     r.filas = md.filas; r.nota = "Es la cuenta de clientes con más saldo: recoge todo el cambio del saldo de clientes; las demás 430-435 se quedan como en la apertura."; return r; }
   if (c === M.aExi){ const r = ap("saldo de existencias", m.exi, M.exi0);
-    r.formula.unshift(`Existencias = consumo medio mensual del año × días de existencias / 30 = ${eur(m.bExi)} × ${num(H.dias_exist, 0)} / 30 = ${eur(m.exi)}`);
-    r.nota = "Consumo medio mensual = consumos (C) del presupuesto del año / 12. Las compras del mes = consumo + variación de existencias."; return r; }
+    r.formula.unshift(m.exiTxt);
+    r.nota = "Consumo medio mensual = consumos (C) del año / 12. Si en la tabla «Existencias» de las hipótesis se escribe un % o un importe, manda eso. Las compras del mes = consumo + variación de existencias."; return r; }
   if (c === M.aProv){ const md = mediaTxt("cm", "Compras con IVA"); const r = ap("saldo de proveedores", m.prov, M.prov0);
     r.formula = [`Saldo de proveedores = compras con IVA medias de los tres últimos meses × días de pago / 30 = ${eur(md.med)} × ${num(H.dias_prov, 0)} / 30 = ${eur(m.prov)}`,
       `Saldo de la cuenta (haber −) = ${eur(vIni)} − (${eur(m.prov)} − ${eur(M.prov0)}) = ${eur(v)}`];
@@ -606,31 +624,99 @@ function vistaHip(box, ctx, M, R){
     tr.append(el("td",null,x.lab), td, el("td","pto-u", x.u), ts, el("td","pto-como", x.como)); tb.append(tr);
   }
   box.append(w);
-  // Inversiones por meses
-  const CX = capexMeses(hip, M.i0), fijos = CX.fijos;
-  const hx = el("div","pto-capex-h"); hx.append(el("h3","pto-h3","Inversiones (capex), sin IVA"));
-  if (ed && Object.keys(fijos).length){ const b = el("button","btn small","Reparto constante"); b.type = "button"; b.title = "Borra los meses escritos a mano y reparte el total a partes iguales";
-    b.addEventListener("click", () => ctx.guardarHip({ capex_mes:null, capex:null, capex_total: CX.total == null ? CX.meses.reduce((a, c) => a + c, 0) : CX.total })); hx.append(b); }
-  box.append(hx);
-  const w2 = el("div","tblwrap pto-capex-w"), t2 = el("table","tbl pto-capex"); w2.append(t2);
-  const h2 = el("tr"); h2.append(el("th","n cie-acu", M.i0 ? `Total ${MES[M.i0]}-dic` : "Total año")); MES.forEach((m, i) => { if (i >= M.i0) h2.append(el("th","n", m)); }); t2.createTHead().append(h2);
-  const r2 = el("tr");
-  const tdT = el("td","n cie-acu");
-  if (ed){ const it = el("input","pin pin-s"); it.value = CX.total == null ? "" : eur(CX.total); it.placeholder = eur(CX.meses.reduce((a, c) => a + c, 0)) || "0"; it.dataset.k = "capex-total"; it.title = "Importe total del año: lo que no esté escrito a mano en un mes se reparte a partes iguales";
-    it.addEventListener("change", async () => { const n = it.value.trim() === "" ? null : parseNum(it.value); if (Number.isNaN(n)){ toast("Escribe un importe"); return; } await ctx.guardarHip({ capex_total:n, capex:null, capex_mes:fijos }); });
-    tdT.append(it); } else tdT.textContent = eur(CX.meses.reduce((a, c) => a + c, 0));
-  r2.append(tdT);
-  CX.meses.forEach((v, i) => { if (i < M.i0) return; const td = el("td","n"), fijo = i in fijos;
-    if (ed){ const inp = el("input","pin pin-s" + (fijo ? "" : " pto-sug")); inp.value = v ? eur(v) : ""; inp.dataset.k = "capex-" + i;
-      inp.title = fijo ? "Escrito a mano: bórralo para que vuelva al reparto" : "Reparto del total: escribe un importe para fijar este mes";
-      inp.addEventListener("change", async () => { const n = inp.value.trim() === "" ? null : parseNum(inp.value); if (Number.isNaN(n)){ toast("Escribe un importe"); return; }
-        const f2 = { ...fijos }; if (n == null) delete f2[i]; else f2[i] = n; await ctx.guardarHip({ capex_mes:f2, capex:null, capex_total:CX.total }); });
-      td.append(inp); } else td.textContent = eur(v);
-    r2.append(td); });
-  t2.createTBody().append(r2); box.append(w2);
-  if (CX.aviso) box.append(el("p","cie-aviso", CX.aviso));
-  box.append(el("p","hint", "Escribe el total del año y se reparte a partes iguales entre los meses. Si escribes el importe de un mes, ese mes queda fijo (en negro) y el resto del total se reparte entre los demás (en gris); borra el mes para que vuelva al reparto."));
+  tablaCapex(box, ctx, M, R, hip, ed);
+  tablaExi(box, ctx, M, R, hip, ed);
   box.append(el("p","hint", "Las inversiones se pagan en el mes, con IVA (que se recupera en la liquidación). Su amortización no se calcula aparte: la de la cuenta de resultados es la de la pestaña «Amortizaciones y extraordinarios». Los valores en gris son los sugeridos; al escribir otro se guarda y manda ese (bórralo o pulsa «Usar» para volver al sugerido). Los gastos financieros (J) y el impuesto (L) que salen de aquí se llevan a la cuenta de resultados del presupuesto."));
+}
+
+// Inversiones (capex) por líneas: una por proyecto con su nota; todos los meses (los cerrados, con el real y sin editar)
+function tablaCapex(box, ctx, M, R, hip, ed){
+  const i0 = M.i0, CX = capexMeses(hip, i0), LS = capexLineas(hip);
+  const guardarL = ls => ctx.guardarHip({ capex_lineas:ls, capex_total:null, capex_mes:null, capex:null });
+  const copia = () => LS.map(l => ({ nota:l.nota || "", total:l.total ?? null, mes:{ ...(l.mes || {}) } }));
+  const hx = el("div","pto-capex-h"); hx.append(el("h3","pto-h3","Inversiones (capex), sin IVA"));
+  if (ed){ const b = el("button","btn small","+ Añadir inversión"); b.type = "button"; b.title = "Añade una línea de inversión (proyecto) con su nota";
+    b.addEventListener("click", () => guardarL([...copia(), { nota:"", total:null, mes:{} }])); hx.append(b); }
+  box.append(hx);
+  const w = el("div","tblwrap pto-capex-w"), t = el("table","tbl pto-capex"); w.append(t);
+  const h = el("tr"); h.append(el("th",null,"Inversión / proyecto (nota)"), el("th","n cie-acu", i0 ? (i0 === 11 ? "Total dic" : `Total ${MES[i0]}-dic`) : "Total año"));
+  MES.forEach((m, i) => h.append(el("th","n" + (i < i0 ? " pto-mcerr" : ""), `${m}${i < i0 ? " real" : ""}`))); if (ed) h.append(el("th"));
+  t.createTHead().append(h); const tb = t.createTBody();
+  const pin = (v, cls, k, title, fn) => { const x = el("input","pin pin-s" + (cls ? " " + cls : "")); x.value = v == null || Math.abs(v) < 0.5 ? "" : eur(v); x.dataset.k = k; x.title = title;
+    x.addEventListener("change", async () => { const n = x.value.trim() === "" ? null : parseNum(x.value); if (Number.isNaN(n)){ toast("Escribe un importe"); return; } await fn(n); }); return x; };
+  // Real de los meses cerrados (rolling forecast): variación del inmovilizado bruto (20-23)
+  if (i0){ const tr = el("tr","pto-mcerr"), re = Array(12).fill(0);
+    for (const [c, a] of R.B.acu) if (/^2[0-3]/.test(c)) for (let k = 1; k <= i0; k++) re[k - 1] += a[k] - a[k - 1];
+    const tl = el("td",null,"Real (inmovilizado 20-23)"); tl.title = "Real de los meses cerrados: variación del inmovilizado bruto (cuentas 20-23); incluye altas y bajas"; tr.append(tl, el("td","n cie-acu", ""));
+    re.forEach((v, i) => tr.append(el("td","n", i < i0 ? eur(v) : ""))); if (ed) tr.append(el("td")); tb.append(tr); }
+  CX.lineas.forEach((l, k) => {
+    const tr = el("tr"), tn = el("td","pto-capex-nota");
+    if (ed){ const it = el("input","pin-t"); it.value = l.nota || ""; it.placeholder = "Proyecto o nota…"; it.dataset.k = "capex-nota-" + k;
+      it.addEventListener("change", () => { const ls = copia(); ls[k].nota = it.value.trim(); guardarL(ls); }); tn.append(it); }
+    else tn.textContent = l.nota || `Inversión ${k + 1}`;
+    tn.title = l.nota || ""; tr.append(tn);
+    const tt = el("td","n cie-acu"), sum = l.meses.reduce((a, c) => a + c, 0);
+    if (ed){ const x = pin(l.total, null, `capex-total-${k}`, "Importe total: lo que no esté escrito a mano en un mes se reparte a partes iguales entre los meses que faltan", n => { const ls = copia(); ls[k].total = n; return guardarL(ls); }); x.placeholder = eur(sum) || "0"; tt.append(x); }
+    else tt.textContent = eur(sum);
+    tr.append(tt);
+    l.meses.forEach((v, i) => { const td = el("td","n" + (i < i0 ? " pto-mcerr" : ""));
+      if (i >= i0 && ed){ const fijo = i in l.fijos;
+        td.append(pin(v, fijo ? null : "pto-sug", `capex-${k}-${i}`, fijo ? "Escrito a mano: bórralo para que vuelva al reparto" : "Reparto del total: escribe un importe para fijar este mes", n => { const ls = copia(); if (n == null) delete ls[k].mes[i]; else ls[k].mes[i] = n; return guardarL(ls); })); }
+      else if (i >= i0) td.textContent = eur(v);
+      tr.append(td); });
+    if (ed){ const ta = el("td","pto-capex-acc");
+      if (Object.keys(l.fijos).length){ const b = el("button","btn small","↺"); b.type = "button"; b.title = "Reparto constante: borra los meses escritos a mano y reparte el total a partes iguales";
+        b.addEventListener("click", () => { const ls = copia(); ls[k].total = l.total == null ? sum : l.total; ls[k].mes = {}; guardarL(ls); }); ta.append(b); }
+      const bx = el("button","btn small","×"); bx.type = "button"; bx.title = "Quitar esta inversión";
+      bx.addEventListener("click", () => { const ls = copia(); ls.splice(k, 1); guardarL(ls); }); ta.append(bx); tr.append(ta); }
+    tb.append(tr);
+  });
+  if (!CX.lineas.length){ const tr = el("tr"), td = el("td","pto-vacio", ed ? "Sin inversiones previstas: pulsa «+ Añadir inversión»." : "Sin inversiones previstas."); td.colSpan = 14 + (ed ? 1 : 0); tr.append(td); tb.append(tr); }
+  if (CX.lineas.length > 1 || i0){ const tr = el("tr","wk"); tr.append(el("td",null,"Total inversiones previstas"), el("td","n cie-acu", eur(CX.meses.reduce((a, c) => a + c, 0)) || "0"));
+    CX.meses.forEach((v, i) => tr.append(el("td","n", i < i0 ? "" : eur(v)))); if (ed) tr.append(el("td")); tb.append(tr); }
+  box.append(w);
+  if (CX.aviso) box.append(el("p","cie-aviso", CX.aviso));
+  box.append(el("p","hint", `Una línea por inversión o proyecto, con su nota (al ${i0 ? "rolling forecast" : "presupuesto"} solo pasa el total). Escribe el total de la línea y se reparte a partes iguales entre los meses${i0 ? " que faltan" : ""}; si escribes el importe de un mes, queda fijo (en negro) y el resto del total se reparte entre los demás (en gris); borra el mes para que vuelva al reparto.${i0 ? " Los meses cerrados muestran el real y no se pueden cambiar." : ""}`));
+}
+// Existencias a fin de mes: por defecto con los días de existencias; se puede escribir un % sobre la cifra de negocio del año
+// o un importe, para todos los meses o mes a mes (manda lo último). Los meses cerrados muestran el real.
+function tablaExi(box, ctx, M, R, hip, ed){
+  const i0 = M.i0, VA = M.ventasAno, e = hip.exi_obj || {}, mO = e.m || {}, hayAlgo = !!(e.g || Object.keys(mO).length);
+  const guardarE = o => ctx.guardarHip({ exi_obj: o && (o.g || Object.keys(o.m || {}).length) ? o : null });
+  const hx = el("div","pto-capex-h"); hx.append(el("h3","pto-h3","Existencias a fin de mes"));
+  if (ed && hayAlgo){ const b = el("button","btn small","Volver a los días"); b.type = "button"; b.title = "Borra lo escrito y calcula las existencias con los días de existencias de las hipótesis";
+    b.addEventListener("click", () => guardarE(null)); hx.append(b); }
+  box.append(hx);
+  const val = Array(12).fill(null);
+  for (let k = 1; k <= i0; k++){ let s2 = 0; for (const [c, a] of R.B.acu) if (ES.exi(c)) s2 += a[k]; val[k - 1] = s2; }
+  for (const m of M.meses) val[m.i] = m.exi;
+  const w = el("div","tblwrap pto-capex-w"), t = el("table","tbl pto-capex"); w.append(t);
+  const h = el("tr"); h.append(el("th",null,""), el("th","n cie-acu", "Todos los meses"));
+  MES.forEach((m, i) => h.append(el("th","n" + (i < i0 ? " pto-mcerr" : ""), `${m}${i < i0 ? " real" : ""}`)));
+  t.createTHead().append(h); const tb = t.createTBody();
+  const fila = (tipo, lab, tit, fmt, conv) => {
+    const tr = el("tr"), tl = el("td",null,lab); tl.title = tit; tr.append(tl);
+    const tg = el("td","n cie-acu");
+    if (ed){ const x = el("input","pin pin-s" + (e.g && e.g.t === tipo ? "" : " pto-sug")); x.value = e.g && e.g.t === tipo ? fmt(+e.g.v) : ""; x.dataset.k = `exi-g-${tipo}`;
+      x.title = "Para todos los meses que faltan (borra lo escrito en cada mes)";
+      x.addEventListener("change", async () => { const n = x.value.trim() === "" ? null : parseNum(x.value); if (Number.isNaN(n)){ toast("Escribe un número"); return; } await guardarE(n == null ? { m:{} } : { g:{ t:tipo, v:n }, m:{} }); });
+      tg.append(x); }
+    else if (e.g && e.g.t === tipo) tg.textContent = fmt(+e.g.v);
+    tr.append(tg);
+    for (let i = 0; i < 12; i++){ const td = el("td","n" + (i < i0 ? " pto-mcerr" : "")), v = val[i] == null ? null : conv(val[i]);
+      if (i >= i0 && ed){ const propio = mO[i] && mO[i].t === tipo, x = el("input","pin pin-s" + (propio ? "" : " pto-sug")); x.value = v == null ? "" : fmt(v); x.dataset.k = `exi-${tipo}-${i}`;
+        x.title = propio ? "Escrito en este mes: bórralo para que vuelva a «Todos los meses» o a los días" : "Calculado: escribe otro valor para fijar este mes";
+        x.addEventListener("change", async () => { const n = x.value.trim() === "" ? null : parseNum(x.value); if (Number.isNaN(n)){ toast("Escribe un número"); return; }
+          const m2 = { ...mO }; if (n == null) delete m2[i]; else m2[i] = { t:tipo, v:n }; await guardarE({ ...e, m:m2 }); });
+        td.append(x); }
+      else td.textContent = v == null ? "" : fmt(v);
+      tr.append(td); }
+    tb.append(tr);
+  };
+  fila("p", "% s/ cifra de negocio del año", `Cifra de negocio del año: ${eur(VA)} €`, v => num(v, 1), v => VA ? v / VA * 100 : null);
+  fila("a", "Existencias (€)", "Saldo de existencias (grupo 3) a fin de mes", v => eur(v), v => v);
+  box.append(w);
+  box.append(el("p","hint", `Sin escribir nada, existencias = consumo medio mensual del año × días de existencias / 30 (hipótesis de arriba). Puedes escribir un % sobre la cifra de negocio del año o un importe, en «Todos los meses» o en un mes concreto: manda lo último que escribas (lo escrito en un mes, sobre «Todos los meses»; escribir en «Todos los meses» borra lo de cada mes). En gris, lo calculado.${i0 ? " Los meses cerrados muestran el real." : ""}`));
 }
 
 // Detalle de una sugerencia: fórmula con los importes y tablas con los datos reales de los que sale
@@ -768,7 +854,7 @@ function vistaTes(box, M, Y, R, nodos){
     "cob|v": j => { const m = mm(j), d = m.f.d, md = med("v", "Ventas con IVA", j); return { formula:[`Saldo de clientes a fin de mes = ventas con IVA medias de 3 meses × días de cobro / 30 = ${eur(md.t)} × ${dd(H.dias_cobro)} / 30 = ${eur(d.cliFin)}`, saldoTxt("clientes", d.cliIni, d.cliFin, -1)], filas:md.filas }; },
     "cob|s": j => { const md = med("v", "Ventas con IVA", j); return { formula:[`Ventas con IVA medias de 3 meses × días de cobro / 30 = ${eur(md.t)} × ${dd(H.dias_cobro)} / 30 = ${eur(mm(j).f.d.cliFin)}`], filas:md.filas }; },
     "pro|c": j => ({ formula:[`Consumos (C) del presupuesto en ${ML(j)} = ${eur(-mm(j).x.consumo)}`] }),
-    "pro|e": j => { const m = mm(j), ini = j ? mm(j - 1).exi : M.exi0; return { formula:[`Existencias a fin de mes = consumo medio mensual del año × días de existencias / 30 = ${eur(m.bExi)} × ${dd(H.dias_exist)} / 30 = ${eur(m.exi)}`, `Compras − consumo = −(existencias finales − iniciales) = −(${eur(m.exi)} − ${eur(ini)}) = ${eur(-(m.exi - ini))}`] }; },
+    "pro|e": j => { const m = mm(j), ini = j ? mm(j - 1).exi : M.exi0; return { formula:[m.exiTxt.replace("Existencias =", "Existencias a fin de mes ="), `Compras − consumo = −(existencias finales − iniciales) = −(${eur(m.exi)} − ${eur(ini)}) = ${eur(-(m.exi - ini))}`] }; },
     "pro|i": j => { const x = mm(j).x; return { formula:[`IVA soportado = compras × % de compras con IVA × IVA = ${eur(x.compras)} × ${dd(x.gc * 100, 1)} % × ${dd(x.iva * 100)} % = ${eur(x.sopC)}`, `Compras = consumo + variación de existencias = ${eur(x.consumo)} + ${eur(x.compras - x.consumo)} = ${eur(x.compras)}`] }; },
     "pro|v": j => { const m = mm(j), ini = m.prov - m.f.d.prVar, md = med("cm", "Compras con IVA", j); return { formula:[`Saldo de proveedores a fin de mes = compras con IVA medias de 3 meses × días de pago / 30 = ${eur(md.t)} × ${dd(H.dias_prov)} / 30 = ${eur(m.prov)}`, saldoTxt("proveedores", ini, m.prov, 1)], filas:md.filas }; },
     "acr|i": j => { const x = mm(j).x; return { formula:[`IVA soportado = (coste de ventas + otros gastos) × % de gastos con IVA × IVA = ${eur(x.ext)} × ${dd(x.gi * 100, 1)} % × ${dd(x.iva * 100)} % = ${eur(x.sopG)}`] }; },
