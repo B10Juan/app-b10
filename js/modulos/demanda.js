@@ -415,16 +415,19 @@ function ranking(box, D, P, est, R){
   const L = D[g].filter(x => x.a || x.b).sort((x, y) => y.a - x.a || y.b - x.b);
   const card = el("div","card dem-card dem-rank"); box.append(card);
   const hd = el("div","dem-ch"), ht = el("div");
-  ht.append(el("h3",null,"Ranking"), el("p","dem-sub", (g === "cliente" ? `Los 15 clientes con más ${UDS() ? "unidades" : "pedidos"} en el periodo` : `${UDS() ? "Unidades" : "Pedidos"} por ${minus(col)} · ${L.length} registros`)));
+  ht.append(el("h3",null,"Ranking"), el("p","dem-sub", (g === "cliente" ? `Los 15 clientes con más ${UDS() ? "unidades" : "pedidos"} en el periodo` : `${UDS() ? "Unidades" : "Pedidos"} por ${minus(col)} · ${L.length} registros · % s/ total: peso sobre el total del ranking`)));
   const sg = el("div","seg dem-seg"); for (const [k, t] of GRUPOS){ const b = el("button",null,t); b.type = "button"; b.setAttribute("aria-pressed", String(k === S.grp)); b.addEventListener("click", () => { S.grp = k; render(); }); sg.append(b); }
   const ex = el("button","btn small","Exportar a Excel"); ex.type = "button";
   hd.append(ht, sg, ex); card.append(hd);
   const max = g === "cliente" ? 15 : 10, id = "rk|" + g, todo = g !== "cliente" && S.verTodo.has(id), vis = todo ? L : L.slice(0, max);
   const tope = Math.max(1, ...vis.map(x => Math.max(x.a, x.b)));
   const nuevos = new Set(R.nuevos || []), recup = new Set(R.recuperados || []);
+  // Peso de cada fila sobre el total del ranking (periodo y año anterior)
+  const TA = L.reduce((s, x) => s + x.a, 0), TB = L.reduce((s, x) => s + x.b, 0);
+  const peso = (a, b) => [el("td","n dem-cur", TA ? pctf(a / TA) : "—"), el("td","n dem-ant", TB ? pctf(b / TB) : "—")];
   const t = el("table","tbl dem-tbl dem-rk"), hr = el("tr"); hr.append(el("th",null, g === "familia" ? "Familia / producto" : col));
   if (g === "cliente") hr.append(el("th",null,"Estado"));
-  hr.append(el("th","dem-barh"), el("th","n", UDS() ? "Unidades" : "Pedidos"), el("th","n","Año ant."), el("th","n", UDS() ? "Dif." : "Dif. €"), el("th","n","Var. %")); t.createTHead().append(hr);
+  hr.append(el("th","dem-barh"), el("th","n", UDS() ? "Unidades" : "Pedidos"), el("th","n","Año ant."), el("th","n", UDS() ? "Dif." : "Dif. €"), el("th","n","Var. %"), el("th","n","% s/ total"), el("th","n","% año ant.")); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
   for (const x of vis){
     const lab = etiqueta(g, x.clave, x.nombre) + (g === "cliente" ? ` (${x.clave})` : ""), d = x.a - x.b, v = varf(x.a, x.b);
@@ -437,7 +440,7 @@ function ranking(box, D, P, est, R){
     const bc = el("td","dem-bar"), tr0 = el("span","trk"), f = el("i"); f.style.width = Math.max(0, x.a / tope * 100) + "%"; tr0.append(f);
     if (x.b > 0){ const mk = el("b"); mk.style.left = Math.min(100, x.b / tope * 100) + "%"; mk.title = "Año anterior"; tr0.append(mk); }
     bc.append(tr0);
-    tr.append(bc, el("td","n dem-cur", vT(x.a)), el("td","n dem-ant", vT(x.b)), el("td","n " + clsV(d), (d > 0 ? "+" : "") + vT(d)), el("td","n " + clsV(v), v == null ? "—" : varTxt(v)));
+    tr.append(bc, el("td","n dem-cur", vT(x.a)), el("td","n dem-ant", vT(x.b)), el("td","n " + clsV(d), (d > 0 ? "+" : "") + vT(d)), el("td","n " + clsV(v), v == null ? "—" : varTxt(v)), ...peso(x.a, x.b));
     tr.addEventListener("click", () => detalle(fk, x.clave, lab));
     tb.append(tr);
     // productos de la familia (desplegados)
@@ -448,7 +451,7 @@ function ranking(box, D, P, est, R){
         const bcp = el("td","dem-bar"), tp = el("span","trk"), fp = el("i"); fp.style.width = Math.max(0, y.a / tope * 100) + "%"; tp.append(fp);
         if (y.b > 0){ const mk = el("b"); mk.style.left = Math.min(100, y.b / tope * 100) + "%"; tp.append(mk); }
         bcp.append(tp);
-        trp.append(el("td","dem-nom", ly), bcp, el("td","n dem-cur", vT(y.a)), el("td","n dem-ant", vT(y.b)), el("td","n " + clsV(dy), (dy > 0 ? "+" : "") + vT(dy)), el("td","n " + clsV(vy), vy == null ? "—" : varTxt(vy)));
+        trp.append(el("td","dem-nom", ly), bcp, el("td","n dem-cur", vT(y.a)), el("td","n dem-ant", vT(y.b)), el("td","n " + clsV(dy), (dy > 0 ? "+" : "") + vT(dy)), el("td","n " + clsV(vy), vy == null ? "—" : varTxt(vy)), ...peso(y.a, y.b));
         trp.addEventListener("click", () => detalle("producto", y.clave, `${ly} (${lab})`, { familia:[x.clave] }));
         tb.append(trp);
       }
