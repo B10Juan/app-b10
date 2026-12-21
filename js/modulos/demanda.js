@@ -78,12 +78,14 @@ function limpiarCache(){ C.clear(); INFO = null; }
 async function cargarInfo(){
   infoLoading = true;
   try{
-    const [i, c, ad] = await Promise.all([
+    const [i, c, ad, cg] = await Promise.all([
       rpc("demanda_info", {}),
       sb.schema("core").from("cargas").select("tipo,fichero,periodo,cargado_en,fecha_datos").in("tipo",["pedidos_venta","cartera"]).order("cargado_en",{ ascending:false }).limit(20),
       sb.schema("comercial").from("agentes_delegado").select("agente,delegado"),
+      sb.schema("comercial").from("clientes_grupos").select("cliente_id,principal"),
     ]);
     INFO = { anios:i.map(x => x.anio), cargas:c.data || [] };
+    CTAS = new Map(); for (const x of (cg && !cg.error ? cg.data || [] : [])) if (x.principal) CTAS.set(x.principal, (CTAS.get(x.principal) || 0) + 1);
     DAPP = new Map((ad && !ad.error ? ad.data || [] : []).map(x => [x.agente, x.delegado]));
     INFO.hasta = i.length ? i[i.length - 1].hasta : null; INFO.desde = i.length ? i[0].desde : null;
   } catch(e){ console.error(e); toast("No se han podido leer los datos de la demanda."); INFO = { anios:[], cargas:[], error:errTxt(e) }; }
@@ -104,9 +106,11 @@ function opcionesDim(dim){
 }
 const etiqueta = (k, v, nombre) => {
   if (v === "" || v == null) return k === "grupo" || k === "agente" ? "(sin agente)" : k === "tipo_cliente" ? "(sin grupo)" : k === "familia" ? "(sin familia)" : k === "uen" ? "(sin UEN)" : k === "pais" ? "(sin país)" : k === "zona_comercial" ? "(sin zona)" : k === "delegado_app" ? "(sin delegado APP)" : "(sin dato)";
-  return nombre || v;
+  return (nombre || v) + (k === "cliente" && CTAS.get(v) > 1 ? ` · ${CTAS.get(v)} cuentas` : "");
 };
 const NOMBRES = new Map();
+// Clientes con varias cuentas agrupadas (Maestro datos › Clientes agrupados, migración 91): cuenta principal → nº de cuentas
+let CTAS = new Map();
 const minus = t => t.toLowerCase().replace(/\bapp\b/, "APP");   // «delegado APP»
 // Delegado APP de cada agente agrupado (comercial.agentes_delegado, migración 78); clave = nombre del agente en mayúsculas
 let DAPP = new Map();
@@ -835,6 +839,26 @@ async function detalle(fk, clave, lab, extra, opt){
     if (parcial) cuerpo.append(el("p","hint", `* Mes en curso: comparado con el mismo tramo de días de ${Yp} (hasta el día ${+U.slice(8,10)}).`));
   };
   pintar();
+  if (fk === "cliente" && CTAS.get(clave) > 1) cuentasAgrupadas(dlg, clave);
+}
+
+// Detalle de un cliente con varias cuentas: compras de cada cuenta por año
+async function cuentasAgrupadas(dlg, principal){
+  const box = el("div","card dem-card"); box.append(el("h3","cie-h3","Cuentas agrupadas de este cliente"), el("p","dem-sub","Pedidos de cada cuenta de AX por año (Comercial › Maestro datos › Clientes agrupados). Arriba, la suma de todas."));
+  dlg.append(box);
+  const r = await sb.schema("comercial").rpc("demanda_cuentas", { principal });
+  if (r.error){ box.append(el("p","err-msg","No se han podido leer las cuentas: " + errTxt(r.error))); return; }
+  const rows = r.data || [], anios = [...new Set(rows.map(x => +x.anio))].sort(), C = new Map();
+  for (const x of rows){ if (!C.has(x.cliente_id)) C.set(x.cliente_id, { id:x.cliente_id, nom:x.nombre, pri:x.primera, ult:x.ultima, v:{} });
+    const o = C.get(x.cliente_id); o.v[x.anio] = +x.importe; if (x.primera && (!o.pri || x.primera < o.pri)) o.pri = x.primera; if (x.ultima && (!o.ult || x.ultima > o.ult)) o.ult = x.ultima; }
+  const t = el("table","tbl cie-tbl cie-estrecha"), h = el("tr");
+  for (const x of ["Cuenta","Nombre","Primera compra","Última compra", ...anios.map(String)]) h.append(el("th", /^\d{4}$/.test(x) || /compra/.test(x) ? "n" : null, x));
+  t.createTHead().append(h); const tb = el("tbody"); t.append(tb);
+  for (const o of [...C.values()].sort((a, b) => String(b.ult || "").localeCompare(String(a.ult || "")))){
+    const tr = el("tr"); tr.append(el("td",null, o.id + (o.id === principal ? " (principal)" : "")), el("td",null, o.nom || ""), el("td","n", fec(o.pri)), el("td","n", fec(o.ult)));
+    for (const a of anios) tr.append(el("td","n", o.v[a] ? eur(o.v[a]) : "")); tb.append(tr);
+  }
+  const w = el("div","tblwrap cie-wrap"); w.append(t); box.append(w);
 }
 // Tabla con el formato de Cierres: meses en columnas; año, año anterior y variaciones en € y %
 // ---------- Gráfico de los comparativos: mensual (barras) y acumulado (líneas) en dos paneles con los mismos meses ----------
