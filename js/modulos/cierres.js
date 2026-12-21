@@ -235,6 +235,24 @@ const eurK = v => (eur(v) || "0") + " €";
 const kpi = (t, v, s, cls) => { const d = el("div","kpi" + (cls ? " " + cls : "")); d.append(el("small",null,t), el("b",null,v)); if (s){ const x = el("span","delta" + (s.c ? " " + s.c : ""), s.t || s); d.append(x); } return d; };
 const deltaTxt = (a, b, txt) => { const v = varf(a, b); return v == null ? { t:txt || "" } : { t:`${v > 0 ? "+" : ""}${pctf(v)} ${txt || ""}`.trim(), c: v > 0 ? "up" : v < 0 ? "down" : "" }; };
 
+// «i» de información junto al título de la cabecera: sustituye al subtítulo y guarda los textos de ayuda
+function infoTitulo(app, sub){
+  const brand = app.querySelector("header.top .brand"), h1 = brand && brand.querySelector("h1"), box = el("div","cie-infobox");
+  if (!h1) return box;
+  const p = brand.querySelector(":scope > p"); if (p) p.remove();
+  if (sub) box.append(el("p", null, sub));
+  const b = el("button","cie-info","i"); b.type = "button"; b.title = "Información de esta pantalla"; b.setAttribute("aria-expanded", String(!!C.info));
+  box.hidden = !C.info;
+  const cerrar = () => { C.info = false; box.hidden = true; b.setAttribute("aria-expanded","false"); };
+  b.addEventListener("click", e => { e.stopPropagation(); C.info = !C.info; box.hidden = !C.info; b.setAttribute("aria-expanded", String(C.info)); });
+  box.addEventListener("click", e => e.stopPropagation());
+  if (!infoTitulo.ok){ infoTitulo.ok = true;
+    document.addEventListener("click", () => { if (C.info){ C.info = false; document.querySelectorAll(".cie-infobox").forEach(x => { x.hidden = true; }); document.querySelectorAll(".cie-info").forEach(x => x.setAttribute("aria-expanded","false")); } });
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && C.info){ C.info = false; document.querySelectorAll(".cie-infobox").forEach(x => { x.hidden = true; }); } }); }
+  h1.append(b); brand.classList.add("cie-brand"); brand.append(box);
+  return box;
+}
+
 // ---------- Pantalla ----------
 export function renderCierres(app, modo = "internos"){
   const M = MODOS[modo] || MODOS.internos, TABS = M.tabs;
@@ -242,6 +260,8 @@ export function renderCierres(app, modo = "internos"){
   C.tab = C.tabM[modo]; C.modo = modo;
   document.title = M.titulo;
   cabecera(app, M.titulo, M.sub, { txt:"Finanzas" }, "cierres");
+  // Explicación y datos del fichero: tras una «i» junto al título (se abre y se cierra pinchando; Esc o clic fuera la cierra)
+  const info = infoTitulo(app, M.sub);
   const box = el("div","pad cie"); box.style.paddingBottom = "32px"; app.append(box);
   if (!C.cargas){ if (!C.loading) cargarCargas(); box.append(el("div","card empty","Cargando…")); return; }
   if (!C.cargas.length){
@@ -264,7 +284,7 @@ export function renderCierres(app, modo = "internos"){
   const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, `Cierre ${Y} ${(TABS.find(t => t[0] === C.tab) || [])[1]} ${MESES[H - 1]}`)); acc.append(ex);
   if (modo === "oficiales"){ const pd = el("button","btn","Exportar a PDF"); pd.type = "button"; pd.addEventListener("click", () => dlgPdf(Y, H)); acc.append(pd); }
   ctl.append(acc); box.append(ctl);
-  if (cY) box.append(el("p","hint", `Datos del fichero «${cY.fichero || "Cierre " + Y}» (hoja Combinar1), cargado el ${fec((cY.cargado_en || "").slice(0,10))}: ${(+cY.filas || 0).toLocaleString("es-ES")} apuntes, último mes cerrado: ${MESES_L[HC - 1]}${HC < 12 ? " (los meses posteriores no se muestran hasta que se marquen como cerrados en «Años…»)" : ""}. ${carga(Y - 1) ? `Se compara con ${Y - 1}.` : `No hay datos de ${Y - 1} para comparar: carga «Cierre ${Y - 1}.xlsx».`}`));
+  if (cY) info.append(el("p", null, `Datos del fichero «${cY.fichero || "Cierre " + Y}» (hoja Combinar1), cargado el ${fec((cY.cargado_en || "").slice(0,10))}: ${(+cY.filas || 0).toLocaleString("es-ES")} apuntes, último mes cerrado: ${MESES_L[HC - 1]}${HC < 12 ? " (los meses posteriores no se muestran hasta que se marquen como cerrados en «Años…»)" : ""}. ${carga(Y - 1) ? `Se compara con ${Y - 1}.` : `No hay datos de ${Y - 1} para comparar: carga «Cierre ${Y - 1}.xlsx».`}`));
 
   const tabs = el("nav","tabs");
   for (const [k, t] of TABS){ const a = el("a",null,t); a.href = "#" + M.ruta; if (C.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); C.tabM[modo] = k; render(); }); tabs.append(a); }
