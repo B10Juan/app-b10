@@ -2127,3 +2127,13 @@ dialog .fin-f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items
 .cie-dlg .cie-tbl.cie-rfo{table-layout:auto}
 .cie-dlg .cie-tbl.cie-rfo th:first-child{width:auto}
 .cie-dlg .cie-tbl.cie-rfo td:first-child{min-width:260px}
+
+/* Cierres: botón «Ampliar» de las tablas grandes y tabla a pantalla completa */
+.cie-tblbox{margin-bottom:4px}
+.cie-tblbar{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:0 0 6px}
+.cie-tblbox.cie-full{position:fixed;inset:0;z-index:950;background:var(--bg,#f4f2ee);padding:14px 18px;display:flex;flex-direction:column}
+.cie-tblbox.cie-full .cie-tblbar{justify-content:space-between}
+.cie-tblbox.cie-full .cie-tbltit{font-size:15px}
+.cie-tblbox.cie-full .cie-wrap{max-height:none;flex:1;min-height:0}
+body:has(.cie-full){overflow:hidden}
+.cie-tblbox.cie-full .cie-tblacc{display:flex;gap:8px;margin-left:auto}

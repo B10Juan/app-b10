@@ -117,6 +117,7 @@ const abrev = t => String(t || "").replace(/\bempresas\b/gi, "emp.").replace(/\b
 // ---------- Árbol plegable ----------
 // filas: { key, niv, lab, vals[], cls, fmt:"pct", click, nota } · los grupos se pliegan; abierto por defecto si niv < defNiv
 const abierto = (key, niv, defNiv) => C.ab.has(key) ? C.ab.get(key) : niv < defNiv;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && C.full && !document.querySelector("dialog[open]")){ C.full = null; render(); } });
 function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
   if (titulo) box.append(el("h3","cie-h3", titulo));
   const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl" + (opts.cls ? " " + opts.cls : "") + (cols.length <= 6 && !/cie-estrecha/.test(opts.cls || "") ? " cie-estrecha" : "")); w.append(t); // tablas de pocas columnas: ajustadas a la izquierda
@@ -163,7 +164,23 @@ function tablaArbol(box, titulo, cols, filas, defNiv, opts = {}){
     tb.append(tr);
     if (hijos && !ab) oculto = niv;
   });
-  box.append(w);
+  // Botón para ampliar la tabla a toda la pantalla (solo la tabla; Esc o «Reducir» vuelve). Se mantiene al desplegar o cambiar filtros.
+  const grande = cols.length > 6 && !box.closest("dialog");
+  if (grande){
+    const kF = `${C.tab}|${opts.tab || titulo || opts.lab0 || ""}`, full = C.full === kF;
+    const caja = el("div","cie-tblbox" + (full ? " cie-full" : "")), bar = el("div","cie-tblbar");
+    if (full){
+      bar.append(el("strong","cie-tbltit", titulo || opts.lab0 || ""));
+      // Desplegar / Agrupar todo de la pestaña, también a pantalla completa
+      const acc = el("div","cie-tblacc");
+      for (const tx of ["Desplegar todo","Agrupar todo"]){ const o = [...box.querySelectorAll(".acc button")].find(x => x.textContent === tx); if (!o) continue;
+        const x = el("button","btn small", tx); x.type = "button"; x.addEventListener("click", () => o.click()); acc.append(x); }
+      bar.append(acc);
+    }
+    const b = el("button","btn small cie-ampliar", full ? "Reducir ✕" : "Ampliar ⤢"); b.type = "button"; b.title = full ? "Volver a la vista normal (Esc)" : "Ver solo esta tabla a pantalla completa";
+    b.addEventListener("click", () => { C.full = full ? null : kF; render(); }); bar.append(b);
+    caja.append(bar, w); box.append(caja);
+  } else box.append(w);
   return t;
 }
 // Al desplegar o agrupar una fila la tabla se vuelve a pintar: se conserva el desplazamiento (de la tabla y de la página)
