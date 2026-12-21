@@ -14,8 +14,9 @@ import { el, toast } from "../util.js";
 import { calcColumna, PYG_GRUPOS, suma, MESES, MESES_L } from "./cierres_calc.js";
 import { pygDePresupuesto, listaPresupuestos } from "./presupuestos.js";
 import { cuadroConIntereses } from "./financiacion.js";
+import { tabBalanceRF, motorRF } from "./pto_balance.js";
 
-const R = { hipOculta:(() => { try { return !!localStorage.getItem("rfHipOculta"); } catch(e){ return false; } })(), abH:new Set(), fin:null, modo:"ppto", sel:new Map(), lista:null, listaErr:null, listaCargando:false, ppto:new Map(), dat:new Map(), datCargado:new Set(), datCargando:new Set(), datErr:false };
+const R = { ver:(() => { try { return localStorage.getItem("rfVer") || "pyg"; } catch(e){ return "pyg"; } })(), snap:new Map(), hipOculta:(() => { try { return !!localStorage.getItem("rfHipOculta"); } catch(e){ return false; } })(), abH:new Set(), fin:null, modo:"ppto", sel:new Map(), lista:null, listaErr:null, listaCargando:false, ppto:new Map(), dat:new Map(), datCargado:new Set(), datCargando:new Set(), datErr:false };
 const fz = () => sb.schema("finanzas");
 const LET = PYG_GRUPOS.map(g => g[0]), GN = L => PYG_GRUPOS.find(g => g[0] === L);
 const ING = new Set(["A","B","H"]), CONSIGNO = new Set(["J","K"]);
@@ -257,7 +258,8 @@ export function tabRF(box, Y, H, ctx){
   sp.value = id; sp.disabled = !ptos.length; sp.addEventListener("change", () => { R.sel.set(Y, +sp.value); render(); });
   ctl.append(fld("Presupuesto", sp));
   const fi = fld("Venta del inmueble", seg([[true,"Incluida"],[false,"Excluida"]], C.inm, v => { C.inm = v; render(); })); fi.classList.add("cie-inm"); fi.classList.toggle("off", !C.inm); ctl.append(fi);
-  const acc = el("div","acc"); const defNiv = botonesPlegar(acc, "rf", 0); ctl.append(acc); box.append(ctl);
+  ctl.prepend(fld("Ver", seg([["pyg","Cuenta de resultados"],["bal","Balance y tesorería"]], R.ver, v => { R.ver = v; try { localStorage.setItem("rfVer", v); } catch(e){} render(); })));
+  const acc = el("div","acc"); const defNiv = R.ver === "pyg" ? botonesPlegar(acc, "rf", 0) : 0; ctl.append(acc); box.append(ctl);
 
   if (H >= 12){ box.append(el("div","card empty", `El año ${Y} está cerrado hasta diciembre: no queda ningún mes por prever. Elige un mes anterior en «Hasta el mes de» para ver la previsión desde ese mes.`)); }
   if (pp && pp.error) box.append(el("p","cie-aviso","No se ha podido leer el presupuesto elegido."));
@@ -266,6 +268,17 @@ export function tabRF(box, Y, H, ctx){
 
   const S = sugerencias(P, H, B, R.modo === "real" && H < 12 ? finSugerido(ctx, Y, H, P) : null), M = motor(ctx, Y, H, P, B, S, d), F = M.F, X = combinada(Y, H, P, M);
   if (R.modo === "real" && S.J && S.J.sinCuadros) box.append(el("p","cie-aviso","Financieros: no se han encontrado préstamos en Financiación; los financieros previstos salen solo del % sobre la deuda."));
+  // Cuenta de resultados del rolling forecast por meses (0..11) para el balance; su balance previsto a 31/12 se guarda para
+  // que Presupuestos y Proyecciones lo puedan usar como apertura (eligiendo el rolling forecast)
+  const pygRF = {}; for (const L of LET){ const a = X.m.get("G|" + GN(L)) || z13(); pygRF[L] = Array.from({ length:12 }, (_, i) => a[i + 1] || 0); }
+  const guardarHip = patch => guardar(Y, id, { ...d, bal:{ ...(d.bal || {}), ...patch } });
+  if (H < 12 && ed){ const MB = motorRF(Y, H, pygRF, d.bal || {}); if (MB) guardarCierre31(Y, id, d, MB, ptos); }
+  if (R.ver === "bal"){
+    if (H >= 12) return;
+    tabBalanceRF(box, { Y, H, pyg:pygRF, hip:d.bal || {}, guardarHip, puedeEd:ed });
+    box.append(el("p","hint", `La cuenta de resultados es la del rolling forecast ${R.modo === "ppto" ? "sobre presupuesto" : "con datos actuales"} (vista «Cuenta de resultados»). El balance previsto a 31/12 se guarda con este rolling forecast: en Presupuestos y Proyecciones › Balance y tesorería se puede elegir como balance de partida.`));
+    return;
+  }
   const totX = (d0, h) => calcColumna(g => suma(X.m.get("G|" + g), d0, h));
   const vRF = totX(1, 12), vB = id && Object.keys(B).length ? calcColumna(g => B[g[0]] ? suma(B[g[0]].m, 1, 12) : 0) : null;
   const vP = Pp ? calcColumna(g => suma(Pp.m.get("G|" + g), 1, 12)) : null;
@@ -474,4 +487,14 @@ function dlgFin(ctx, Y, H, T, F){
     + `Circulante: ${T.nCtas} cuentas con «Tipo Deuda» Circulante, sin las cuentas de los préstamos y leasing de Financiación (también su parte a corto plazo) ni las de arrendamiento financiero; la financiación de impuestos cuenta como circulante. `
     + (T.sinCuadros ? "No hay préstamos en Financiación: los intereses de préstamos van a 0 y todo sale del %." : "Préstamos y leasing de Finanzas › Tesorería › Financiación que están como deuda en contabilidad.")));
   dlg.showModal();
+}
+
+// Guarda el balance previsto a 31/12 (saldos por cuenta) en el rolling forecast si ha cambiado
+function guardarCierre31(Y, id, d, M, ptos){
+  const s = M.meses[M.meses.length - 1].s, sal = {}; for (const [c, v] of [...s].sort((a, b) => a[0] < b[0] ? -1 : 1)) if (Math.abs(v) >= 0.005) sal[c] = Math.round(v * 100) / 100;
+  const js = JSON.stringify(sal), k = `${Y}|${R.modo}|${id}`;
+  if (d.cierre31 && JSON.stringify(d.cierre31.saldos) === js) return;
+  if (R.snap.get(k) === js) return; R.snap.set(k, js);   // un intento por cambio (evita bucles si no se puede guardar)
+  const p = (ptos || []).find(x => x.id === id);
+  guardar(Y, id, { ...d, cierre31:{ H:M.i0, modo:R.modo, presupuesto: p ? p.nombre : null, saldos:sal, calculado:new Date().toISOString() } });
 }
