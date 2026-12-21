@@ -4,10 +4,10 @@
 // En esta versión: FIJOS = Personal de estructura (RRHH M.O.E + M.O.I) y Gastos de explotación (cuentas 62x).
 // Datos en el esquema «finanzas» de Supabase (migración 34). El detalle por persona exige además el permiso «rrhh».
 import { sb, render, cabecera, nivel } from "../app.js";
-import { el, toast, exportarVista } from "../util.js";
+import { el, toast, exportarVista, guardarLibro } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 import { PGC3 } from "../pgc.js";
-import { tabBalance } from "./pto_balance.js";
+import { tabBalance, pintarParaExportar, VISTAS_BAL } from "./pto_balance.js";
 
 const P = { lista:null, loading:false, det:new Map(), cargando:new Set(), tab:"resumen", abiertas:new Set(), cmp:null, cmpCuentas:false, sel:new Set(), real:new Map(), plegEst:new Set(), plegGas:new Set(), plegRes:new Set(), plegVen:new Set(), plegVar:new Set(), distAb:new Set(), resVista:"meses", abM:new Map(), defM:0, apu:new Map() };
 const fz = () => sb.schema("finanzas");
@@ -392,6 +392,40 @@ function dlgNuevo(origen){
 }
 
 // ---------- Detalle de un presupuesto ----------
+// Exportar a Excel: se eligen las pestañas (y las vistas de Balance y tesorería); cada una va en su hoja de un mismo libro
+const TABS_PTO = [["resumen","Resumen analítico"],["ventas","Ventas"],["variables","Gastos variables"],["estructura","Personal de estructura"],["gastos","Gastos de explotación"],["otros","Amortizaciones y extraordinarios"]];
+function dlgExportar(D){
+  let dlg = document.getElementById("dlgPtoExp"); if (dlg) dlg.remove(); dlg = el("dialog"); dlg.id = "dlgPtoExp"; document.body.append(dlg);
+  const f = el("form"); f.method = "dialog"; dlg.append(f);
+  f.append(el("h2",null,"Exportar a Excel"), el("p","sub","Elige lo que quieres exportar: cada pestaña va en su propia hoja del mismo libro."));
+  const ops = [...TABS_PTO.map(([k, t]) => ({ k, t })), ...VISTAS_BAL.map(([v, t]) => ({ k:"balance", v, t:`Balance y tesorería · ${t}` }))];
+  const lista = el("div","pto-exp"), cks = [];
+  const todos = el("label","pto-exp-todos"), ct = el("input"); ct.type = "checkbox"; ct.checked = true; todos.append(ct, " Todos");
+  for (const o of ops){ const l = el("label"), c = el("input"); c.type = "checkbox"; c.checked = true; c.addEventListener("change", () => { ct.checked = cks.every(x => x.c.checked); }); l.append(c, " " + o.t); lista.append(l); cks.push({ o, c }); }
+  ct.addEventListener("change", () => cks.forEach(x => { x.c.checked = ct.checked; }));
+  const dl = el("label","pto-exp-todos"), cd = el("input"); cd.type = "checkbox"; cd.checked = true; dl.append(cd, " Con todo el detalle desplegado en Balance y tesorería");
+  f.append(todos, lista, dl);
+  const a = el("div","actions"), no = el("button","btn","Cancelar"), ok = el("button","btn primary","Exportar"); ok.type = "button"; a.append(no, ok); f.append(a);
+  ok.addEventListener("click", async () => {
+    const sel = cks.filter(x => x.c.checked).map(x => x.o); if (!sel.length){ toast("Elige al menos una pestaña"); return; }
+    ok.disabled = true; ok.textContent = "Exportando…";
+    const p = D.p, nombre = `Presupuesto ${p.anio} ${p.nombre}`, wb = XLSX.utils.book_new(), usados = new Set(), tab0 = P.tab;
+    const cont = el("div","pto"); cont.style.cssText = "position:fixed;left:-30000px;top:0;width:1800px"; document.body.append(cont);
+    try {
+      for (const o of sel){ cont.textContent = ""; P.tab = o.k;
+        if (o.k === "balance") await pintarParaExportar(cont, ctxBalance(D), o.v, cd.checked);
+        else if (o.k === "ventas") tabVentas(cont, D); else if (o.k === "variables") tabVariables(cont, D); else if (o.k === "estructura") tabEstructura(cont, D);
+        else if (o.k === "gastos") tabGastos(cont, D); else if (o.k === "otros") tabOtros(cont, D); else if (P.resVista === "meses") tabResumenMeses(cont, D); else tabResumen(cont, D);
+        exportarVista(cont, nombre, { wb, usados, prefijo:o.t.replace("Balance y tesorería · ", "") });
+      }
+      if (!wb.SheetNames.length){ toast("No hay tablas que exportar en lo elegido"); return; }
+      guardarLibro(wb, nombre); dlg.close();
+    } catch (e){ console.error(e); toast("No se ha podido exportar: " + e.message); }
+    finally { P.tab = tab0; cont.remove(); ok.disabled = false; ok.textContent = "Exportar"; }
+  });
+  dlg.showModal();
+}
+
 function detalle(app, id){
   const D = P.det.get(id);
   if (!D){ cargarDet(id); cabecera(app, "Presupuesto", null, { txt:"Finanzas › Presupuestos" }, "presupuestos"); app.append(el("div","pad card empty","Cargando presupuesto…")); return; }
@@ -411,7 +445,7 @@ function detalle(app, id){
   linea.append(tg, par("% IPC gastos", "ipc_pct", "Se aplica a todas las cuentas de gastos que no tengan su propio %"), par("% incremento salarial", "incremento_pct", "Se aplica al bruto de todas las personas que no tengan su propio %"));
   const acc = el("div","pto-hacc");
   if (puedeEd()){ const rn = el("button","btn","Nombre y descripción"); rn.addEventListener("click", () => dlgRenombrar(D)); acc.append(rn); }
-  const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, `Presupuesto ${p.anio} ${p.nombre}`)); acc.append(ex);
+  const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => dlgExportar(D)); acc.append(ex);
   const vl = el("a","btn","‹ Todos los presupuestos"); vl.href = "#presupuestos"; acc.append(vl);
   if (hdr) hdr.append(acc); else box.append(acc);
 
