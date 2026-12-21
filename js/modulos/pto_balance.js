@@ -198,11 +198,24 @@ export function sugerencias(R){
 }
 const aplicada = (hip, sug, k) => hip && hip[k] != null && hip[k] !== "" ? +hip[k] : sug[k];
 
+// Capex por meses: importe total del año; los meses escritos a mano (capex_mes) mandan y el resto del total se reparte
+// a partes iguales entre los demás meses. Sin total, solo cuentan los meses escritos. (capex = formato antiguo: meses a mano)
+export function capexMeses(hip){
+  hip = hip || {};
+  const fijos = {}; const cm = hip.capex_mes || (Array.isArray(hip.capex) ? Object.fromEntries(hip.capex.map((v, i) => [i, v]).filter(([, v]) => +v)) : {});
+  for (const [k, v] of Object.entries(cm)) if (v != null && v !== "" && isFinite(+v)) fijos[+k] = +v;
+  const total = hip.capex_total != null && hip.capex_total !== "" ? +hip.capex_total : null;
+  const libres = Array.from({ length:12 }, (_, i) => i).filter(i => !(i in fijos)), sf = Object.values(fijos).reduce((a, b) => a + b, 0);
+  const resto = total == null ? 0 : total - sf, cada = libres.length ? resto / libres.length : 0;
+  const meses = Array.from({ length:12 }, (_, i) => i in fijos ? fijos[i] : cada);
+  return { meses, fijos, total, resto, aviso: total != null && !libres.length && Math.abs(resto) >= 0.5 ? `Los meses escritos suman ${eur(sf)} € y el total es ${eur(total)} €.` : total != null && resto < -0.5 ? `Los meses escritos (${eur(sf)} €) superan el total (${eur(total)} €): el resto de meses sale en negativo.` : null };
+}
+
 // ---------- Motor mensual ----------
 // pyg: { A..K: [12] } con el signo de la cuenta analítica (ingresos +, gastos −), sin J ni L.
 export function motor(R, Y, pyg, hipIn){
   const sug = sugerencias(R), H = {}; for (const x of HIP) H[x.k] = aplicada(hipIn, sug, x.k) ?? 0;
-  const capexM = Array.from({ length:12 }, (_, i) => +((hipIn && hipIn.capex) || [])[i] || 0);
+  const capexM = capexMeses(hipIn).meses;
   const iva = H.iva_pct / 100, nac = H.ventas_nac_pct / 100, gi = H.gastos_iva_pct / 100;
   const L = k => pyg[k] || Array(12).fill(0);
   // Apertura: saldos del último mes cerrado; el resultado (cuentas 6 y 7 y 129) pasa a reservas o a resultados negativos
@@ -416,16 +429,29 @@ function vistaHip(box, ctx, M, R){
   }
   box.append(w);
   // Inversiones por meses
-  box.append(el("h3","pto-h3","Inversiones (capex) por meses, sin IVA"));
-  const w2 = el("div","tblwrap"), t2 = el("table","tbl pto-capex"); w2.append(t2);
-  const h2 = el("tr"); h2.append(el("th",null,"")); MES.forEach(m => h2.append(el("th","n", m))); h2.append(el("th","n cie-acu","Total")); t2.createTHead().append(h2);
-  const r2 = el("tr"); r2.append(el("td",null,"Capex"));
-  M.capexM.forEach((v, i) => { const td = el("td","n");
-    if (ed){ const inp = el("input","pin pin-s"); inp.value = v ? eur(v) : ""; inp.dataset.k = "capex-" + i;
-      inp.addEventListener("change", async () => { const n = inp.value.trim() === "" ? 0 : parseNum(inp.value); if (Number.isNaN(n)){ toast("Escribe un importe"); return; } const arr = M.capexM.slice(); arr[i] = n; await ctx.guardarHip({ capex:arr }); });
+  const CX = capexMeses(hip), fijos = CX.fijos;
+  const hx = el("div","pto-capex-h"); hx.append(el("h3","pto-h3","Inversiones (capex), sin IVA"));
+  if (ed && Object.keys(fijos).length){ const b = el("button","btn small","Reparto constante"); b.type = "button"; b.title = "Borra los meses escritos a mano y reparte el total a partes iguales";
+    b.addEventListener("click", () => ctx.guardarHip({ capex_mes:null, capex:null, capex_total: CX.total == null ? CX.meses.reduce((a, c) => a + c, 0) : CX.total })); hx.append(b); }
+  box.append(hx);
+  const w2 = el("div","tblwrap pto-capex-w"), t2 = el("table","tbl pto-capex"); w2.append(t2);
+  const h2 = el("tr"); h2.append(el("th","n cie-acu","Total año")); MES.forEach(m => h2.append(el("th","n", m))); t2.createTHead().append(h2);
+  const r2 = el("tr");
+  const tdT = el("td","n cie-acu");
+  if (ed){ const it = el("input","pin pin-s"); it.value = CX.total == null ? "" : eur(CX.total); it.placeholder = eur(CX.meses.reduce((a, c) => a + c, 0)) || "0"; it.dataset.k = "capex-total"; it.title = "Importe total del año: lo que no esté escrito a mano en un mes se reparte a partes iguales";
+    it.addEventListener("change", async () => { const n = it.value.trim() === "" ? null : parseNum(it.value); if (Number.isNaN(n)){ toast("Escribe un importe"); return; } await ctx.guardarHip({ capex_total:n, capex:null, capex_mes:fijos }); });
+    tdT.append(it); } else tdT.textContent = eur(CX.meses.reduce((a, c) => a + c, 0));
+  r2.append(tdT);
+  CX.meses.forEach((v, i) => { const td = el("td","n"), fijo = i in fijos;
+    if (ed){ const inp = el("input","pin pin-s" + (fijo ? "" : " pto-sug")); inp.value = v ? eur(v) : ""; inp.dataset.k = "capex-" + i;
+      inp.title = fijo ? "Escrito a mano: bórralo para que vuelva al reparto" : "Reparto del total: escribe un importe para fijar este mes";
+      inp.addEventListener("change", async () => { const n = inp.value.trim() === "" ? null : parseNum(inp.value); if (Number.isNaN(n)){ toast("Escribe un importe"); return; }
+        const f2 = { ...fijos }; if (n == null) delete f2[i]; else f2[i] = n; await ctx.guardarHip({ capex_mes:f2, capex:null, capex_total:CX.total }); });
       td.append(inp); } else td.textContent = eur(v);
     r2.append(td); });
-  r2.append(el("td","n cie-acu", eur(M.capexM.reduce((a, b) => a + b, 0)))); t2.createTBody().append(r2); box.append(w2);
+  t2.createTBody().append(r2); box.append(w2);
+  if (CX.aviso) box.append(el("p","cie-aviso", CX.aviso));
+  box.append(el("p","hint", "Escribe el total del año y se reparte a partes iguales entre los meses. Si escribes el importe de un mes, ese mes queda fijo (en negro) y el resto del total se reparte entre los demás (en gris); borra el mes para que vuelva al reparto."));
   box.append(el("p","hint", "Las inversiones se pagan en el mes, con IVA (que se recupera en la liquidación). Su amortización no se calcula aparte: la de la cuenta de resultados es la de la pestaña «Amortizaciones y extraordinarios». Los valores en gris son los sugeridos; al escribir otro se guarda y manda ese (bórralo o pulsa «Usar» para volver al sugerido). Los gastos financieros (J) y el impuesto (L) que salen de aquí se llevan a la cuenta de resultados del presupuesto."));
 }
 
