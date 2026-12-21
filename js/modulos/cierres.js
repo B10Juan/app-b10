@@ -10,6 +10,7 @@ import { BAL, PG, balancePGC, pygPGC } from "./cierres_pgc.js";
 import { eoaf, EOAF_ANC, EOAF_PN, EOAF_PNC, EOAF_AC, EOAF_PC } from "./cierres_eoaf.js";
 import { pdfInforme } from "./cierres_pdf.js";
 import { tabRF } from "./cierres_rf.js";
+import { avisosCuadros } from "./financiacion.js";
 
 const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", tabM:{ internos:"pyg", oficiales:"pygpgc" }, anio:null, hasta:null, pctMes:false, cmpPer:"acum", inm:true,
   bancos:[], ab:new Map(), def:{}, msg:null, pgcVista:"acum", pgcVacias:false, reglas:null,
@@ -1580,6 +1581,8 @@ async function cargarFichero(file, msg, inp){
     r = await fz().from("cierre_cargas").upsert({ anio, carga, fichero:file.name, hasta_mes:R.hasta, filas:A.length, inmueble_asientos:R.inmueble.asientos, inmueble_motivo:R.inmueble.motivo, avisos:R.avisos, cargado_en:new Date().toISOString() }); if (r.error) throw r.error;
     set("Borrando la carga anterior…");
     r = await fz().rpc("cierre_limpiar", { p_anio:anio }); if (r.error) console.warn(r.error);
+    // Préstamos: pendiente de cada cuadro (Financiación) frente al saldo contable al último mes cerrado
+    try { const avc = await avisosCuadros(anio, R.hasta); if (avc.length){ R.avisos.push(...avc); await fz().from("cierre_cargas").update({ avisos:R.avisos }).eq("anio", anio).eq("carga", carga); } } catch(e){ console.warn("Aviso de cuadros", e); }
     set(`Hecho: ${A.length.toLocaleString("es-ES")} apuntes de ${anio} cargados, cerrado hasta ${MESES_L[R.hasta - 1]}. ${R.inmueble.asientos.length} asientos de la venta del inmueble. ${R.avisos.join(" ")}`);
     toast(`Cierre ${anio} actualizado`);
     C.datos.clear(); C.cargas = null; C.anio = anio; C.hasta = R.hasta; render();
