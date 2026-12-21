@@ -467,12 +467,13 @@ function detalle(app, id){
 function ctxBalance(D){
   const id = D.p.id, G = pygPresupuesto(D, { sinFin:true }), pyg = {};
   for (const L of ["A","B","C","D","E","F","G","H","I","K"]) if (G[L]) pyg[L] = G[L].meses.slice();
+  const nodos = { D:G.D, E:G.E, F:G.F, G:G.G };   // detalle de la cuenta de resultados para la tesorería
   const upsert = async patch => {
     const r = await fz().from("pto_balance").upsert({ presupuesto_id:id, ...patch, actualizado_en:new Date().toISOString() }, { onConflict:"presupuesto_id" }).select("*");
     if (r.error || !r.data || !r.data.length){ console.error(r.error); toast("No se ha podido guardar (¿migración 86?)"); return false; }
     const x = r.data[0]; D.bal = { ...x, hip:x.hip || {}, j_mes:Array.isArray(x.j_mes) ? x.j_mes.map(Number) : null, l_mes:Array.isArray(x.l_mes) ? x.l_mes.map(Number) : null }; return true;
   };
-  return { D, pyg, puedeEd:puedeEd(),
+  return { D, pyg, nodos, puedeEd:puedeEd(),
     guardarHip: async patch => { const h = { ...((D.bal && D.bal.hip) || {}) }; for (const [k, v] of Object.entries(patch)){ if (v == null) delete h[k]; else h[k] = v; } if (await upsert({ hip:h })) render(); },
     guardarCalc: async (j, l, ap) => { const h = { ...((D.bal && D.bal.hip) || {}), aplicadas:ap }; if (await upsert({ hip:h, j_mes:j, l_mes:l, calculado_en:new Date().toISOString() })) render(); } };
 }
