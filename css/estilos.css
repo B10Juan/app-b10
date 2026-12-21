@@ -2140,3 +2140,9 @@ body:has(.cie-full){overflow:hidden}
 .cie-rfhip .cie-rfh td.cie-rfcta{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
 .cie-rfhip .cie-rfh tr.cie-rfsub td{font-weight:600;font-size:12.5px}
 .cie-rfhip .pto-dbar .acc{display:flex;gap:8px;margin-left:auto}
+/* Rolling forecast: meses previstos en azul oscuro; hipótesis agrupables */
+.cie-tbl tbody tr td.cie-prev,.cie-tbl tbody tr.cie-calc td.cie-prev,.cie-rfhip .cie-tbl td.cie-prev input{color:#1b3a6b}
+.cie-tbl tbody tr td.cie-prev{font-weight:600}
+.cie-rfhip .cie-rfhtog{margin-right:-6px}
+.cie-rfhip.cie-rfoculta{padding-top:10px;padding-bottom:10px}
+.cie-rfhip.cie-rfoculta .pto-dbar{margin-top:0}

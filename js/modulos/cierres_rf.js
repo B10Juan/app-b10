@@ -15,7 +15,7 @@ import { calcColumna, PYG_GRUPOS, suma, MESES, MESES_L } from "./cierres_calc.js
 import { pygDePresupuesto, listaPresupuestos } from "./presupuestos.js";
 import { cuadroConIntereses } from "./financiacion.js";
 
-const R = { abH:new Set(), fin:null, modo:"ppto", sel:new Map(), lista:null, listaErr:null, listaCargando:false, ppto:new Map(), dat:new Map(), datCargado:new Set(), datCargando:new Set(), datErr:false };
+const R = { hipOculta:(() => { try { return !!localStorage.getItem("rfHipOculta"); } catch(e){ return false; } })(), abH:new Set(), fin:null, modo:"ppto", sel:new Map(), lista:null, listaErr:null, listaCargando:false, ppto:new Map(), dat:new Map(), datCargado:new Set(), datCargando:new Set(), datErr:false };
 const fz = () => sb.schema("finanzas");
 const LET = PYG_GRUPOS.map(g => g[0]), GN = L => PYG_GRUPOS.find(g => g[0] === L);
 const ING = new Set(["A","B","H"]), CONSIGNO = new Set(["J","K"]);
@@ -320,8 +320,13 @@ export function tabRF(box, Y, H, ctx){
 // meses escritos a mano del grupo (el % o valor del grupo para todos los meses se sigue aplicando al resto de cuentas).
 function hipotesis(box, ctx, Y, H, id, B, S, M, d, ed, P){
   const { eur } = ctx, F = M.F;
-  const card = el("div","card cie-rfhip"); box.append(card);
-  const hd = el("div","pto-dbar"); hd.append(el("h3","cie-h3", R.modo === "ppto" ? "Previsión de los meses que faltan · sobre el presupuesto" : "Previsión de los meses que faltan · con datos actuales"));
+  const card = el("div","card cie-rfhip" + (R.hipOculta ? " cie-rfoculta" : "")); box.append(card);
+  const hd = el("div","pto-dbar"), tg = el("button","pto-tog cie-rfhtog", R.hipOculta ? "▸" : "▾"); tg.type = "button"; tg.title = R.hipOculta ? "Ver las hipótesis" : "Agrupar las hipótesis (solo queda el rolling forecast)";
+  tg.addEventListener("click", () => { R.hipOculta = !R.hipOculta; try { localStorage.setItem("rfHipOculta", R.hipOculta ? "1" : ""); } catch(e){} conScroll(); });
+  const h3 = el("h3","cie-h3", R.modo === "ppto" ? "Hipótesis · previsión de los meses que faltan sobre el presupuesto" : "Hipótesis · previsión de los meses que faltan con datos actuales");
+  h3.style.cursor = "pointer"; h3.addEventListener("click", () => tg.click());
+  hd.append(tg, h3);
+  if (R.hipOculta){ const n = Object.keys(d.g || {}).length + Object.keys(d.c || {}).length; hd.append(el("span","cie-nota", n ? `${n} cambio${n === 1 ? "" : "s"} guardado${n === 1 ? "" : "s"}` : "Sin cambios: lo sugerido")); card.append(hd); return; }
   const hayAlgo = Object.keys(d.g || {}).length || Object.keys(d.c || {}).length;
   if (ed && hayAlgo){ const r = el("button","btn small", R.modo === "ppto" ? "Volver al presupuesto" : "Volver a lo sugerido"); r.type = "button"; r.addEventListener("click", () => guardar(Y, id, { ...d, g:{}, c:{} })); hd.append(r); }
   const xb = el("div","acc"); for (const [tx, f] of [["Desplegar todo", () => { R.abH = new Set(["*"]); }], ["Agrupar todo", () => { R.abH = new Set(); }]]){ const b = el("button","btn small", tx); b.type = "button"; b.addEventListener("click", () => { f(); conScroll(); }); xb.append(b); }
