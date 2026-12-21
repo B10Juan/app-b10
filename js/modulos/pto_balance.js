@@ -523,34 +523,53 @@ function vistaTes(box, M, Y, R){
   box.append(el("p","hint", `Cobros = ventas con IVA menos el aumento del saldo de clientes; pagos = compras o gastos con IVA menos el aumento del saldo de proveedores o acreedores. El IVA del mes se liquida el mes siguiente (si sale a compensar, se arrastra). Gastos financieros = intereses de los préstamos según sus cuadros + coste del circulante sobre el dispuesto del mes anterior. Si la tesorería baja de la mínima se dispone de las líneas de circulante, y los excedentes las devuelven. Dispuesto de circulante en la apertura: ${eur(M.circ0)} €.`));
 }
 
-function filasEoaf(E){
+function filasEoaf(E, PER, M){
   const R = [], add = (key, niv, lab, fn, cls) => R.push({ key:"e|" + key, niv, lab, vals:E.map(fn), cls });
+  // Detalle por cuenta de un epígrafe: variación del saldo de cada cuenta en cada periodo (signo s: +1 / −1)
+  const ctas = (B, pref) => { const m = new Map(); for (const [id, L] of B.det) if (id === pref || id.startsWith(pref + ".")) for (const d of L) m.set(d.cuenta, (m.get(d.cuenta) || 0) + d.v); return m; };
+  const porCuenta = (key, pref, s, cond) => {
+    const V = new Map();
+    PER.forEach((P, j) => { const a = ctas(P.B0, pref), b = ctas(P.B1, pref);
+      for (const c of new Set([...a.keys(), ...b.keys()])){ if (!V.has(c)) V.set(c, Array(PER.length).fill(0)); V.get(c)[j] = cond && !cond(E[j]) ? 0 : s * ((b.get(c) || 0) - (a.get(c) || 0)); } });
+    for (const [c, v] of [...V].sort((x, y) => x[0].localeCompare(y[0]))) if (v.some(x => Math.abs(x) >= 0.5)) R.push({ key:`e|${key}|${c}`, niv:3, lab:`${c} · ${M.nombres(c)}`, vals:v, cls:"cie-lin" });
+  };
+  const porPyg = (key, s, filtro, cond) => {
+    const V = new Map();
+    PER.forEach((P, j) => { for (const [c, v] of P.imp) if (filtro(c)){ if (!V.has(c)) V.set(c, Array(PER.length).fill(0)); V.get(c)[j] = cond && !cond(E[j]) ? 0 : s * v; } });
+    for (const [c, v] of [...V].sort((x, y) => x[0].localeCompare(y[0]))) if (v.some(x => Math.abs(x) >= 0.5)) R.push({ key:`e|${key}|${c}`, niv:3, lab:`${c} · ${M.nombres(c)}`, vals:v, cls:"cie-lin" });
+  };
+  const amortDe = k => PER.map((P, j) => { let a = 0; for (const [c, v] of P.imp) if (c.startsWith("68" + k)) a += v; return a; });
   const pos = x => x > 0.5 ? x : 0, neg = x => x < -0.5 ? -x : 0, sum = (l, f) => l.reduce((s, x) => s + f(x.v), 0);
   add("O", 0, "A) ORÍGENES DE FONDOS", e => e.origenes, "cie-calc");
   add("O.ope", 1, "Recursos procedentes de las operaciones", e => pos(e.ope.total));
-  add("O.ope.res", 2, "Resultado del periodo", e => e.ope.total > 0 ? e.ope.res : 0, "cie-lin");
-  add("O.ope.am", 2, "+ Amortización del inmovilizado", e => e.ope.total > 0 ? e.ope.am : 0, "cie-lin");
+  add("O.ope.res", 2, "Resultado del periodo", e => e.ope.total > 0 ? e.ope.res : 0, "cie-lin"); porPyg("O.ope.res", -1, () => true, e => e.ope.total > 0);
+  add("O.ope.am", 2, "+ Amortización del inmovilizado", e => e.ope.total > 0 ? e.ope.am : 0, "cie-lin"); porPyg("O.ope.am", 1, c => /^68[012]/.test(c), e => e.ope.total > 0);
   add("O.pn", 1, "Aumentos de patrimonio neto", e => sum(e.pn, pos));
   add("O.pnc", 1, "Aumentos de pasivo no corriente", e => sum(e.pnc, pos));
-  for (const x of EOAF_PNC) add("O.pnc." + x[0], 2, x[1], e => pos(e.pnc.find(y => y.id === x[0]).v), "cie-lin");
+  for (const x of EOAF_PNC){ add("O.pnc." + x[0], 2, x[1], e => pos(e.pnc.find(y => y.id === x[0]).v), "cie-lin"); porCuenta("O.pnc." + x[0], x[0], 1, e => e.pnc.find(y => y.id === x[0]).v > 0.5); }
   add("O.anc", 1, "Desinversiones en activo no corriente", e => sum(e.anc, neg));
   add("A", 0, "B) APLICACIONES DE FONDOS", e => e.aplicaciones, "cie-calc");
-  add("A.ope", 1, "Recursos aplicados en las operaciones", e => neg(e.ope.total));
+  add("A.ope", 1, "Recursos aplicados en las operaciones", e => neg(e.ope.total)); porPyg("A.ope", 1, c => !/^68[012]/.test(c), e => e.ope.total < -0.5);
   add("A.anc", 1, "Inversiones en activo no corriente", e => sum(e.anc, pos));
-  for (const x of EOAF_ANC) add("A.anc." + x[0], 2, x[1], e => pos(e.anc.find(y => y.id === x[0]).v), "cie-lin");
+  for (const x of EOAF_ANC){ add("A.anc." + x[0], 2, x[1], e => pos(e.anc.find(y => y.id === x[0]).v), "cie-lin");
+    const cond = e => e.anc.find(y => y.id === x[0]).v > 0.5; porCuenta("A.anc." + x[0], x[0], 1, cond);
+    if (x[2] != null){ const am = amortDe(x[2]); if (am.some(v => Math.abs(v) >= 0.5)) R.push({ key:`e|A.anc.${x[0]}|am`, niv:3, lab:"+ Amortización del periodo (la variación del neto ya la descuenta)", vals:am.map((v, j) => cond(E[j]) ? v : 0), cls:"cie-lin" }); } }
   add("A.pn", 1, "Disminuciones de patrimonio neto", e => sum(e.pn, neg));
   add("A.pnc", 1, "Cancelación o traspaso a corto plazo de pasivo no corriente", e => sum(e.pnc, neg));
-  for (const x of EOAF_PNC) add("A.pnc." + x[0], 2, x[1], e => neg(e.pnc.find(y => y.id === x[0]).v), "cie-lin");
+  for (const x of EOAF_PNC){ add("A.pnc." + x[0], 2, x[1], e => neg(e.pnc.find(y => y.id === x[0]).v), "cie-lin"); porCuenta("A.pnc." + x[0], x[0], -1, e => e.pnc.find(y => y.id === x[0]).v < -0.5); }
   add("FM", 0, "C) VARIACIÓN DEL FONDO DE MANIOBRA (A − B)", e => e.varFM, "cie-calc");
   add("D", 0, "D) DETALLE DE LA VARIACIÓN DEL FONDO DE MANIOBRA", e => e.varFMdet, "wk");
   add("D.ac", 1, "Variación del activo corriente", e => e.ac.reduce((s, x) => s + x.v, 0));
-  for (const x of EOAF_AC) add("D.ac." + x[0], 2, x[1], e => e.ac.find(y => y.id === x[0]).v, "cie-lin");
+  for (const x of EOAF_AC){ add("D.ac." + x[0], 2, x[1], e => e.ac.find(y => y.id === x[0]).v, "cie-lin"); porCuenta("D.ac." + x[0], x[0], 1); }
   add("D.pc", 1, "Variación del pasivo corriente (aumento = −)", e => e.pc.reduce((s, x) => s + x.v, 0));
-  for (const x of EOAF_PC) add("D.pc." + x[0], 2, x[1], e => e.pc.find(y => y.id === x[0]).v, "cie-lin");
+  for (const x of EOAF_PC){ add("D.pc." + x[0], 2, x[1], e => e.pc.find(y => y.id === x[0]).v, "cie-lin"); porCuenta("D.pc." + x[0], x[0], -1); }
   add("fm0", 0, "Fondo de maniobra al inicio", e => e.fm0, "cie-lin");
   add("fm1", 0, "Fondo de maniobra al final", e => e.fm1, "cie-lin");
   const vacia = r => r.vals.every(x => x == null || Math.abs(x) < 0.5);
-  return R.filter(r => r.niv === 0 || !vacia(r));
+  // Fuera las filas vacías y las cuentas de un epígrafe que se ha quitado
+  const out = []; let quitado = null;
+  for (const r of R){ if (quitado != null && r.niv > quitado) continue; quitado = null; if (r.niv > 0 && vacia(r)){ quitado = r.niv; continue; } out.push(r); }
+  return out;
 }
 function vistaEoaf(box, M, Y){
   const E = M.meses.map((m, i) => eoaf(i ? M.BM[i - 1] : M.B0, M.BM[i], m.imp, M.R.como));
@@ -558,8 +577,9 @@ function vistaEoaf(box, M, Y){
   E.push(eoaf(M.B0, M.BM[11], imp, M.R.como));
   const ok = E.every(e => Math.abs(e.varFM - e.varFMdet) < 0.5);
   if (!ok) box.append(el("p","cie-aviso","El EOAF no cuadra: la variación del fondo de maniobra (A − B) no coincide con la del activo y el pasivo corriente."));
-  tabla(box, null, [...MES.map(m => ({ lab:`${m} ${String(Y).slice(2)}` })), { lab:`Año ${Y}`, cls:"cie-acu" }], filasEoaf(E), { lab0:"Estado de origen y aplicación de fondos" });
-  box.append(el("p","hint","Mismo cuadro de financiación que Finanzas › Cierres oficiales, mes a mes (del balance del mes anterior al del mes) y del año (de la apertura a diciembre). Recursos de las operaciones = resultado + amortizaciones."));
+  const PER = M.meses.map((m, i) => ({ B0: i ? M.BM[i - 1] : M.B0, B1: M.BM[i], imp: m.imp })); PER.push({ B0:M.B0, B1:M.BM[11], imp });
+  tabla(box, null, [...MES.map(m => ({ lab:`${m} ${String(Y).slice(2)}` })), { lab:`Año ${Y}`, cls:"cie-acu" }], filasEoaf(E, PER, M), { lab0:"Estado de origen y aplicación de fondos" });
+  box.append(el("p","hint","Mismo cuadro de financiación que Finanzas › Cierres oficiales, mes a mes (del balance del mes anterior al del mes) y del año (de la apertura a diciembre). Recursos de las operaciones = resultado + amortizaciones. Cada epígrafe se despliega hasta la variación de cada cuenta (en el resultado, cada cuenta de gastos e ingresos)."));
 }
 
 function vistaRat(box, M, Y, pyg, R){
