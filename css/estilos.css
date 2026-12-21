@@ -1818,6 +1818,15 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 .pry-tbl td.pry-in input.pin{width:92px}
 .pry-tbl td.pry-in input.pin.pin-s{width:62px}
 .pry-tbl td.pry-her{color:var(--ink-3);font-style:italic}
+/* Hipótesis de proyecciones: ancho fijo, años con el mismo ancho, sin barra horizontal */
+.pry-tbl.pry-hip{table-layout:fixed;width:100%}
+.pry-tbl.pry-hip th,.pry-tbl.pry-hip td{min-width:0}
+.pry-tbl.pry-hip th:first-child,.pry-tbl.pry-hip td:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pry-tbl.pry-hip td.pry-in{padding:4px 5px;white-space:nowrap}
+.pry-tbl.pry-hip td.pry-in input.pin,.pry-tbl.pry-hip td.pry-in input.pin.pin-s{width:100%;box-sizing:border-box;padding:4px 7px 4px 4px;overflow:visible}
+.pry-tbl.pry-hip td.pry-in:has(.pry-suf) input.pin{width:calc(100% - 24px)}
+.pry-tbl .pry-suf{display:inline-block;width:22px;margin-left:2px;font-size:11px;color:var(--ink-3);text-align:left;vertical-align:middle;cursor:help}
+.pry-tbl.pry-hip th.pry-anio .btn{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .pry-filtro{position:relative}
 .pry-filtro summary{list-style:none;cursor:pointer}
 .pry-filtro summary::-webkit-details-marker{display:none}
