@@ -35,6 +35,8 @@ const NOMBRES_PREV = {
   "640000000":"Personal (presupuesto)", "629000000":"Coste de ventas y otros gastos de explotación (presupuesto)", "730000000":"Trabajos para el inmovilizado (presupuesto)",
   "681000000":"Amortizaciones (presupuesto)", "662000000":"Gastos financieros (previsión)", "678000000":"Gastos extraordinarios (presupuesto)", "778000000":"Ingresos extraordinarios (presupuesto)",
   "630000000":"Impuesto sobre beneficios (previsión)", "113000099":"Resultado del año anterior a reservas (apertura)", "121000099":"Resultado negativo del año anterior (apertura)",
+  // Proyecciones (años 2..N): las cuentas de previsión de años anteriores
+  "213000098":"Inversiones de años anteriores (previsión)", "281300098":"Amortización de años anteriores (previsión)", "475200098":"Impuesto sobre beneficios del año anterior (previsión)",
 };
 
 // ---------- Hipótesis ----------
@@ -520,6 +522,8 @@ function explicaSaldo(M, c, i){
     const ms = M.meses.slice(0, i + 1).filter(mm => !mm.real).map(mm => [`${MES[mm.i]} ${M.Y}`, -(mm.imp.get(c) || 0)]).filter(y => Math.abs(y[1]) >= 0.005);
     if (M.i0){ const r0 = -(M.S0.get(c) || 0); return { formula:[`Real del año hasta ${MESL[M.i0 - 1]} + previsión hasta ${mes} = ${eur(r0)} + ${eur(-v - r0)} = ${eur(-v)}`], filas:[[`Real ene-${MES[M.i0 - 1]}`, r0], ...ms, ["Acumulado", -v, 1]], nota:"Importes con el signo de la cuenta de resultados (ingresos +, gastos −); en el balance va al resultado del ejercicio." }; }
     return { formula:[`Cuenta de resultados acumulada del año (${L}) hasta ${mes} = ${eur(-v)}`], filas:[...ms, ["Acumulado", -v, 1]], nota:"Importes con el signo de la cuenta de resultados (ingresos +, gastos −); en el balance va al resultado del ejercicio." }; }
+  if (M.proy && (c === "121000099" || c === "113000099")) return { formula:[`Resultados de años anteriores (los del cierre y los previstos hasta ${M.R.Y0}), acumulados en ${c === "121000099" ? "resultados negativos de ejercicios anteriores" : "reservas"} = ${eur(-v)}. El de ${M.R.Y0} se traspasa al abrir ${M.Y}.`] };
+  if (c === "213000098" || c === "281300098") return { formula:[`${c === "213000098" ? "Inversiones (capex y trabajos para el inmovilizado)" : "Amortización"} de los años anteriores de la proyección, acumulada a 31/12/${M.R.Y0} = ${eur(c === "281300098" ? -v : v)}. No se mueve en el año.`] };
   if (c === "121000099" || c === "113000099") return { formula:[`Resultado de ${M.R.Y0} (cuentas 6, 7 y 129 del cierre) traspasado a ${c === "121000099" ? "resultados negativos de ejercicios anteriores" : "reservas"} = ${eur(-v)}`] };
   if (M.ajOrig.has(c)) return { formula:[`Saldo de apertura cambiado a mano: ${eur(vIni)} (en el cierre ${eur(M.ajOrig.get(c))}). El presupuesto no la mueve.`] };
   if (ES.is(c) && m.i < 6) return { formula:[`Impuesto sobre beneficios de ${M.R.Y0} pendiente: mantiene el saldo de apertura (${eur(vIni)}) hasta que se paga en julio.`] };
@@ -779,7 +783,7 @@ function vistaBal(box, M, colsM, ctx){
     const ctas = new Map(); todos.forEach((x, i) => { for (const d of x.det.get(b.id) || []){ const a = ctas.get(d.cuenta) || Array(todos.length).fill(0); a[i] += d.v; ctas.set(d.cuenta, a); } });
     for (const [c, a] of [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((x, y) => x[0].localeCompare(y[0])))
       { const sg = b.lado === "A" ? 1 : -1, aj = M.ajOrig.has(c) ? `Cambiado a mano. En el cierre: ${eur(sg * M.ajOrig.get(c))} €` : null;
-        filas.push({ key:`bal|${b.id}|${c}`, niv:b.niv + 1, lab:`${c} · ${M.nombres(c)}`, vals:a, cls:"cie-lin", aj, calc: j => j ? conSigno(explicaSaldo(M, c, j - 1), sg) : { formula:[`Saldo de apertura = ${M.ajOrig.has(c) ? "cambiado a mano" : `cierre de ${MESL[M.R.h - 1]} ${M.R.Y0}`}`] }, ed0: ed && !/^(121|113)000099$/.test(c) ? n => ponSaldo(c, sg * n) : null }); }
+        filas.push({ key:`bal|${b.id}|${c}`, niv:b.niv + 1, lab:`${c} · ${M.nombres(c)}`, vals:a, cls:"cie-lin", aj, calc: j => j ? conSigno(explicaSaldo(M, c, j - 1), sg) : { formula:[`Saldo de apertura = ${M.ajOrig.has(c) ? "cambiado a mano" : M.proy ? `balance previsto a 31/12/${M.R.Y0} (proyección del año anterior)` : `cierre de ${MESL[M.R.h - 1]} ${M.R.Y0}`}`] }, ed0: ed && !/^(121|113)000099$/.test(c) ? n => ponSaldo(c, sg * n) : null }); }
   }
   const ctrl = todos.map(x => (x.val.get("ACT") || 0) - (x.val.get("PNP") || 0));
   filas.push({ key:"bal|ctrl", niv:0, lab:"Control: activo − (patrimonio neto + pasivo)", vals:ctrl, cls:"cie-calc", rojo: v => Math.abs(v) >= 0.5 });
@@ -896,7 +900,7 @@ function vistaTes(box, M, Y, R, nodos){
 
 function filasEoaf(E, PER, M){
   const R = [], add = (key, niv, lab, fn, cls) => R.push({ key:"e|" + key, niv, lab, vals:E.map(fn), cls });
-  const nA = PER.length - 1, ML = j => MESL[M.meses[j].i], MLa = j => MESL[M.meses[j].i - 1];   // nA = columna del año
+  const nA = PER.length - 1, ML = j => M.etq ? M.etq(j) : MESL[M.meses[j].i], MLa = j => M.etqA ? M.etqA(j) : MESL[M.meses[j].i - 1];   // nA = columna del año (Proyecciones: etq/etqA = años)
   // Detalle por cuenta de un epígrafe: variación del saldo de cada cuenta en cada periodo (signo s: +1 / −1)
   const ctas = (B, pref) => { const m = new Map(); for (const [id, L] of B.det) if (id === pref || id.startsWith(pref + ".")) for (const d of L) m.set(d.cuenta, (m.get(d.cuenta) || 0) + d.v); return m; };
   const porCuenta = (key, pref, s, cond) => {
@@ -1138,4 +1142,239 @@ function vistaRatRF(box, M, pyg, R){
   ];
   tabla(box, null, todos.map((_, j) => ({ lab: j ? `${MES[A.meses[j - 1].i]} ${String(Y).slice(2)}${A.meses[j - 1].real ? "" : " prev."}` : `31/12/${String(Y - 1).slice(2)}`, cls: j === 0 ? "cie-acu" : A.meses[j - 1].real ? null : "cie-prev" })), filas, { lab0:"Ratios a fin de mes" });
   box.append(el("p","hint","Calculados con el balance de cada mes: real en los meses cerrados y rolling forecast en los previstos. Días en los meses cerrados: saldo real / media de los tres últimos meses reales × 30 (con los % de IVA de las hipótesis); existencias sobre el consumo medio mensual real del año. En rojo: fondo de maniobra negativo, liquidez < 1, DFN/EBITDA > 4 y autonomía < 20 %."));
+}
+
+// ---------- Proyecciones (Fase 3): balance, tesorería, EOAF y ratios de cada año proyectado ----------
+// El año 1 es el presupuesto base tal cual (su apertura: último cierre o rolling forecast, y sus hipótesis). Cada año
+// siguiente parte del balance previsto a 31/12 del anterior (el resultado pasa a reservas) y se mueve con su cuenta de
+// resultados proyectada y sus hipótesis: las que no se escriben son las aplicadas el año anterior. Financieros (J) e
+// impuesto (L) los calcula el motor (préstamos según sus cuadros, coste del circulante e impuesto sobre el resultado).
+export const HIP_PROY = HIP.filter(x => x.k !== "rappel_pct");
+// Apertura de un año proyectado: saldos de diciembre del anterior con el resultado (6, 7, 129) y las reservas de previsión
+// juntos, y las cuentas de previsión del año (que el motor rehace) pasadas a sus cuentas «de años anteriores»
+function aperturaSig(Mp){
+  const s = Mp.meses[Mp.meses.length - 1].s, o = {}; let res = 0;
+  const add = (c, v) => { o[c] = (o[c] || 0) + v; };
+  for (const [c, v] of s){
+    if (/^[67]/.test(c) || /^129/.test(c) || c === "113000099" || c === "121000099") res += v;
+    else if (c === "475200099") add("475200098", v);
+    else if (c === "213000099") add("213000098", v);
+    else if (c === "281300099") add("281300098", v);
+    else add(c, v);
+  }
+  if (Math.abs(res) >= 0.005) add(res > 0 ? "121000099" : "113000099", res);
+  return o;
+}
+// «Datos reales» del año anterior para el motor (flujos de los dos últimos meses y saldos): los de la proyección del año anterior
+function realSig(R, Mp, pyg){
+  const acu = new Map(), ks = new Set(Mp.S0.keys()); for (const m of Mp.meses) for (const c of m.s.keys()) ks.add(c);
+  for (const c of ks) acu.set(c, [Mp.S0.get(c) || 0, ...Mp.meses.map(m => m.s.get(c) || 0)]);
+  const real = []; for (const L of Object.keys(pyg)) (pyg[L] || []).forEach((v, i) => { if (v) real.push({ mes:i + 1, g1:L + ".", g2:"", cuenta:"", importe:v }); });
+  return { ...R, Y0:Mp.Y, h:12, B:{ acu }, real, dh:[], biva:null, brep:null, rf:[], fichero:null, proy:true };
+}
+// base: { pyg (A..K por meses, sin J ni L), hip (las del presupuesto) }; anios: [{ Y, pyg, hip:{clave:valor}, capex }]
+// Devuelve { cargando } mientras se lee el cierre, { error } / { sinCierre }, o { Ms:[motor de cada año], R0, apLab }
+export function motorProyeccion(Yb, base, anios){
+  const Y0 = Yb - 1, Rb = S.base.get(Y0);
+  if (!Rb){ cargarBase(Y0); return { cargando:true }; }
+  if (Rb.error) return { error:Rb.msg || "sin permiso de Cierres" };
+  if (Rb.sinCierre) return { sinCierre:true, Y0 };
+  const hipB = base.hip || {}, rfSel = hipB.apertura_rf ? (Rb.rf || []).find(x => `${x.modo}|${x.presupuesto_id}` === hipB.apertura_rf) : null;
+  const M0 = motor(Rb, Yb, base.pyg, hipB, rfSel ? { S0:rfSel.c31.saldos } : {}); M0.ebitdaAnual = ebitda(base.pyg);
+  const apLab = rfSel ? `rolling forecast ${rfSel.modo === "ppto" ? "sobre presupuesto" : "con datos actuales"} a 31/12/${Y0}` : `cierre de ${MESL[Rb.h - 1]} ${Y0}${Rb.h < 12 ? ` (como si fuera el 31/12/${Y0})` : ""}`;
+  const Ms = [M0]; let R = Rb, Mp = M0, pp = base.pyg;
+  for (const a of anios){
+    R = realSig(R, Mp, pp);
+    const hip = { ...Mp.H, ...(a.hip || {}), capex_lineas: a.capex ? [{ nota:"", total:+a.capex, mes:{} }] : [] };
+    const M = motor(R, a.Y, a.pyg, hip, { S0:aperturaSig(Mp) });
+    // Días de la apertura (columna «Apert.» de los ratios): los de diciembre del año anterior
+    const u = Mp.meses[Mp.meses.length - 1], d = (sal, b) => u[b] ? Math.abs(u[sal]) / u[b] * 30 : null;
+    M.sug = { ...M.sug, dias_cobro:d("cli","bCli"), dias_prov:d("prov","bProv"), dias_acr:d("acr","bAcr"), dias_exist:d("exi","bExi"), det:() => ({ formula:[`Días a 31/12/${a.Y - 1} en la proyección de ${a.Y - 1}.`] }) };
+    M.proy = true; M.ebitdaAnual = ebitda(a.pyg); Ms.push(M); Mp = M; pp = a.pyg;
+  }
+  return { Ms, R0:Rb, apLab, rfSel };
+}
+// Cifras de balance de un año (para la lista y la comparación de escenarios)
+export function resumenBalProy(P, k){
+  const M = P.Ms[k]; if (!M) return null;
+  const u = M.meses[M.meses.length - 1], B = M.BM[M.BM.length - 1], eb = M.ebitdaAnual || 0;
+  const r = ratios(B, u, eb), circ = M.meses.map(m => m.circ), mx = Math.max(...circ);
+  return { caja:u.caja, circ:u.circ, fm:r.fm, dfn:r.dfn, dfnEbitda:r.dfnEbitda, pn:B.val.get("PN") || 0, maxCirc:mx, mesMax:M.meses[circ.indexOf(mx)].i, res:M.meses.reduce((s, m) => s + m.bai + m.L, 0), autonomia:r.autonomia, eb };
+}
+
+// ctx: { P (motorProyeccion), anios:[Yb..Yb+N], pygs:[pyg de cada año], hipEsc(k) → { clave:valor } escrito en el año k (1..N),
+//        capexEsc(k), puedeEd, guardar(k, clave, valor|null), base:{ id, nombre }, cambiarBase() }
+export function tabBalanceProy(box, ctx){
+  const P = ctx.P;
+  if (P.cargando){ box.append(el("div","card empty",`Cargando el cierre de ${ctx.anios[0] - 1} y la financiación…`)); return; }
+  if (P.error){ box.append(el("div","card empty", "No se han podido cargar los datos reales (hace falta permiso de Cierres): " + P.error)); return; }
+  if (P.sinCierre){ box.append(el("div","card empty", `No hay cierre de ${P.Y0} cargado en Finanzas › Cierres: es el balance de partida del presupuesto base.`)); return; }
+  const Ms = P.Ms, A = ctx.anios, N = A.length - 1;
+  if (S.proyAnio != null && !A.includes(S.proyAnio)) S.proyAnio = null;
+  const ya = S.proyAnio, k = ya == null ? null : A.indexOf(ya), M = k == null ? null : Ms[k];
+  // Referencia del balance de partida y del presupuesto base
+  const ref = el("p","hint pto-bal-ref");
+  ref.append(document.createTextNode(`Presupuesto base: «${ctx.base.nombre}» ${A[0]} · balance de partida: ${P.apLab} · `));
+  ctx.nota(`El año ${A[0]} es el presupuesto base tal cual: su balance de partida (el último cierre o el rolling forecast que tenga elegido) y sus hipótesis de balance, que se cambian en el propio presupuesto (pestaña Balance y tesorería). Cada año siguiente parte del balance previsto a 31/12 del anterior, con su resultado pasado a reservas. Para tomar otro escenario de presupuesto como base, «Cambiar el presupuesto base».`);
+  const vb = el("a",null,"Abrir el presupuesto base"); vb.href = "#presupuesto-" + ctx.base.id; ref.append(vb);
+  if (ctx.cambiarBase){ ref.append(" · "); const cb = el("a",null,"Cambiar el presupuesto base"); cb.href = "#"; cb.addEventListener("click", e => { e.preventDefault(); ctx.cambiarBase(); }); ref.append(cb); }
+  box.append(ref);
+  // Avisos del balance de partida (un descuadre de la apertura se arrastra a todos los años: se avisa una vez)
+  for (const a of Ms[0].avisos) box.append(el("p","cie-aviso", a));
+  Ms.slice(1).forEach((X, j) => { if (Math.abs(X.cuadre0 - Ms[0].cuadre0) > 1) box.append(el("p","cie-aviso", `${A[j + 1]}: el balance de partida no cuadra (diferencia ${eur(X.cuadre0)} €).`)); });
+  // KPIs: del año elegido o de toda la proyección
+  const lim = P.R0.limPool, rs = Ms.map((_, j) => resumenBalProy(P, j));
+  const kk = M ? [k] : Ms.map((_, j) => j), ult = rs[kk[kk.length - 1]], ini = k ? rs[k - 1] : null;
+  const resT = kk.reduce((s, j) => s + rs[j].res, 0), mx = kk.reduce((b, j) => rs[j].maxCirc > b.v ? { v:rs[j].maxCirc, j } : b, { v:-Infinity, j:kk[0] });
+  const kp = el("div","kpis"), Yf = A[kk[kk.length - 1]];
+  const kpi = (t, v, d, mal) => { const c = el("div","kpi" + (mal ? " bad" : "")); c.append(el("small",null,t), el("b",null,v)); if (d) c.append(el("span","delta" + (d.c ? " " + d.c : ""), d.t)); return c; };
+  const dv = (a, b, inv) => { if (b == null) return null; const x = a - b; return { t:`${x > 0 ? "+" : ""}${eur(x) || "0"} € frente a ${A[k - 1]}`, c: Math.abs(x) < 0.5 ? "" : (x > 0) !== !!inv ? "up" : "down" }; };
+  kp.append(kpi(M ? `Resultado ${ya}` : `Resultado acumulado ${A[0]}-${A[N]}`, eur(resT) + " €", null, resT < 0),
+    kpi(`Fondo de maniobra · dic ${Yf}`, eur(ult.fm) + " €", ini && dv(ult.fm, ini.fm), ult.fm < 0),
+    kpi(`Deuda financiera neta · dic ${Yf}`, eur(ult.dfn) + " €", ini && dv(ult.dfn, ini.dfn, true)),
+    kpi("Máximo dispuesto de circulante", eur(mx.v) + " €", { t:`${MESL[rs[mx.j].mesMax]} ${A[mx.j]}${lim ? ` · límite del pool ${eur(lim)} €` : ""}`, c: lim && mx.v > lim ? "down" : "" }, lim && mx.v > lim));
+  box.append(kp);
+  if (lim){ const sup = []; Ms.forEach((X, j) => { const m2 = X.meses.filter(m => m.circ > lim).map(m => MES[m.i]); if (m2.length && kk.includes(j)) sup.push(`${A[j]} (${m2.join(", ")})`); });
+    if (sup.length) box.append(el("p","cie-aviso", `La necesidad de circulante supera el límite del pool (${eur(lim)} € según el CRM Financiero) en ${sup.join("; ")}.`)); }
+  // Controles: año (todos o uno) y vista
+  const ctl = el("div","ctrl");
+  const sa = el("div","seg"), bt = (t, v, tit) => { const b = el("button",null,t); b.type = "button"; if (tit) b.title = tit; b.setAttribute("aria-pressed", String(S.proyAnio === v)); b.addEventListener("click", () => { S.proyAnio = v; render(); }); sa.append(b); };
+  bt("Todos los años", null, "Un dato por año (saldos a 31/12, flujos del año)"); A.forEach((y, j) => bt(j ? String(y) : `${y} (base)`, y, "Mes a mes de " + y));
+  const fa = el("div","fld"); fa.append(el("span",null,"Años"), sa); ctl.append(fa);
+  const sv = el("div","seg");
+  for (const [v, t] of VISTAS_BAL){ const b = el("button", null, t); b.type = "button"; b.setAttribute("aria-pressed", String((S.vistaP || "hip") === v)); b.addEventListener("click", () => { S.vistaP = v; render(); }); sv.append(b); }
+  const fv = el("div","fld"); fv.append(el("span",null,"Vista"), sv); ctl.append(fv);
+  const vista = S.vistaP || "hip";
+  if (vista !== "hip") botonesGrupos(ctl);
+  box.append(ctl);
+  if (vista === "hip") return vistaHipProy(box, ctx, Ms);
+  if (M){
+    const Y = A[k], cx = { D:{ p:{ anio:Y }, bal:{ hip:{} } }, puedeEd:false };
+    if (vista === "bal") vistaBal(box, M, [{ lab:`Apert.`, cls:"cie-acu" }, ...MES.map(m => ({ lab:`${m} ${String(Y).slice(2)}` }))], cx);
+    else if (vista === "tes") vistaTes(box, M, Y, M.R, null);
+    else if (vista === "eoaf") vistaEoaf(box, M, Y);
+    else vistaRat(box, M, Y, ctx.pygs[k], M.R);
+    return;
+  }
+  if (vista === "bal") vistaBalProy(box, Ms, A, ctx.nota);
+  else if (vista === "tes") vistaTesProy(box, Ms, A, P.R0, ctx.nota);
+  else if (vista === "eoaf") vistaEoafProy(box, Ms, A, ctx.nota);
+  else vistaRatProy(box, Ms, A, ctx.nota);
+}
+
+// Hipótesis por año: el año base (las aplicadas en el presupuesto, sin editar) y cada año proyectado
+function vistaHipProy(box, ctx, Ms){
+  const A = ctx.anios, N = A.length - 1, ed = ctx.puedeEd;
+  const w = el("div","tblwrap"), t = el("table","tbl pto-hip pry-bhip"); w.append(t);
+  const cg = el("colgroup"); cg.append(Object.assign(el("col"), { style:"width:30%" }), Object.assign(el("col"), { style:"width:12%" }));
+  for (let j = 0; j <= N; j++) cg.append(Object.assign(el("col"), { style:`width:${58 / (N + 1)}%` }));
+  t.append(cg);
+  const hr = el("tr"); hr.append(el("th",null,"Hipótesis"), el("th",null,"Unidad"));
+  A.forEach((y, j) => { const th = el("th","n", j ? String(y) : `${y} (base)`); if (!j) th.title = "Las aplicadas en el presupuesto base: se cambian en el presupuesto (pestaña Balance y tesorería)"; hr.append(th); });
+  t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
+  const celda = (j, val, d, escrito, clave, tit) => {
+    const td = el("td","n");
+    if (!j || !ed){ td.textContent = val == null ? "" : num(val, d); if (j && !escrito) td.classList.add("pry-her"); return td; }
+    const i = el("input","pin pin-s"); i.value = val == null ? "" : num(val, d); i.dataset.k = `bh${j}|${clave}`; i.title = tit;
+    if (!escrito) i.classList.add("pto-sug");
+    i.addEventListener("focus", () => i.select());
+    i.addEventListener("change", async () => { const v = i.value.trim() === "" ? null : parseNum(i.value); if (Number.isNaN(v)){ toast("Escribe un número"); return; } await ctx.guardar(j, clave, v); });
+    td.append(i); return td;
+  };
+  for (const x of HIP_PROY){
+    const tr = el("tr"); const tl = el("td",null,x.lab); tl.title = x.como; tr.append(tl, el("td","pto-u", x.u));
+    A.forEach((y, j) => { const esc = j ? ctx.hipEsc(j) : {}; tr.append(celda(j, Ms[j].H[x.k], x.d, j && esc[x.k] != null, x.k, `Valor de ${y}. Vacío = el del año anterior (${num(Ms[j - 1] ? Ms[j - 1].H[x.k] : null, x.d)})`)); });
+    tb.append(tr);
+  }
+  { // Inversiones del año
+    const tr = el("tr"); tr.append(el("td",null,"Inversiones (capex) del año"), el("td","pto-u","€"));
+    A.forEach((y, j) => { const v = Ms[j].capexM.reduce((s, c) => s + (c || 0), 0), esc = j ? ctx.capexEsc(j) : null; tr.append(celda(j, v, 0, j && esc != null, "capex", `Inversiones de ${y}, repartidas a partes iguales en los 12 meses. Vacío = sin inversiones`)); });
+    tb.append(tr);
+  }
+  box.append(w);
+  ctx.nota(`Hipótesis de balance de cada año. ${A[0]} (base) = las aplicadas en el presupuesto «${ctx.base.nombre}» (se cambian allí). En los años proyectados, lo que no se escribe (en gris) es lo del año anterior; borra un valor para volver a heredarlo. Inversiones: importe del año, a partes iguales en los 12 meses (sin escribir, ninguna); su amortización es la de la cuenta de resultados (I). Existencias = consumo medio mensual del año × días / 30. Los financieros (J: préstamos según sus cuadros + coste del circulante sobre el dispuesto) y el impuesto (L: % sobre el resultado positivo acumulado del año, que se paga en julio del siguiente) se calculan aquí y pasan a la cuenta de resultados de la proyección. Pasa el ratón por el nombre de cada hipótesis para ver cómo se sugirió en el presupuesto.`);
+}
+
+const finAnio = M => M.BM[M.BM.length - 1];
+function vistaBalProy(box, Ms, A, nota){
+  const todos = [Ms[0].B0, ...Ms.map(finAnio)], filas = [];
+  const cols = [{ lab:`31/12/${String(A[0] - 1).slice(2)} (apert.)`, cls:"cie-acu" }, ...A.map(y => ({ lab:`31/12/${String(y).slice(2)}` }))];
+  const hoja = new Set(BAL.filter((b, i) => !(BAL[i + 1] && BAL[i + 1].niv > b.niv)).map(b => b.id));
+  const nombres = c => { for (const M of Ms){ const n = M.nombres(c); if (n) return n; } return ""; };
+  for (const b of BAL){
+    const v = todos.map(x => x.val.get(b.id) || 0);
+    if (b.niv > 0 && v.every(x => Math.abs(x) < 0.5)) continue;
+    filas.push({ key:"pb|" + b.id, niv:b.niv, lab:b.lab, vals:v, cls: b.niv === 0 ? "cie-calc" : b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null });
+    if (!hoja.has(b.id)) continue;
+    const ctas = new Map(); todos.forEach((x, i) => { for (const d of x.det.get(b.id) || []){ const a = ctas.get(d.cuenta) || Array(todos.length).fill(0); a[i] += d.v; ctas.set(d.cuenta, a); } });
+    for (const [c, a] of [...ctas].filter(([, a]) => a.some(x => Math.abs(x) >= 0.5)).sort((x, y) => x[0].localeCompare(y[0]))){
+      const sg = b.lado === "A" ? 1 : -1;
+      filas.push({ key:`pb|${b.id}|${c}`, niv:b.niv + 1, lab:`${c} · ${nombres(c)}`, vals:a, cls:"cie-lin", calc: j => j ? conSigno(explicaSaldo(Ms[j - 1], c, Ms[j - 1].meses.length - 1), sg) : { formula:[`Saldo de apertura del presupuesto base (${A[0]}).`] } });
+    }
+  }
+  filas.push({ key:"pb|ctrl", niv:0, lab:"Control: activo − (patrimonio neto + pasivo)", vals:todos.map(x => (x.val.get("ACT") || 0) - (x.val.get("PNP") || 0)), cls:"cie-calc", rojo: v => Math.abs(v) >= 0.5 });
+  tabla(box, null, cols, filas, { lab0:"Balance según el PGC (saldo a 31/12)" });
+  nota("Saldos a 31/12 de cada año (pincha en el saldo de una cuenta para ver su cálculo de diciembre). Para verlo mes a mes, elige el año arriba. El resultado de cada año pasa a reservas al abrir el siguiente; las inversiones, la amortización y el impuesto previstos de años anteriores quedan en sus cuentas «de años anteriores».");
+}
+function vistaTesProy(box, Ms, A, R0, nota){
+  const cols = [...A.map((y, j) => ({ lab: j ? String(y) : `${y} (base)` })), { lab:`Total ${A[0]}-${A[A.length - 1]}`, cls:"cie-acu" }];
+  const sumF = (M, k) => M.meses.reduce((s, m) => s + (m.f[k] || 0), 0);
+  const filas = [], fila = (key, niv, lab, k, cls, o = {}) => { const v = Ms.map(M => o.fn ? o.fn(M) : sumF(M, k)); filas.push({ key:"pt|" + key, niv, lab, vals: o.sinTot ? [...v, o.tot ?? null] : [...v, v.reduce((s, x) => s + (x || 0), 0)], cls,
+    calc: j => j >= Ms.length ? null : o.fn ? (o.calc ? o.calc(Ms[j], j) : null) : { formula:[`Suma de los 12 meses de ${A[j]} = ${eur(sumF(Ms[j], k))}`], filas:Ms[j].meses.map(m => [`${MES[m.i]} ${A[j]}`, m.f[k] || 0]).concat([["Total", sumF(Ms[j], k), 1]]), nota:"El cálculo de cada mes está en la vista Tesorería de ese año (elige el año arriba)." } }); };
+  fila("exp", 0, "Flujo de explotación", "explotacion", "wk");
+  fila("cob", 1, "Cobros de clientes", "cobros", "cie-lin"); fila("pro", 1, "Pagos a proveedores", "pagosProv", "cie-lin"); fila("acr", 1, "Pagos a acreedores", "pagosAcr", "cie-lin");
+  fila("per", 1, "Pagos de personal", "pagosPers", "cie-lin"); fila("iva", 1, "Liquidaciones de IVA", "iva", "cie-lin"); fila("is", 1, "Impuesto sobre beneficios del año anterior", "is", "cie-lin"); fila("otr", 1, "Otros ingresos y extraordinarios", "otros", "cie-lin");
+  fila("cap", 0, "Inversiones (con IVA)", "capex", "wk");
+  fila("lib", 0, "Flujo libre (explotación + inversiones)", "libre", "cie-calc");
+  fila("fin", 0, "Financiación", null, "wk", { fn: M => sumF(M, "intereses") + sumF(M, "prestamos") });
+  fila("int", 1, "Gastos financieros", "intereses", "cie-lin"); fila("pre", 1, "Devolución de préstamos (capital)", "prestamos", "cie-lin");
+  fila("nec", 0, "Excedente (+) o necesidad (−) del año", "necesidad", "cie-calc");
+  fila("cir", 0, "Disposición (+) o devolución (−) de circulante", "circulante", "cie-lin");
+  fila("ci", 0, "Tesorería al inicio", null, "cie-lin", { fn: M => M.meses[0].f.cajaIni, sinTot:true, tot:Ms[0].meses[0].f.cajaIni });
+  fila("cf", 0, "Tesorería al final", null, "cie-calc", { fn: M => M.meses[M.meses.length - 1].f.cajaFin, sinTot:true, tot:Ms[Ms.length - 1].meses[11].f.cajaFin });
+  fila("cd", 0, "Circulante dispuesto a 31/12", null, "cie-calc", { fn: M => M.meses[M.meses.length - 1].circ, sinTot:true, tot:Ms[Ms.length - 1].meses[11].circ });
+  fila("cm", 0, "Máximo dispuesto de circulante en el año", null, "cie-lin", { fn: M => Math.max(...M.meses.map(m => m.circ)), sinTot:true, tot:Math.max(...Ms.flatMap(M => M.meses.map(m => m.circ))),
+    calc: M => { const c = M.meses.map(m => m.circ), mx = Math.max(...c); return { formula:[`Mayor dispuesto a fin de mes de ${M.Y}: ${MESL[M.meses[c.indexOf(mx)].i]} = ${eur(mx)}`], filas:M.meses.map(m => [`${MES[m.i]} ${M.Y}`, m.circ]) }; } });
+  if (R0.limPool) fila("lim", 0, "Disponible en el pool en el peor mes (límite − máximo dispuesto)", null, "cie-lin", { fn: M => R0.limPool - Math.max(...M.meses.map(m => m.circ)), sinTot:true, tot:null });
+  if (R0.limPool) filas[filas.length - 1].rojo = v => v != null && v < -0.5;
+  tabla(box, null, cols, filas, { lab0:"Tesorería por años" });
+  nota("Flujos de cada año (suma de sus 12 meses; pincha para ver los meses). El desglose y el cálculo de cada flujo están en la vista Tesorería de cada año. Si la tesorería baja de la mínima se dispone de las líneas de circulante y los excedentes las devuelven.");
+}
+function vistaEoafProy(box, Ms, A, nota){
+  const PER = Ms.map(M => { const imp = new Map(); for (const m of M.meses) for (const [c, v] of m.imp) imp.set(c, (imp.get(c) || 0) + v); return { B0:M.B0, B1:finAnio(M), imp }; });
+  const impT = new Map(); for (const p of PER) for (const [c, v] of p.imp) impT.set(c, (impT.get(c) || 0) + v);
+  PER.push({ B0:Ms[0].B0, B1:finAnio(Ms[Ms.length - 1]), imp:impT });
+  const E = PER.map(p => eoaf(p.B0, p.B1, p.imp, Ms[0].R.como));
+  if (!E.every(e => Math.abs(e.varFM - e.varFMdet) < 0.5)) box.append(el("p","cie-aviso","El EOAF no cuadra: la variación del fondo de maniobra (A − B) no coincide con la del activo y el pasivo corriente."));
+  const Mp = { meses:Ms.map(() => ({ i:11 })), nombres:c => { for (const M of Ms){ const n = M.nombres(c); if (n) return n; } return ""; }, etq: j => `diciembre de ${A[j]}`, etqA: j => `diciembre de ${A[j] - 1}` };
+  tabla(box, null, [...A.map((y, j) => ({ lab: j ? String(y) : `${y} (base)` })), { lab:`${A[0]}-${A[A.length - 1]}`, cls:"cie-acu" }], filasEoaf(E, PER, Mp), { lab0:"Estado de origen y aplicación de fondos" });
+  nota("Cuadro de financiación de cada año (del balance a 31/12 del anterior al de 31/12 del año) y de toda la proyección (de la apertura del presupuesto base al último año). Pincha en cualquier importe para ver el cálculo.");
+}
+function vistaRatProy(box, Ms, A, nota){
+  const todos = [Ms[0].B0, ...Ms.map(finAnio)], RT = todos.map((b, j) => ratios(b, j ? Ms[j - 1].meses[11] : null, j ? Ms[j - 1].ebitdaAnual : Ms[0].ebitdaAnual)), v = k => RT.map(r => r[k]);
+  const dias = (k, sal, base) => [Ms[0].sug[k], ...Ms.map(M => { const m = M.meses[M.meses.length - 1]; return m[base] ? Math.abs(m[sal]) / m[base] * 30 : null; })];
+  const filas = [
+    { key:"pr|fm", niv:0, lab:"Fondo de maniobra (activo corriente − pasivo corriente)", vals:v("fm"), rojo: x => x < 0 },
+    { key:"pr|nof", niv:0, lab:"NOF (existencias + deudores − acreedores comerciales)", vals:v("nof") },
+    { key:"pr|liq", niv:0, lab:"Liquidez (activo corriente / pasivo corriente)", vals:v("liquidez"), fmt:"x", rojo: x => x != null && x < 1 },
+    { key:"pr|dc", niv:0, lab:"Días de cobro", vals:dias("dias_cobro", "cli", "bCli"), fmt:"dias" },
+    { key:"pr|dp", niv:0, lab:"Días de pago a proveedores", vals:dias("dias_prov", "prov", "bProv"), fmt:"dias" },
+    { key:"pr|da", niv:0, lab:"Días de pago a acreedores", vals:dias("dias_acr", "acr", "bAcr"), fmt:"dias" },
+    { key:"pr|de", niv:0, lab:"Días de existencias", vals:dias("dias_exist", "exi", "bExi"), fmt:"dias" },
+    { key:"pr|dfn", niv:0, lab:"Deuda financiera neta (deuda financiera − tesorería)", vals:v("dfn") },
+    { key:"pr|dfe", niv:0, lab:"DFN / EBITDA del año", vals:v("dfnEbitda"), fmt:"x", rojo: x => x != null && x > 4 },
+    { key:"pr|aut", niv:0, lab:"Autonomía financiera (patrimonio neto / total)", vals:v("autonomia"), fmt:"pct", rojo: x => x != null && x < 0.2 },
+    { key:"pr|end", niv:0, lab:"Endeudamiento (pasivo / patrimonio neto)", vals:v("endeud"), fmt:"x" },
+  ];
+  const g = (j, id) => todos[j].val.get(id) || 0;
+  const C = {
+    "pr|fm": j => ({ formula:[`Activo corriente − pasivo corriente = ${eur(g(j, "B"))} − ${eur(g(j, "PC"))} = ${eur(RT[j].fm)}`] }),
+    "pr|liq": j => ({ formula:[`Activo corriente / pasivo corriente = ${eur(g(j, "B"))} / ${eur(g(j, "PC"))} = ${num(RT[j].liquidez, 2)}`] }),
+    "pr|dfe": j => ({ formula:[`Deuda financiera neta / EBITDA ${j ? A[j - 1] : A[0]} = ${eur(RT[j].dfn)} / ${eur(j ? Ms[j - 1].ebitdaAnual : Ms[0].ebitdaAnual)} = ${num(RT[j].dfnEbitda, 2)}`] }),
+    "pr|aut": j => ({ formula:[`Patrimonio neto / (patrimonio neto + pasivo) = ${eur(g(j, "PN"))} / ${eur(g(j, "PNP"))} = ${num(RT[j].autonomia * 100, 1)} %`] }),
+    "pr|end": j => ({ formula:[`(Pasivo no corriente + pasivo corriente) / patrimonio neto = (${eur(g(j, "PNC"))} + ${eur(g(j, "PC"))}) / ${eur(g(j, "PN"))} = ${num(RT[j].endeud, 2)}`] }),
+  };
+  for (const f of filas) f.calc = C[f.key];
+  tabla(box, null, [{ lab:`31/12/${String(A[0] - 1).slice(2)} (apert.)`, cls:"cie-acu" }, ...A.map(y => ({ lab:`31/12/${String(y).slice(2)}` }))], filas, { lab0:"Ratios a 31/12" });
+  nota("Calculados con el balance a 31/12 de cada año; DFN/EBITDA con el EBITDA del año (la apertura, con el del presupuesto base). Días: saldo de diciembre / media de los tres últimos meses × 30 (existencias, sobre el consumo medio del año). En rojo: fondo de maniobra negativo, liquidez < 1, DFN/EBITDA > 4 y autonomía < 20 %.");
 }
