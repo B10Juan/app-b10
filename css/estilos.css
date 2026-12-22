@@ -2191,3 +2191,8 @@ body:has(.cie-full){overflow:hidden}
 .pry-gcab .pry-acc{margin-left:auto;display:flex;gap:8px}
 .pto-lista tr.pry-sub td{background:var(--surface-2);font-size:12.5px;color:var(--ink-2)}
 .pto-lista td.pry-sub-lab{padding-left:34px}
+/* Proyecciones › Balance y tesorería: hipótesis por año (columnas de años iguales, sin barra horizontal) */
+.pto .tbl.pto-hip.pry-bhip{table-layout:fixed;width:100%}
+.pto .tbl.pto-hip.pry-bhip td:first-child{white-space:normal}
+.pto .tbl.pto-hip.pry-bhip input.pin{width:100%;max-width:110px}
+.pto .tbl.pto-hip.pry-bhip td.pry-her{color:var(--ink-3);font-style:italic}
