@@ -4,11 +4,15 @@
 //    se abre en su distribución mensual. Manda siempre lo último que se cambia: si se tocan los meses, el anual pasa a ser
 //    su suma; si después se cambia el anual, se reparte con el mismo peso que tenía cada mes.
 //  · Evolución anual: la cuenta de resultados analítica por años (solo lectura) con % s/ ventas y variaciones.
+//  · Balance y tesorería (Fase 3): balance, tesorería, EOAF y ratios de cada año (pto_balance.js · motorProyeccion). El año
+//    base es el presupuesto tal cual; cada año siguiente parte del 31/12 del anterior. Sus hipótesis se guardan en proy_lineas
+//    con clave «bal›<hipótesis>» (modo abs). Financieros (J) e impuesto (L) salen de aquí y pasan a la cuenta de resultados.
 // Datos: finanzas.proyecciones y finanzas.proy_lineas (migración 76). La base sale del Resumen analítico del presupuesto.
 import { sb, render, cabecera, infoCabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 import { pygDePresupuesto, listaPresupuestos } from "./presupuestos.js";
+import { motorProyeccion, tabBalanceProy, resumenBalProy, HIP_PROY } from "./pto_balance.js";
 
 const Q = { lista:null, loading:false, sel:new Set(), anioG:new Map(), cmp:null, det:new Map(), cargando:new Set(), tab:"hip", mes:null, ab:new Map(), def:0, anios:null, metr:new Set(["imp","pct","vp","ve"]) };
 const fz = () => sb.schema("finanzas");
@@ -272,6 +276,35 @@ function calcular(X){
   return { V, cols, colsM, ventas:cols.map(c => c.A), anios:Array.from({ length:N + 1 }, (_, i) => b + i) };
 }
 
+// ---------- Balance y tesorería (Fase 3) ----------
+const BALK = "bal›";   // clave de las hipótesis de balance en proy_lineas
+const pygAnio = (C, i) => { const o = {}; for (const L of ["A","B","C","D","E","F","G","H","I","K"]) o[L] = C.V.get(L)[i].meses.slice(); return o; };
+// Motor de balance de toda la proyección (memorizado mientras no cambien sus datos)
+function cadenaBal(X, C){
+  const b = X.base.p.anio, N = X.pr.anios, pygs = C.anios.map((_, i) => pygAnio(C, i));
+  const hipEsc = i => { const o = {}; for (const x of HIP_PROY){ const l = X.lineas.get((b + i) + "|" + BALK + x.k); if (l && l.valor != null) o[x.k] = l.valor; } return o; };
+  const capexEsc = i => { const l = X.lineas.get((b + i) + "|" + BALK + "capex"); return l && l.valor != null ? l.valor : null; };
+  const anios = []; for (let i = 1; i <= N; i++) anios.push({ Y:b + i, pyg:pygs[i], hip:hipEsc(i), capex:capexEsc(i) });
+  const base = { pyg:pygs[0], hip:(X.base.bal && X.base.bal.hip) || {} }, key = JSON.stringify([b, base, anios]);
+  if (!Q.balMemo) Q.balMemo = new Map();
+  const mm = Q.balMemo.get(X.pr.id); if (mm && mm.key === key) return mm.r;
+  const P = motorProyeccion(b, base, anios), r = { P, pygs, hipEsc, capexEsc };
+  if (P.Ms) Q.balMemo.set(X.pr.id, { key, r });
+  return r;
+}
+// Lleva a la cuenta de resultados los financieros (J) y el impuesto (L) calculados en el balance
+function conJL(C, P){
+  if (!P || !P.Ms || C.jl) return C;
+  P.Ms.forEach((M, i) => { if (i >= C.cols.length) return;
+    for (const [L, f] of [["J", m => m.J], ["L", m => m.L]]){ const meses = Array(12).fill(0); for (const m of M.meses) meses[m.i] = f(m) || 0; const v = C.V.get(L)[i]; v.meses = meses; v.anual = sum12(meses); } });
+  C.cols = C.cols.map((_, i) => calcColumna(g => C.V.get(g[0])[i].anual));
+  C.colsM = C.cols.map((_, i) => Array.from({ length:12 }, (_, m) => calcColumna(g => C.V.get(g[0])[i].meses[m])));
+  C.jl = true; return C;
+}
+const esJL = (C, n) => !!C.jl && n.raiz && (n.L === "J" || n.L === "L");
+const sinDat = (C, n) => n.raiz && !n.hijos.length && !esJL(C, n);
+const notaFila = (C, n) => esJL(C, n) ? "calculado en Balance y tesorería" : sinDat(C, n) ? "sin datos en el presupuesto base" : null;
+
 // ---------- Guardar hipótesis ----------
 async function guardarLineas(X, filas, borrar){
   const id = X.pr.id;
@@ -332,7 +365,7 @@ function detalle(app, id){
   if (!X){ cargarDet(id); cabecera(app, "Proyección", null, { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos"); app.append(el("div","pad card empty","Cargando proyección…")); return; }
   if (X.noExiste || X.error || X.sinBase){ cabecera(app, "Proyección", null, { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos");
     const c = el("div","pad card empty", X.noExiste ? "Esta proyección no existe (puede que se haya eliminado)." : X.sinBase ? "El presupuesto base de esta proyección ya no existe." : "No se ha podido cargar."); const a = el("a",null," Volver a la lista"); a.href = "#proyecciones"; c.append(a); app.append(c); Q.det.delete(id); return; }
-  const pr = X.pr, b = X.base.p, C = calcular(X); document.title = "Proyección: " + pr.nombre;
+  const pr = X.pr, b = X.base.p, C = calcular(X), BX = cadenaBal(X, C); conJL(C, BX.P); document.title = "Proyección: " + pr.nombre;
   cabecera(app, pr.nombre, null, { txt:"Finanzas › Presupuestos › Proyecciones" }, "presupuestos");
   Q.infoBox = infoTitulo(app, `${pr.descripcion ? pr.descripcion + " · " : ""}Base: presupuesto «${b.nombre}» ${b.anio} · proyección ${b.anio + 1} – ${b.anio + pr.anios}`);
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
@@ -343,13 +376,18 @@ function detalle(app, id){
   const vl = el("a","btn","‹ Todas las proyecciones"); vl.href = "#proyecciones"; acc.append(vl);
   if (hdr) hdr.append(acc); else box.append(acc);
   const tabs = el("nav","tabs");
-  for (const [k, t] of [["hip","Hipótesis"],["evo","Evolución anual"]]){ const a = el("a",null,t); a.href = "#proyeccion-" + id; if (Q.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); Q.tab = k; Q.mes = null; render(); }); tabs.append(a); }
+  for (const [k, t] of [["hip","Hipótesis"],["evo","Evolución anual"],["bal","Balance y tesorería"]]){ const a = el("a",null,t); a.href = "#proyeccion-" + id; if (Q.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); Q.tab = k; Q.mes = null; render(); }); tabs.append(a); }
   box.append(tabs);
   // Hipótesis que no encuentran su partida (p. ej. tras cambiar el presupuesto base): no cuentan; se avisa y se pueden borrar
-  const huer = [...X.lineas.keys()].filter(k => { const [y, c] = [+k.split("|")[0], k.slice(k.indexOf("|") + 1)]; return y > b.anio && y <= b.anio + pr.anios && !X.arbol.porKey.has(c); });
+  const huer = [...X.lineas.keys()].filter(k => { const [y, c] = [+k.split("|")[0], k.slice(k.indexOf("|") + 1)]; return y > b.anio && y <= b.anio + pr.anios && !c.startsWith(BALK) && !X.arbol.porKey.has(c); });
   if (huer.length){ const av = el("div","card pry-aviso"); av.append(el("span",null,`${huer.length} hipótesis no encuentran su partida en el presupuesto base «${b.nombre}» (por ejemplo, una cuenta que ese presupuesto no tiene) y no se están aplicando.`));
     if (puedeEd()){ const bb = el("button","btn small","Borrar esas hipótesis"); bb.addEventListener("click", () => { if (confirm("¿Borrar las " + huer.length + " hipótesis sin partida? No se puede deshacer.")) guardarLineas(X, null, huer.map(k => [+k.split("|")[0], k.slice(k.indexOf("|") + 1)])); }); av.append(bb); }
     box.append(av); }
+  if (Q.tab === "bal"){ Q.mes = null;
+    tabBalanceProy(box, { P:BX.P, anios:C.anios, pygs:BX.pygs, hipEsc:BX.hipEsc, capexEsc:BX.capexEsc, puedeEd:puedeEd(), base:{ id:b.id, nombre:b.nombre },
+      guardar:(i, clave, v) => v == null ? guardarLineas(X, null, [[b.anio + i, BALK + clave]]) : guardarLineas(X, [{ anio:b.anio + i, clave:BALK + clave, modo:"abs", valor:v }]),
+      cambiarBase: puedeEd() ? () => dlgProy(X) : null, nota:t => nota(box, t) });
+    return; }
   const ctl = el("div","ctrl"), ac2 = el("div","acc");
   const d1 = el("button","btn small","Desplegar todo"); d1.type = "button"; d1.addEventListener("click", () => { Q.ab = new Map(); Q.def = 99; render(); });
   const d2 = el("button","btn small","Agrupar todo"); d2.type = "button"; d2.addEventListener("click", () => { Q.ab = new Map(); Q.def = 0; render(); });
@@ -375,7 +413,7 @@ function celdaLab(n, nota){
   const td = el("td"); td.style.paddingLeft = (8 + 16 * n.niv + (n.hijos.length ? 0 : 24)) + "px";
   if (n.hijos.length){ const ab = estaAb(n), b = el("button","pto-tog", ab ? "▾" : "▸"); b.type = "button"; b.title = ab ? "Agrupar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab));
     b.addEventListener("click", () => { Q.ab.set(n.key, !ab); render(); }); td.append(b); }
-  td.append(document.createTextNode(n.lab)); if (nota){ const sm = el("small","cie-nota", nota === "sin datos en el presupuesto base" ? "sin datos" : nota); sm.title = nota; td.append(sm); } return td;
+  td.append(document.createTextNode(n.lab)); if (nota){ const sm = el("small","cie-nota", { "sin datos en el presupuesto base":"sin datos", "calculado en Balance y tesorería":"calculado" }[nota] || nota); sm.title = nota; td.append(sm); } return td;
 }
 const clsFila = n => n.raiz ? "wk" : n.niv === 1 ? "cie-n2" : n.niv >= 3 ? "cie-lin" : null;
 function filaCalc(c, vals, extra){
@@ -416,8 +454,8 @@ function tabHipotesis(box, X, C){
   for (const f of filas(X)){
     // % s/ cifra de consumos, personal directo y coste de ventas: en los años proyectados es el mismo % que se escribe arriba (no se repite)
     if (f.c){ const dup = ["pC","pD","pE"].includes(f.c.id); tb.append(filaCalc(f.c, C.cols.map((c, i) => ({ v:c[f.c.id], i })), ({ v, i }) => i === 0 ? [["cie-acu", fmtCalc(f.c, v)]] : [["pry-sep", ""], [null, dup ? "" : fmtCalc(f.c, v)]])); continue; }
-    const n = f.n, vals = C.V.get(n.key), sinDatos = n.raiz && !n.hijos.length;
-    const tr = el("tr", clsFila(n)); tr.append(celdaLab(n, sinDatos ? "sin datos en el presupuesto base" : null));
+    const n = f.n, vals = C.V.get(n.key), sinDatos = sinDat(C, n), jl = esJL(C, n);
+    const tr = el("tr", clsFila(n)); tr.append(celdaLab(n, notaFila(C, n)));
     tr.append(el("td","n cie-acu", eur(vals[0].anual)));
     for (let i = 1; i <= N; i++){
       const y = b + i, cur = vals[i].anual, prev = vals[i - 1].anual;
@@ -425,6 +463,7 @@ function tabHipotesis(box, X, C){
       const H = hojasDe(n), ls = H.map(h => lin(X, y, h)), escrita = n.base ? !!ls[0] : ls.length && ls.every(Boolean);
       const modoAbs = escrita && ls.every(l => l.modo === "abs");
       if (sinDatos){ tr.append(el("td","n pry-sep",""), el("td","n","")); continue; }
+      if (jl){ const td = el("td","n pry-her", eur(cur)); td.title = "Calculado en la pestaña Balance y tesorería"; tr.append(el("td","n pry-sep",""), td); continue; }
       tr.append(inp(pct, !escrita || modoAbs, v => ponPct(X, C, n, i, v), { pct:true, d:2, cls:"pry-sep", key:`p${i}|${n.key}`, suf: VAR.has(n.L) ? "s/v" : "Δ", sufT: VAR.has(n.L) ? "% sobre las ventas del año" : "% de incremento sobre el año anterior", title: VAR.has(n.L) ? "% sobre las ventas de " + y + " (vacío = el del año anterior)" : "% de incremento sobre " + (y - 1) + " (vacío = 0 %)" }));
       tr.append(inp(cur, !modoAbs, v => ponAbs(X, C, n, i, v), { key:`a${i}|${n.key}`, title: "Importe anual de " + y + (n.base ? "" : " (se reparte entre las partidas en proporción a su importe)") + ". Vacío = volver a la hipótesis en %" }));
     }
@@ -446,8 +485,8 @@ function tabMeses(box, X, C, i){
   const tb = el("tbody"), A = C.ventas[i]; t.append(tb);
   for (const f of filas(X)){
     if (f.c){ const tr = el("tr", f.c.pct ? "cie-pct" : "cie-calc"); tr.append(el("td",null,f.c.lab)); for (let m = 0; m < 12; m++) tr.append(el("td","n", fmtCalc(f.c, C.colsM[i][m][f.c.id]))); tr.append(el("td","n cie-acu", fmtCalc(f.c, C.cols[i][f.c.id])), el("td","n", f.c.pct || !A ? "" : pctf(C.cols[i][f.c.id] / A * 100))); tb.append(tr); continue; }
-    const n = f.n, v = C.V.get(n.key)[i], sinDatos = n.raiz && !n.hijos.length, l = n.base ? lin(X, y, n) : null;
-    const tr = el("tr", clsFila(n)); tr.append(celdaLab(n, sinDatos ? "sin datos en el presupuesto base" : null));
+    const n = f.n, v = C.V.get(n.key)[i], sinDatos = sinDat(C, n), l = n.base ? lin(X, y, n) : null;
+    const tr = el("tr", clsFila(n)); tr.append(celdaLab(n, notaFila(C, n)));
     for (let m = 0; m < 12; m++) tr.append(n.base ? inp(v.meses[m], !(l && l.dist), x => ponMes(X, C, n, i, m, x), { key:`m${m}|${n.key}`, title:"Importe de " + MESC[m] + " " + y + ": el total del año pasa a ser la suma de los meses" }) : el("td","n", sinDatos ? "" : eur(v.meses[m])));
     tr.append(el("td","n cie-acu", sinDatos ? "" : eur(v.anual)), el("td","n", sinDatos || !A ? "" : pctf(v.anual / A * 100)));
     tb.append(tr);
@@ -485,8 +524,8 @@ function tabEvolucion(box, X, C){
         if (f.c.pct) M.forEach(([k], j) => tr.append(el("td","n" + (j === 0 ? " pry-sep" : ""), k === "imp" ? fmtCalc(f.c, cur) : k === "vp" && i && cur != null && prev != null ? pp((cur - prev) * 100) : "")));
         else for (const [cls, tx] of celdas(cur, prev, i, C.ventas[i])) tr.append(el("td","n" + (cls ? " " + cls : ""), tx)); }
       tb.append(tr); continue; }
-    const n = f.n, vals = C.V.get(n.key), sinDatos = n.raiz && !n.hijos.length;
-    const tr = el("tr", clsFila(n)); tr.append(celdaLab(n, sinDatos ? "sin datos en el presupuesto base" : null));
+    const n = f.n, vals = C.V.get(n.key), sinDatos = sinDat(C, n);
+    const tr = el("tr", clsFila(n)); tr.append(celdaLab(n, notaFila(C, n)));
     for (const i of idx) for (const [cls, tx] of sinDatos ? M.map((_, j) => [j === 0 ? "pry-sep" : null, ""]) : celdas(vals[i].anual, i ? vals[i - 1].anual : null, i, C.ventas[i])) tr.append(el("td","n" + (cls ? " " + cls : ""), tx));
     tb.append(tr);
   }
@@ -503,6 +542,7 @@ function comparar(app, ids){
   if (!Q.lista){ if (!Q.loading) cargarLista(); box.append(el("div","card empty","Cargando proyecciones…")); return; }
   const E = ids.map(id => ({ x:Q.lista.find(x => x.id === id), r:Q.res.get(id) })).filter(e => e.x && e.r);
   if (E.length < 2){ box.append(el("div","card empty","Hacen falta al menos dos proyecciones que existan y tengan su presupuesto base.")); return; }
+  for (const e of E){ e.b = cadenaBal(e.r.X, e.r.C); conJL(e.r.C, e.b.P); }   // financieros e impuesto y balance de cada escenario
   const anios = [...new Set(E.flatMap(e => e.r.C.anios.slice(1)))].sort((a, b) => a - b);
   if (!anios.includes(Q.cmpAnio)) Q.cmpAnio = anios.find(y => E.every(e => e.r.C.anios.includes(y))) ?? anios[0];
   const y = Q.cmpAnio, ctl = el("div","ctrl"), sg = el("div","seg");
@@ -525,5 +565,18 @@ function comparar(app, ids){
     PYG_CALC.filter(c => c.antes === L).forEach(c => fila(c.lab, c.pct ? "cie-pct" : "cie-calc", v => v[c.id], c.pct));
     fila(g, "wk", v => v[L]);
     PYG_CALC.filter(c => c.tras === L).forEach(c => fila(c.lab, c.pct ? "cie-pct" : "cie-calc", v => v[c.id], c.pct)); }
-  nota(box, "— = ese escenario no llega a ese año. Dif.: en verde lo que mejora el resultado frente al primer escenario. Para ver el detalle por cuenta, entra en cada proyección.");
+  // Balance y tesorería a 31/12 del año elegido
+  const RB = E.map(e => { const i = e.r.C.anios.indexOf(y); return e.b.P.Ms && i >= 0 ? resumenBalProy(e.b.P, i) : null; });
+  const cargando = E.some(e => e.b.P.cargando);
+  const cab = el("tr","wk"), tdc = el("td",null, `Balance y tesorería a 31/12/${y}`); cab.append(tdc); E.forEach((_, k) => { cab.append(el("td","pry-sep"), el("td")); if (k) cab.append(el("td")); }); tb.append(cab);
+  if (cargando) tdc.append(el("small","cie-nota","cargando…"));
+  const filaB = (lab, fn, fmt, mejorMenos) => { const tr = el("tr"); tr.append(el("td",null,lab));
+    RB.forEach((r, k) => { const v = r ? fn(r) : null, tx = x => x == null || !isFinite(x) ? "" : fmt === "x" ? x.toLocaleString("es-ES", { minimumFractionDigits:2, maximumFractionDigits:2 }) : eur(x);
+      tr.append(el("td","n pry-sep", r ? tx(v) : "—"), el("td","n",""));
+      if (k){ const b0 = RB[0] ? fn(RB[0]) : null, d = v != null && b0 != null && isFinite(v) && isFinite(b0) ? v - b0 : null, ok = d != null && (mejorMenos ? d < 0 : d > 0);
+        tr.append(el("td","n" + (d == null || Math.abs(d) < (fmt === "x" ? 0.005 : 0.5) ? "" : ok ? " pto-up" : " pto-down"), d == null ? "" : fmt === "x" ? (d > 0 ? "+" : "") + d.toLocaleString("es-ES", { minimumFractionDigits:2, maximumFractionDigits:2 }) : (Math.abs(d) < 0.5 ? "0" : (d > 0 ? "+" : "") + eur(d)))); } });
+    tb.append(tr); };
+  filaB("Tesorería", r => r.caja); filaB("Circulante dispuesto", r => r.circ, null, true); filaB("Máximo dispuesto de circulante en el año", r => r.maxCirc, null, true);
+  filaB("Fondo de maniobra", r => r.fm); filaB("Deuda financiera neta", r => r.dfn, null, true); filaB("DFN / EBITDA", r => r.dfnEbitda, "x", true); filaB("Patrimonio neto", r => r.pn);
+  nota(box, "— = ese escenario no llega a ese año. Dif.: en verde lo que mejora el resultado frente al primer escenario. Para ver el detalle por cuenta, entra en cada proyección. Los gastos financieros (J) y el impuesto (L) y el bloque de balance y tesorería salen de la pestaña «Balance y tesorería» de cada escenario (en la deuda, el circulante y DFN/EBITDA, menos es mejor).");
 }
