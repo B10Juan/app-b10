@@ -183,7 +183,7 @@ export async function pygDePresupuesto(id, o = { sinFin:true }){
   if (!D || D.error){ P.det.delete(id); await cargarDet(id); D = P.det.get(id); }
   if (!D || D.error) throw new Error("No se ha podido cargar el presupuesto base");
   if (D.noExiste) return null;
-  return { p:D.p, G:pygPresupuesto(D, o) };
+  return { p:D.p, G:pygPresupuesto(D, o), bal:D.bal || { hip:{} } };   // bal: hipótesis de balance (Proyecciones › Balance y tesorería)
 }
 export const listaPresupuestos = async () => { const r = await fz().from("presupuestos").select("id,nombre,anio,es_base,oficial").order("anio", { ascending:false }).order("es_base", { ascending:false }).order("nombre"); if (r.error) throw r.error; return r.data; };
 // ---------- K. Resultados extraordinarios por cuenta (migración 79) ----------
