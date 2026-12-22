@@ -280,21 +280,34 @@ export function renderPresupuestos(app, ruta){
   return lista(app);
 }
 
+// «i» de información junto al título (como en Cierres y Proyecciones): recoge el subtítulo y las explicaciones de la lista
+function infoTitulo(app, textos){
+  const brand = app.querySelector("header.top .brand"), h1 = brand && brand.querySelector("h1"); if (!h1) return;
+  const p = brand.querySelector(":scope > p"); if (p) p.remove();
+  const box = el("div","cie-infobox"); for (const t of textos) box.append(el("p", null, t));
+  const b = el("button","cie-info","i"); b.type = "button"; b.title = "Información de esta pantalla"; b.setAttribute("aria-expanded", String(!!P.info)); box.hidden = !P.info;
+  b.addEventListener("click", e => { e.stopPropagation(); P.info = !P.info; box.hidden = !P.info; b.setAttribute("aria-expanded", String(P.info)); });
+  box.addEventListener("click", e => e.stopPropagation());
+  if (!infoTitulo.ok){ infoTitulo.ok = true; const cerrar = () => { if (!P.info) return; P.info = false; document.querySelectorAll(".pto-brand .cie-infobox").forEach(x => { x.hidden = true; }); document.querySelectorAll(".pto-brand .cie-info").forEach(x => x.setAttribute("aria-expanded","false")); };
+    document.addEventListener("click", cerrar); document.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(); }); }
+  h1.append(b); brand.classList.add("cie-brand", "pto-brand"); brand.append(box);
+}
+
 // ---------- Lista por años ----------
 function lista(app){
   document.title = "Presupuestos";
-  cabecera(app, "Presupuestos", "Presupuestos con nombre por año. Cada año tiene una base; los demás se crean a partir de ella o de otro presupuesto, cambiando partidas.", { txt:"Finanzas" }, "presupuestos");
+  cabecera(app, "Presupuestos", null, { txt:"Finanzas" }, "presupuestos");
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
   if (!P.lista){ if (!P.loading) cargarLista(); box.append(el("div","card empty","Cargando presupuestos…")); return; }
-  const ctl = el("div","ctrl"); const acc = el("div","acc");
+  const acc = el("div","acc pry-acc");
   if (P.sel.size >= 2){ const cb = el("button","btn","Comparar seleccionados (" + P.sel.size + ")"); cb.addEventListener("click", () => { location.hash = "presupuestos-comparar/" + [...P.sel].join(","); }); acc.append(cb); }
   if (puedeEd()){ const nb = el("button","btn primary","Nuevo presupuesto"); nb.addEventListener("click", () => dlgNuevo()); acc.append(nb); }
-  ctl.append(acc); box.append(ctl);
-  if (!P.lista.length){ box.append(el("div","card empty", puedeEd() ? "Todavía no hay presupuestos. Crea la base del año con «Nuevo presupuesto» (marcando «Es la base del año») o ejecuta el script 34b con la base de la hoja 62." : "Todavía no hay presupuestos.")); return; }
+  if (!P.lista.length){ const c0 = el("div","pry-gcab"); c0.append(el("span"), acc); box.append(c0); box.append(el("div","card empty", puedeEd() ? "Todavía no hay presupuestos. Crea la base del año con «Nuevo presupuesto» (marcando «Es la base del año») o ejecuta el script 34b con la base de la hoja 62." : "Todavía no hay presupuestos.")); return; }
   const anios = [...new Set(P.lista.map(x => x.anio))].sort((a,b) => b - a);
-  for (const a of anios){
+  anios.forEach((a, gi) => {
     const L = P.lista.filter(x => x.anio === a);
-    box.append(el("h2","pto-anio", String(a)));
+    // Botones (comparar y nuevo) a la altura del primer año, sin la franja blanca de arriba
+    const cab = el("div","pry-gcab"); cab.append(el("h2","pto-anio", String(a))); if (gi === 0) cab.append(acc); box.append(cab);
     const w = el("div","tblwrap"), t = el("table","tbl pto-lista"); w.append(t); box.append(w);
     const hr = el("tr"); for (const [h, n, title] of [["",0],["Presupuesto",0],["",0],["Ventas",1,"Ventas brutas del año (pestaña Ventas)"],["Consumos",1],["M.O.D",1,"Mano de obra directa, con ETT"],["Costes variables",1,"Comisiones, transportes de ventas y promociones"],["Mg. contribución",1,"Ventas − consumos − M.O.D − costes variables"],["M.O.E",1,"Personal de estructura: M.O.E y M.O.I"],["Gastos de explotación",1,"Cuentas 62x"],["EBITDA",1,"Mg. contribución − M.O.E − gastos de explotación"],["Dif. EBITDA con la base",1],["Modificado",0],["",0]]){ const th = el("th", n ? "n" : null, h); if (title) th.title = title; hr.append(th); }
     t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
@@ -321,8 +334,8 @@ function lista(app){
       }
       tr.append(ac); tb.append(tr);
     }
-  }
-  box.append(el("p","hint","Importes anuales en euros. Ventas = ventas brutas (pestaña Ventas). Costes variables = comisiones, transportes de ventas y promociones. Mg. contribución = ventas − consumos − M.O.D − costes variables. M.O.E = personal de estructura (coste empresa de M.O.E y M.O.I). Gastos de explotación = cuentas 62x. EBITDA = Mg. contribución − M.O.E − gastos de explotación. Debajo, el % sobre las ventas. Dif. EBITDA con la base: positiva (verde) = mejor que la base. Marca dos o más presupuestos para compararlos partida a partida."));
+  });
+  infoTitulo(app, ["Presupuestos con nombre por año. Cada año tiene una base; los demás se crean a partir de ella o de otro presupuesto, cambiando partidas.", "Importes anuales en euros. Ventas = ventas brutas (pestaña Ventas). Costes variables = comisiones, transportes de ventas y promociones. Mg. contribución = ventas − consumos − M.O.D − costes variables. M.O.E = personal de estructura (coste empresa de M.O.E y M.O.I). Gastos de explotación = cuentas 62x. EBITDA = Mg. contribución − M.O.E − gastos de explotación. Debajo, el % sobre las ventas. Dif. EBITDA con la base: positiva (verde) = mejor que la base. Marca dos o más presupuestos para compararlos partida a partida."]);
 }
 // Cuenta de resultados resumida de un presupuesto para la lista (los mismos cálculos que el detalle)
 function resumenLista(id){
