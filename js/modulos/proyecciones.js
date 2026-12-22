@@ -5,7 +5,7 @@
 //    su suma; si después se cambia el anual, se reparte con el mismo peso que tenía cada mes.
 //  · Evolución anual: la cuenta de resultados analítica por años (solo lectura) con % s/ ventas y variaciones.
 // Datos: finanzas.proyecciones y finanzas.proy_lineas (migración 76). La base sale del Resumen analítico del presupuesto.
-import { sb, render, cabecera, nivel } from "../app.js";
+import { sb, render, cabecera, infoCabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 import { pygDePresupuesto, listaPresupuestos } from "./presupuestos.js";
@@ -316,21 +316,7 @@ function ponMes(X, C, h, i, m, v){
 }
 
 // «i» de información junto al título (como en Cierres): sustituye al subtítulo y recoge las explicaciones de la pantalla
-function infoTitulo(app, sub){
-  const brand = app.querySelector("header.top .brand"), h1 = brand && brand.querySelector("h1"), box = el("div","cie-infobox");
-  if (!h1) return null;
-  const p = brand.querySelector(":scope > p"); if (p) p.remove();
-  if (sub) box.append(el("p", null, sub));
-  const b = el("button","cie-info","i"); b.type = "button"; b.title = "Información de esta pantalla"; b.setAttribute("aria-expanded", String(!!Q.info));
-  box.hidden = !Q.info;
-  b.addEventListener("click", e => { e.stopPropagation(); Q.info = !Q.info; box.hidden = !Q.info; b.setAttribute("aria-expanded", String(Q.info)); });
-  box.addEventListener("click", e => e.stopPropagation());
-  if (!infoTitulo.ok){ infoTitulo.ok = true;
-    const cerrar = () => { if (!Q.info) return; Q.info = false; document.querySelectorAll(".pry-brand .cie-infobox").forEach(x => { x.hidden = true; }); document.querySelectorAll(".pry-brand .cie-info").forEach(x => x.setAttribute("aria-expanded","false")); };
-    document.addEventListener("click", cerrar); document.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(); }); }
-  h1.append(b); brand.classList.add("cie-brand", "pry-brand"); brand.append(box);
-  return box;
-}
+function infoTitulo(app, sub){ return infoCabecera(app, sub); }   // la «i» es común a la app (app.js)
 // Explicaciones de la pantalla: en la «i» del título si la hay; si no, debajo de la tabla
 const nota = (box, txt) => (Q.infoBox && Q.infoBox.isConnected ? Q.infoBox : box).append(el("p", Q.infoBox && Q.infoBox.isConnected ? null : "hint", txt));
 // La tabla tiene su propio scroll: se conserva al volver a pintar (desplegar un grupo, escribir una cifra…)

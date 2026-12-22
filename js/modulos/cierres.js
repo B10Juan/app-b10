@@ -3,7 +3,7 @@
 // cuenta de resultados analítica (mensual y comparativa con el año anterior, con o sin la venta del inmueble), balance,
 // fondo de maniobra y NOF (financiación de la compañía), capex y deuda con gastos financieros.
 // Datos en el esquema «finanzas» (migración 48). Permiso: «cierres».
-import { sb, render, cabecera, nivel } from "../app.js";
+import { sb, render, cabecera, infoCabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { procesarCombinar, pygAnio, calcColumna, PYG_GRUPOS, PYG_CALC, suma, balanceAnio, MESES, MESES_L } from "./cierres_calc.js";
 import { BAL, PG, balancePGC, pygPGC } from "./cierres_pgc.js";
@@ -235,24 +235,6 @@ const eurK = v => (eur(v) || "0") + " €";
 const kpi = (t, v, s, cls) => { const d = el("div","kpi" + (cls ? " " + cls : "")); d.append(el("small",null,t), el("b",null,v)); if (s){ const x = el("span","delta" + (s.c ? " " + s.c : ""), s.t || s); d.append(x); } return d; };
 const deltaTxt = (a, b, txt) => { const v = varf(a, b); return v == null ? { t:txt || "" } : { t:`${v > 0 ? "+" : ""}${pctf(v)} ${txt || ""}`.trim(), c: v > 0 ? "up" : v < 0 ? "down" : "" }; };
 
-// «i» de información junto al título de la cabecera: sustituye al subtítulo y guarda los textos de ayuda
-function infoTitulo(app, sub){
-  const brand = app.querySelector("header.top .brand"), h1 = brand && brand.querySelector("h1"), box = el("div","cie-infobox");
-  if (!h1) return box;
-  const p = brand.querySelector(":scope > p"); if (p) p.remove();
-  if (sub) box.append(el("p", null, sub));
-  const b = el("button","cie-info","i"); b.type = "button"; b.title = "Información de esta pantalla"; b.setAttribute("aria-expanded", String(!!C.info));
-  box.hidden = !C.info;
-  const cerrar = () => { C.info = false; box.hidden = true; b.setAttribute("aria-expanded","false"); };
-  b.addEventListener("click", e => { e.stopPropagation(); C.info = !C.info; box.hidden = !C.info; b.setAttribute("aria-expanded", String(C.info)); });
-  box.addEventListener("click", e => e.stopPropagation());
-  if (!infoTitulo.ok){ infoTitulo.ok = true;
-    document.addEventListener("click", () => { if (C.info){ C.info = false; document.querySelectorAll(".cie-infobox").forEach(x => { x.hidden = true; }); document.querySelectorAll(".cie-info").forEach(x => x.setAttribute("aria-expanded","false")); } });
-    document.addEventListener("keydown", e => { if (e.key === "Escape" && C.info){ C.info = false; document.querySelectorAll(".cie-infobox").forEach(x => { x.hidden = true; }); } }); }
-  h1.append(b); brand.classList.add("cie-brand"); brand.append(box);
-  return box;
-}
-
 // ---------- Pantalla ----------
 export function renderCierres(app, modo = "internos"){
   const M = MODOS[modo] || MODOS.internos, TABS = M.tabs;
@@ -260,8 +242,8 @@ export function renderCierres(app, modo = "internos"){
   C.tab = C.tabM[modo]; C.modo = modo;
   document.title = M.titulo;
   cabecera(app, M.titulo, M.sub, { txt:"Finanzas" }, "cierres");
-  // Explicación y datos del fichero: tras una «i» junto al título (se abre y se cierra pinchando; Esc o clic fuera la cierra)
-  const info = infoTitulo(app, M.sub);
+  // Explicación y datos del fichero: tras la «i» junto al título (común a la app)
+  const info = infoCabecera(app) || el("div");
   const box = el("div","pad cie"); box.style.paddingBottom = "32px"; app.append(box);
   if (!C.cargas){ if (!C.loading) cargarCargas(); box.append(el("div","card empty","Cargando…")); return; }
   if (!C.cargas.length){

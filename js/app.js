@@ -148,11 +148,37 @@ function drawPantalla(){
   const gw = document.querySelector(".gridwrap"); if (gw){ gw.scrollLeft = gx; gw.scrollTop = gy; }
 }
 
-export function cabecera(app, titulo, sub, volver, modulo){
+// «i» de información junto al título: un recuadro con las explicaciones de la pantalla (se abre y cierra pinchando; clic fuera o Esc lo cierra).
+// Los módulos añaden sus textos con infoCabecera(app, texto); devuelve el recuadro. Sigue abierto al volver a pintar la misma pantalla.
+let INFO_AB = null;
+function infoMarca(brand, clave){
+  let box = brand.querySelector(":scope > .cie-infobox");
+  if (box) return box;
+  const h1 = brand.querySelector("h1"); box = el("div","cie-infobox");
+  const b = el("button","cie-info","i"); b.type = "button"; b.title = "Información de esta pantalla";
+  const pon = ab => { INFO_AB = ab ? clave : null; box.hidden = !ab; b.setAttribute("aria-expanded", String(ab)); };
+  pon(INFO_AB === clave);
+  b.addEventListener("click", e => { e.stopPropagation(); pon(box.hidden); });
+  box.addEventListener("click", e => e.stopPropagation());
+  if (!infoMarca.ok){ infoMarca.ok = true;
+    const cerrar = () => { if (!INFO_AB) return; INFO_AB = null; document.querySelectorAll(".cie-infobox").forEach(x => { x.hidden = true; }); document.querySelectorAll(".cie-info").forEach(x => x.setAttribute("aria-expanded","false")); };
+    document.addEventListener("click", cerrar); document.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(); }); }
+  if (h1) h1.append(b); brand.classList.add("cie-brand"); brand.append(box);
+  return box;
+}
+export function infoCabecera(app, txt){
+  const brand = app.querySelector("header.top .brand"); if (!brand) return null;
+  const box = infoMarca(brand, (brand.querySelector("h1") || {}).firstChild?.textContent || "");
+  if (txt) box.append(el("p", null, txt));
+  return box;
+}
+export function cabecera(app, titulo, sub, volver, modulo, o = {}){
   const h = el("header","top pad"), b = el("div","brand");
   // Miga de pan: el área del módulo (la navegación está en el menú lateral)
   if (volver){ const v = typeof volver === "object" ? volver : { txt:"Administración" }; b.append(el("span","miga", v.txt)); }
-  const h1 = el("h1",null,titulo); b.append(h1); if (sub) b.append(el("p",null,sub));
+  const h1 = el("h1",null,titulo); b.append(h1);
+  // La explicación de la pantalla va tras la «i» junto al título; o.subVisible: el subtítulo son datos de la ficha y se queda a la vista
+  if (sub){ if (o.subVisible) b.append(el("p",null,sub)); else infoMarca(b, titulo).append(el("p",null,sub)); }
   if (modulo && nivel(modulo) === "ver"){ const t = el("span","tag neutral","Solo visualización: puedes consultar y filtrar, pero no modificar datos"); t.style.display = "inline-block"; t.style.marginTop = "6px"; b.append(t); }
   const w = el("div","who"); w.append(el("span",null,(ctx.me.nombre || ctx.session.user.email) + (isAdmin() ? " (administrador)" : "")));
   const pwb = el("a","btn small","Contraseña"); pwb.href = "#contrasena";

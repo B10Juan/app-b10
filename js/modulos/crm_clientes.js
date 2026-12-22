@@ -236,7 +236,7 @@ export function renderCrmFicha(app, cod){
   if (FP.error){ cabecera(app, "Cliente " + cod, "", { txt:"Comercial › CRM › Ficha de cliente" }, MOD); const d = el("div","pad"); d.append(el("p","err-msg", FP.error)); app.append(d); return; }
   const r = FP.r;
   document.title = (r.nombre || r.cliente_cod) + " · ficha";
-  cabecera(app, r.nombre || r.cliente_cod, `Cliente ${r.cliente_cod}${r.grupo ? " · grupo " + r.grupo : ""} · ${estado(r)}${r.municipio ? " · " + r.municipio : ""}${r.provincia ? " (" + r.provincia + ")" : ""}`, { txt:"Comercial › CRM › Ficha de cliente" }, MOD);
+  cabecera(app, r.nombre || r.cliente_cod, `Cliente ${r.cliente_cod}${r.grupo ? " · grupo " + r.grupo : ""} · ${estado(r)}${r.municipio ? " · " + r.municipio : ""}${r.provincia ? " (" + r.provincia + ")" : ""}`, { txt:"Comercial › CRM › Ficha de cliente" }, MOD, { subVisible:true });
   const box = el("div","pad crmc-pag"); box.style.paddingBottom = "32px"; app.append(box);
   const tabs = el("div","seg crmc-tabs"), cuerpo = el("div","crmc-cuerpo");
   const ir = t => { FP.tab = t; for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.t === t)); cuerpo.textContent = "";
