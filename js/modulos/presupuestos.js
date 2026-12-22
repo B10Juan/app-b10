@@ -3,7 +3,7 @@
 // presupuesto) y cambiando partidas. Formato analítico: Ventas · Gastos variables · Fijos.
 // En esta versión: FIJOS = Personal de estructura (RRHH M.O.E + M.O.I) y Gastos de explotación (cuentas 62x).
 // Datos en el esquema «finanzas» de Supabase (migración 34). El detalle por persona exige además el permiso «rrhh».
-import { sb, render, cabecera, nivel } from "../app.js";
+import { infoCabecera, sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista, guardarLibro } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 import { PGC3 } from "../pgc.js";
@@ -280,18 +280,8 @@ export function renderPresupuestos(app, ruta){
   return lista(app);
 }
 
-// «i» de información junto al título (como en Cierres y Proyecciones): recoge el subtítulo y las explicaciones de la lista
-function infoTitulo(app, textos){
-  const brand = app.querySelector("header.top .brand"), h1 = brand && brand.querySelector("h1"); if (!h1) return;
-  const p = brand.querySelector(":scope > p"); if (p) p.remove();
-  const box = el("div","cie-infobox"); for (const t of textos) box.append(el("p", null, t));
-  const b = el("button","cie-info","i"); b.type = "button"; b.title = "Información de esta pantalla"; b.setAttribute("aria-expanded", String(!!P.info)); box.hidden = !P.info;
-  b.addEventListener("click", e => { e.stopPropagation(); P.info = !P.info; box.hidden = !P.info; b.setAttribute("aria-expanded", String(P.info)); });
-  box.addEventListener("click", e => e.stopPropagation());
-  if (!infoTitulo.ok){ infoTitulo.ok = true; const cerrar = () => { if (!P.info) return; P.info = false; document.querySelectorAll(".pto-brand .cie-infobox").forEach(x => { x.hidden = true; }); document.querySelectorAll(".pto-brand .cie-info").forEach(x => x.setAttribute("aria-expanded","false")); };
-    document.addEventListener("click", cerrar); document.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(); }); }
-  h1.append(b); brand.classList.add("cie-brand", "pto-brand"); brand.append(box);
-}
+// «i» de información junto al título: la común de la app (infoCabecera en app.js)
+function infoTitulo(app, textos){ for (const t of textos) infoCabecera(app, t); }
 
 // ---------- Lista por años ----------
 function lista(app){
