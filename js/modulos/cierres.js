@@ -10,6 +10,7 @@ import { BAL, PG, balancePGC, pygPGC } from "./cierres_pgc.js";
 import { eoaf, EOAF_ANC, EOAF_PN, EOAF_PNC, EOAF_AC, EOAF_PC } from "./cierres_eoaf.js";
 import { pdfInforme } from "./cierres_pdf.js";
 import { tabRF } from "./cierres_rf.js";
+import { tabRVP } from "./cierres_rvp.js";
 import { avisosCuadros } from "./financiacion.js";
 
 const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", tabM:{ internos:"pyg", oficiales:"pygpgc" }, anio:null, hasta:null, pctMes:false, cmpPer:"acum", inm:true,
@@ -20,7 +21,7 @@ const puedeEd = () => nivel("cierres") === "editar";
 // Dos pantallas con los mismos datos: cierres internos (analítica) y cierres oficiales (estados según el PGC)
 const MODOS = {
   internos: { ruta:"cierres", titulo:"Cierres internos", sub:"Cuenta de resultados analítica, balance (el oficial, según el PGC), fondo de maniobra y NOF, capex y deuda a partir de los asientos contables (hoja Combinar1 del fichero de cierre).",
-    tabs:[["pyg","PyG analítica evolución mensual"],["pygcmp","PyG analítica comparativa N-1"],["rf","Rolling forecast"],["balpgc","Balance (PGC)"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
+    tabs:[["pyg","PyG analítica evolución mensual"],["pygcmp","PyG analítica comparativa N-1"],["rf","Rolling forecast"],["rvp","Real vs presupuesto"],["balpgc","Balance (PGC)"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
   oficiales: { ruta:"cierres-oficiales", titulo:"Cierres oficiales", sub:"Pérdidas y ganancias y balance según el modelo normal del Plan General de Contabilidad, comparativa entre años y estado de origen y aplicación de fondos, a partir de los mismos asientos contables.",
     tabs:[["pygpgc","Pérdidas y ganancias (PGC)"],["balpgc","Balance (PGC)"],["comp","Comparativa"],["eoaf","EOAF (origen y aplicación de fondos)"]] },
 };
@@ -282,6 +283,7 @@ export function renderCierres(app, modo = "internos"){
   else if (C.tab === "deuda") tabDeuda(cont, Y, H);
   else if (C.tab === "pygcmp") tabPyg(cont, Y, H, "cmp");
   else if (C.tab === "rf") tabRF(cont, Y, H, { C, pyg, D, carga, cta, fld, seg, kpi, deltaTxt, eur, pctf, varf, mesTxt, puedeEd, filasPyg, tablaArbol, botonesPlegar, dlgCuenta, dialogo, bal, nomCta });
+  else if (C.tab === "rvp") tabRVP(cont, Y, H, { C, pyg, fld, seg, kpi, deltaTxt, eur, pctf, varf, mesTxt, filasPyg, tablaArbol, botonesPlegar, cta, dlgCuenta });
   else tabPyg(cont, Y, H);
   cargaBox(box);
 }
