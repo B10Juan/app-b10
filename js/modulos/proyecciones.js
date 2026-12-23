@@ -9,7 +9,7 @@
 //    con clave «bal›<hipótesis>» (modo abs). Financieros (J) e impuesto (L) salen de aquí y pasan a la cuenta de resultados.
 // Datos: finanzas.proyecciones y finanzas.proy_lineas (migración 76). La base sale del Resumen analítico del presupuesto.
 import { sb, render, cabecera, infoCabecera, nivel } from "../app.js";
-import { el, toast, exportarVista } from "../util.js";
+import { el, toast, exportarVista, menuOpciones } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 import { pygDePresupuesto, listaPresupuestos } from "./presupuestos.js";
 import { motorProyeccion, tabBalanceProy, resumenBalProy, HIP_PROY } from "./pto_balance.js";
@@ -97,7 +97,7 @@ function lista(app){
     const cab = el("div","pry-gcab"); cab.append(el("h2","pto-anio", a ? `Base ${a}` : "Sin presupuesto base")); if (gi === 0) cab.append(acc);
     box.append(cab);
     const w = el("div","tblwrap"), t = el("table","tbl pto-lista"); w.append(t); box.append(w);
-    const hr = el("tr"); for (const [h, n, title] of [["",0],["Proyección",0],["",0],["Presupuesto base · años",0],["Ventas",1,"Cifra de negocio: acumulado de todos los años (desplegando, cada año)"],["Consumos",1],["M.O.D",1,"Mano de obra directa, con ETT"],["Costes variables",1,"Comisiones, transportes de ventas y promociones"],["Mg. contribución",1,"Ventas − consumos − M.O.D − costes variables"],["M.O.E",1,"Personal de estructura: M.O.E y M.O.I"],["Gastos de explotación",1,"Otros gastos de la explotación (62x)"],["EBITDA",1,"Mg. contribución − M.O.E − gastos de explotación"],["Dif. EBITDA con la base",1,"Con el escenario base del grupo, en los mismos años"],["Modificado",0],["",0]]){ const th = el("th", n ? "n" : null, h); if (title) th.title = title; hr.append(th); }
+    const hr = el("tr"); for (const [h, n, title] of [["",0],["Proyección",0],["Presupuesto base · años",0],["Ventas",1,"Cifra de negocio: acumulado de todos los años (desplegando, cada año)"],["Consumos",1],["M.O.D",1,"Mano de obra directa, con ETT"],["Costes variables",1,"Comisiones, transportes de ventas y promociones"],["Mg. contribución",1,"Ventas − consumos − M.O.D − costes variables"],["M.O.E",1,"Personal de estructura: M.O.E y M.O.I"],["Gastos de explotación",1,"Otros gastos de la explotación (62x)"],["EBITDA",1,"Mg. contribución − M.O.E − gastos de explotación"],["Dif. EBITDA con la base",1,"Con el escenario base del grupo, en los mismos años"],["",0]]){ const th = el("th", n ? "n" : null, h); if (title) th.title = title; hr.append(th); }
     t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
     const base = L.find(x => x.es_base), rBase = base && Q.res.get(base.id);
     const imps = (R, rB, esBase) => { const imp = (v, cls, pct) => { const td = el("td","n" + (cls ? " " + cls : ""), eur(v)); if (pct && R.ventas) td.append(el("small","pto-pctl", pctf(Math.round(v / R.ventas * 1000) / 10))); return td; };
@@ -116,25 +116,26 @@ function lista(app){
       const tdn = el("td");
       if (r){ const tg = el("button","pto-tog", ab ? "▾" : "▸"); tg.type = "button"; tg.title = ab ? "Agrupar" : "Desplegar: evolución por años"; tg.setAttribute("aria-expanded", String(ab));
         tg.addEventListener("click", () => { if (ab) Q.abL.delete(x.id); else Q.abL.add(x.id); render(); }); tdn.append(tg); }
-      const lk = el("a",null,x.nombre); lk.href = "#proyeccion-" + x.id; tdn.append(lk); if (x.descripcion) tdn.append(el("small","pto-desc", x.descripcion));
-      const tags = el("td"); if (x.es_base) tags.append(el("span","tag neutral","Base")); if (x.oficial) tags.append(el("span","tag ok","Oficial"));
+      const lk = el("a",null,x.nombre); lk.href = "#proyeccion-" + x.id; tdn.append(lk);
+      if (x.es_base) tdn.append(" ", el("span","tag neutral pry-tag","Base")); if (x.oficial) tdn.append(" ", el("span","tag ok pry-tag","Oficial"));   // etiquetas junto al nombre (sin columna propia)
+      if (x.descripcion) tdn.append(el("small","pto-desc", x.descripcion));
       const pb = Q.ptos.find(p => p.id === x.presupuesto_id), tdb = el("td",null, pb ? pb.nombre : "—");
       if (r) tdb.append(el("small","pto-desc", `${anios[0]} – ${anios[anios.length - 1]} · acumulado`));
-      tr.append(tdc, tdn, tags, tdb);
+      tr.append(tdc, tdn, tdb);
       if (!R) tr.append(...Array.from({ length:9 }, (_, k) => el("td","n hint", k === 0 ? "sin presupuesto base" : "")));
       else tr.append(...imps(R, rB, x.es_base));
-      tr.append(el("td",null, new Date(x.actualizado_en).toLocaleDateString("es-ES", { day:"2-digit", month:"2-digit", year:"numeric" })));
       const ac = el("td","pto-acc");
-      if (puedeEd()){
-        const dup = el("button","btn small","Duplicar"); dup.addEventListener("click", () => duplicar(x)); ac.append(dup);
-        if (!x.es_base){ const mb = el("button","btn small","Marcar base"); mb.title = "Escenario base del grupo: con él se comparan los demás"; mb.addEventListener("click", () => marcar(x, "es_base", true)); ac.append(mb); }
-        const of = el("button","btn small", x.oficial ? "Quitar oficial" : "Marcar oficial"); of.title = "El oficial es el escenario aprobado (solo puede haber uno por año base)"; of.addEventListener("click", () => marcar(x, "oficial", !x.oficial)); ac.append(of);
-        const del = el("button","btn small danger","Eliminar"); del.addEventListener("click", () => eliminar(x)); ac.append(del);
-      }
+      if (puedeEd()) ac.append(menuOpciones([
+        { txt:"Duplicar", fn:() => duplicar(x), title:"Otro escenario con las mismas hipótesis" },
+        x.es_base ? null : { txt:"Marcar como base", fn:() => marcar(x, "es_base", true), title:"Escenario base del grupo: con él se comparan los demás" },
+        { txt: x.oficial ? "Quitar oficial" : "Marcar oficial", fn:() => marcar(x, "oficial", !x.oficial), title:"El oficial es el escenario aprobado (solo puede haber uno por año base)" },
+        { txt:"Eliminar", fn:() => eliminar(x), peligro:true },
+      ]));
+      ac.append(el("small","pto-desc", "mod. " + new Date(x.actualizado_en).toLocaleDateString("es-ES", { day:"2-digit", month:"2-digit", year:"numeric" })));   // fecha bajo Opciones (sin columna propia)
       tr.append(ac); tb.append(tr);
       // Desplegado: un renglón por año (el primero es el presupuesto base)
       if (r && ab) anios.forEach((y, k) => { const Ry = Rs[k], rBy = rBase ? resumen(rBase.C, y) : null, sub = el("tr","pry-sub");
-        sub.append(el("td"), el("td","pry-sub-lab", k ? String(y) : `${y} (presupuesto base)`), el("td"), el("td"), ...imps(Ry, rBy, x.es_base), el("td"), el("td")); tb.append(sub); });
+        sub.append(el("td"), el("td","pry-sub-lab", k ? String(y) : `${y} (presupuesto base)`), el("td"), ...imps(Ry, rBy, x.es_base), el("td")); tb.append(sub); });
     }
   });
   nota(box, "Importes en euros: en cada proyección, el acumulado de todos sus años (del presupuesto base al último año proyectado); con ▸ se despliega la evolución año a año. Ventas = cifra de negocio. Costes variables = comisiones, transportes de ventas y promociones. Mg. contribución = ventas − consumos − M.O.D − costes variables. M.O.E = personal de estructura (M.O.E y M.O.I). Gastos de explotación = otros gastos de la explotación. EBITDA = Mg. contribución − M.O.E − gastos de explotación. Debajo, el % sobre las ventas. Dif. EBITDA con la base: con el escenario base del grupo en los mismos años; positiva (verde) = mejor. Marca dos o más escenarios para compararlos.");
@@ -516,9 +517,10 @@ function tabEvolucion(box, X, C){
     if (k === "imp") return [c ? c + " cie-acu" : "cie-acu", eur(cur)];
     if (k === "pct") return [c, A && cur != null ? pctf(cur / A * 100) : ""];
     if (!i || cur == null || prev == null) return [c, ""];
-    if (k === "vp") return [(c || "") + (cur - prev > 0.5 ? " pto-up" : cur - prev < -0.5 ? " pto-down" : ""), prev ? pctf((cur - prev) / prev * 100) : ""];
+    if (k === "vp") return [(c || "") + (cur - prev > 0.5 ? " pto-up" : cur - prev < -0.5 ? " pto-down" : ""), prev ? pctf((cur - prev) / prev * 100 + 0) : ""];
     return [c, Math.abs(cur - prev) < 0.5 ? "0" : (cur > prev ? "+" : "") + eur(cur - prev)]; });
   for (const f of filas(X)){
+    if (f.c && f.c.pct) continue;   // los % ya están en la columna «% s/ ventas»
     if (f.c){ const tr = el("tr", f.c.pct ? "cie-pct" : "cie-calc"); tr.append(el("td",null,f.c.lab));
       for (const i of idx){ const cur = C.cols[i][f.c.id], prev = i ? C.cols[i - 1][f.c.id] : null;
         if (f.c.pct) M.forEach(([k], j) => tr.append(el("td","n" + (j === 0 ? " pry-sep" : ""), k === "imp" ? fmtCalc(f.c, cur) : k === "vp" && i && cur != null && prev != null ? pp((cur - prev) * 100) : "")));
