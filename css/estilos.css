@@ -2196,3 +2196,12 @@ body:has(.cie-full){overflow:hidden}
 .pto .tbl.pto-hip.pry-bhip td:first-child{white-space:normal}
 .pto .tbl.pto-hip.pry-bhip input.pin{width:100%;max-width:110px}
 .pto .tbl.pto-hip.pry-bhip td.pry-her{color:var(--ink-3);font-style:italic}
+/* Botón «Opciones ▾» con desplegable de acciones (util.js · menuOpciones) */
+.menu-opc{display:inline-block}
+.menu-opc-lista{position:fixed;z-index:1000;min-width:170px;background:var(--surface,#fff);border:1px solid var(--line,#ddd);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;display:flex;flex-direction:column}
+.menu-opc-lista button{all:unset;cursor:pointer;padding:8px 12px;border-radius:6px;font-size:13.5px;white-space:nowrap;color:var(--ink,#222)}
+.menu-opc-lista button:hover,.menu-opc-lista button:focus-visible{background:var(--surface-2,#f2f0ec)}
+.menu-opc-lista button.peligro{color:var(--red)}
+/* Listas de presupuestos y proyecciones: importes alineados en la misma línea y el % debajo */
+.tbl.pto-lista td{vertical-align:top}
+.pto-lista .pry-tag{font-size:11px;padding:1px 7px;vertical-align:1px}
