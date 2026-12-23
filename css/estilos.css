@@ -2205,3 +2205,17 @@ body:has(.cie-full){overflow:hidden}
 /* Listas de presupuestos y proyecciones: importes alineados en la misma línea y el % debajo */
 .tbl.pto-lista td{vertical-align:top}
 .pto-lista .pry-tag{font-size:11px;padding:1px 7px;vertical-align:1px}
+.pry-inf{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 10px}.pry-inf legend{font-weight:600;padding:0 4px}.pry-inf label{display:inline-flex;align-items:center;gap:4px;margin:3px 14px 3px 0;white-space:nowrap}
+/* Inversiones, existencias y otras partidas de balance: caben en el ancho (sin barra horizontal) */
+.tblwrap.pto-capex-w{display:block}
+.pto table.tbl.pto-capex{table-layout:fixed;width:100%}
+.tbl.pto-capex td.n,.tbl.pto-capex th.n{min-width:0}
+.pto .tbl.pto-capex input.pin,.pto .tbl.pto-capex input.pin.pin-s{width:100%;min-width:0;padding-left:3px;padding-right:3px}
+.tbl.pto-capex td.pto-capex-nota{min-width:0;max-width:none}
+.tbl.pto-capex td.pto-capex-nota input.pin-t{min-width:0}
+.tbl.pto-capex th:first-child{width:17%}
+.tbl.pto-capex th:last-child:empty{width:80px}.tbl.pto-capex td.pto-capex-acc{white-space:nowrap}
+.tbl.pto-otras th:first-child{width:11%}
+.tbl.pto-otras th:nth-child(2){width:11%}
+.tbl.pto-otras td.pto-otras-cta input.pin-t{width:100%}
+.tbl.pto-otras td.pto-otras-cta small{white-space:normal;line-height:1.2}
