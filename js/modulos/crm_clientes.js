@@ -1028,7 +1028,7 @@ async function carteraCliente(r, box){
   box.append(el("p","hint",`Pedidos pendientes de servir de la hoja «cartera pendiente» del fichero de pedidos (Comercial › Análisis de la demanda; carga del ${fechaCarga(carga)}). En rojo, las entregas solicitadas que ya han pasado. Pulsa un pedido para ver sus líneas.`));
 }
 
-// ---- Acuerdos: PDF del cliente y de su grupo (comercial.crm_documentos, los mismos de Plantillas clientes) ----
+// ---- Acuerdos: PDF del cliente y de su grupo (comercial.crm_documentos, los mismos de Plantillas comerciales) ----
 async function acuerdosCliente(r, box){
   const pinta = () => { box.textContent = ""; acuerdosCliente(r, box); };
   const recargarAcu = () => { FC.datos.delete("acuerdos"); if (box.isConnected) pinta(); };
@@ -1064,8 +1064,8 @@ async function acuerdosCliente(r, box){
     }
     t.append(b); box.append(t);
   }
-  const p = el("p","hint", "Son los mismos documentos de Comercial › CRM › Plantillas clientes" + (r.grupo ? ": los del cliente y los firmados con su grupo " + r.grupo + ", que también le aplican" : "") + ". Para editarlos o eliminarlos, ve a ");
-  const a = el("a",null,"Plantillas clientes"); a.href = "#crm-plantillas"; p.append(a, "."); box.append(p);
+  const p = el("p","hint", "Son los mismos documentos de Comercial › CRM › Plantillas comerciales" + (r.grupo ? ": los del cliente y los firmados con su grupo " + r.grupo + ", que también le aplican" : "") + ". Para editarlos o eliminarlos, ve a ");
+  const a = el("a",null,"Plantillas comerciales"); a.href = "#crm-plantillas"; p.append(a, "."); box.append(p);
 }
 
 // ---------------- Exportar ----------------
