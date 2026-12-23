@@ -360,6 +360,46 @@ function guardaScroll(w, clave){
   if (s) requestAnimationFrame(() => { w.scrollTop = s.t; w.scrollLeft = s.l; });
 }
 
+// Hipótesis que no encuentran su partida en el presupuesto base: lista para revisarlas y borrarlas una a una
+const claveLeg = c => c.split("›").join(" › ");
+function huerfanas(X){
+  const b = X.base.p.anio, N = X.pr.anios;
+  return [...X.lineas.entries()].map(([k, l]) => ({ y:+k.split("|")[0], c:k.slice(k.indexOf("|") + 1), l }))
+    .filter(h => h.y > b && h.y <= b + N && !h.c.startsWith(BALK) && !X.arbol.porKey.has(h.c))
+    .sort((p, q) => p.c.localeCompare(q.c) || p.y - q.y);
+}
+function dlgHuerfanas(X){
+  const { dlg, f } = dialogo("dlgProyHuer", "Hipótesis sin partida", `No encuentran su partida en el presupuesto base «${X.base.p.nombre}» ${X.base.p.anio} y no se están aplicando. Suele pasar al cambiar el presupuesto base o cuando una cuenta ha cambiado de grupo o de nombre. Si la misma cuenta está en otra partida, «Pasar a esa partida» la vuelve a aplicar; borra las que sobren. Las que dejes siguen sin aplicarse.`);
+  dlg.style.maxWidth = "min(980px, 96vw)";
+  const box = el("div"); f.append(box);
+  const qué = l => l.modo === "abs" ? `Importe anual ${eur(l.valor)} €${l.dist ? " (con reparto mensual propio)" : ""}` : l.modo === "pctv" ? `${pctf(l.valor, 2)} s/ ventas` : `${l.valor > 0 ? "+" : ""}${pctf(l.valor, 2)} s/ año anterior`;
+  // Partida del presupuesto con el mismo último tramo (p. ej. la misma cuenta en otro grupo): solo como pista
+  const pista = c => { const seg = c.split("›").pop(), cand = X.arbol.nodos.filter(n => n.key.split("›").pop() === seg); return cand.length === 1 ? cand[0] : null; };
+  const pinta = () => {
+    box.textContent = ""; const H = huerfanas(X);
+    if (!H.length){ box.append(el("p","hint","No queda ninguna.")); return; }
+    const w = el("div","tblwrap"), t = el("table","tbl"); w.append(t); box.append(w);
+    const hr = el("tr"); for (const [x, n] of [["Partida",0],["Año",1],["Hipótesis",0],["",0]]) hr.append(el("th", n ? "n" : null, x)); t.createTHead().append(hr);
+    const tb = el("tbody"); t.append(tb);
+    for (const h of H){
+      const tr = el("tr"), tp = el("td",null, claveLeg(h.c)), ps = pista(h.c);
+      if (ps){ const sm = el("small","pto-desc", "En el presupuesto está como: " + claveLeg(ps.key)); sm.style.display = "block"; tp.append(sm); }
+      const ta = el("td","pto-acc");
+      // Pasar la hipótesis a la partida equivalente (si es una partida final y no tiene ya hipótesis ese año)
+      if (puedeEd() && ps && ps.base && !X.lineas.has(h.y + "|" + ps.key)){ const mv = el("button","btn small","Pasar a esa partida"); mv.type = "button";
+        mv.addEventListener("click", async () => { mv.disabled = true; await guardarLineas(X, [{ anio:h.y, clave:ps.key, modo:h.l.modo, valor:h.l.valor, dist:h.l.dist }], [[h.y, h.c]]); pinta(); }); ta.append(mv, " "); }
+      if (puedeEd()){ const bb = el("button","btn small danger","Borrar"); bb.type = "button"; bb.addEventListener("click", async () => { bb.disabled = true; await guardarLineas(X, null, [[h.y, h.c]]); pinta(); }); ta.append(bb); }
+      tr.append(tp, el("td","n", String(h.y)), el("td",null, qué(h.l)), ta); tb.append(tr);
+    }
+  };
+  pinta();
+  const a = el("div","actions");
+  if (puedeEd()){ const todas = el("button","btn danger","Borrar todas"); todas.type = "button";
+    todas.addEventListener("click", async () => { const H = huerfanas(X); if (!H.length || !confirm(`¿Borrar las ${H.length} hipótesis sin partida? No se puede deshacer.`)) return; await guardarLineas(X, null, H.map(h => [h.y, h.c])); pinta(); }); a.append(todas); }
+  const ok = el("button","btn primary","Cerrar"); a.append(ok); f.append(a);
+  dlg.showModal();
+}
+
 // ---------- Detalle ----------
 function detalle(app, id){
   const X = Q.det.get(id);
@@ -382,7 +422,7 @@ function detalle(app, id){
   // Hipótesis que no encuentran su partida (p. ej. tras cambiar el presupuesto base): no cuentan; se avisa y se pueden borrar
   const huer = [...X.lineas.keys()].filter(k => { const [y, c] = [+k.split("|")[0], k.slice(k.indexOf("|") + 1)]; return y > b.anio && y <= b.anio + pr.anios && !c.startsWith(BALK) && !X.arbol.porKey.has(c); });
   if (huer.length){ const av = el("div","card pry-aviso"); av.append(el("span",null,`${huer.length} hipótesis no encuentran su partida en el presupuesto base «${b.nombre}» (por ejemplo, una cuenta que ese presupuesto no tiene) y no se están aplicando.`));
-    if (puedeEd()){ const bb = el("button","btn small","Borrar esas hipótesis"); bb.addEventListener("click", () => { if (confirm("¿Borrar las " + huer.length + " hipótesis sin partida? No se puede deshacer.")) guardarLineas(X, null, huer.map(k => [+k.split("|")[0], k.slice(k.indexOf("|") + 1)])); }); av.append(bb); }
+    const vb = el("button","btn small","Ver cuáles"); vb.type = "button"; vb.style.whiteSpace = "nowrap"; vb.addEventListener("click", () => dlgHuerfanas(X)); av.append(vb);
     box.append(av); }
   if (Q.tab === "bal"){ Q.mes = null;
     tabBalanceProy(box, { P:BX.P, anios:C.anios, pygs:BX.pygs, hipEsc:BX.hipEsc, capexEsc:BX.capexEsc, puedeEd:puedeEd(), base:{ id:b.id, nombre:b.nombre },
