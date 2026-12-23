@@ -2217,10 +2217,14 @@ body:has(.cie-full){overflow:hidden}
 .tbl.pto-capex td.pto-capex-nota input.pin-t{min-width:0}
 .tbl.pto-capex th:first-child{width:17%}
 .tbl.pto-capex th:last-child:empty{width:80px}.tbl.pto-capex td.pto-capex-acc{white-space:nowrap}
-.tbl.pto-otras th:first-child{width:11%}
-.tbl.pto-otras th:nth-child(2){width:11%}
+.tbl.pto-otras th:first-child{width:17%}
+.tbl.pto-otras th:nth-child(2){width:8%}
 .tbl.pto-otras td.pto-otras-cta input.pin-t{width:100%}
 .tbl.pto-otras td.pto-otras-cta small{white-space:normal;line-height:1.2}
 /* Cierres internos › Real vs presupuesto */
 .cie .tbl.pto-bal td.pto-rojo{color:var(--red);font-weight:600}
 .cie-tbl.cie-rvp td:first-child{min-width:220px;max-width:300px}
+/* Hipótesis por grupos y resto de partidas de balance por partida del PGC */
+.tbl tr.pto-hgr td{background:var(--surface-2);font-weight:700;color:var(--ink);font-size:12.5px;padding-top:7px;padding-bottom:5px;border-top:1px solid var(--line-strong);text-align:left}
+.tbl.pto-otras td.pto-otras-cta{white-space:normal;font-size:12.5px;line-height:1.25}
+.tbl.pto-otras th:nth-child(3),.tbl.pto-otras th:nth-child(4),.tbl.pto-otras th:nth-child(17){width:7%}
