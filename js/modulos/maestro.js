@@ -10,13 +10,13 @@
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, sheet, saveXlsx, stamp } from "../util.js";
 import { tabAgentes } from "./maestro_agentes.js";
-import { tabDelegados } from "./maestro_delegados.js";
+import { tabEstructura } from "./maestro_estructura.js";
 import { tabClientes } from "./maestro_clientes.js";
 
 const MOD = "maestro_comercial";
 const ed = () => nivel(MOD) === "editar";
 const cm = () => sb.schema("comercial");
-const T = { paises:null, datos:null, cp:null, uso:null, usoErr:null, usoCp:new Map(), loading:false, error:null, tab:"zonas", pais:null, vista:"lista", q:"", sinZona:false, tog:new Map(), nueva:{ prefijo:"", descripcion:"", zona:"" } };
+const T = { paises:null, datos:null, cp:null, uso:null, usoErr:null, usoCp:new Map(), loading:false, error:null, tab:"estructura", pais:null, vista:"lista", q:"", sinZona:false, tog:new Map(), nueva:{ prefijo:"", descripcion:"", zona:"" } };
 
 const eur = v => v == null || !isFinite(v) ? "" : Math.round(v).toLocaleString("es-ES") + " €";
 const pct = v => v == null || !isFinite(v) ? "" : (v * 100).toLocaleString("es-ES", { minimumFractionDigits:1, maximumFractionDigits:1 }) + " %";
@@ -74,13 +74,13 @@ export function renderMaestro(app){
   const box = el("div","pad mz"); box.style.paddingBottom = "32px"; app.append(box);
 
   const nav = el("nav","tabs");
-  for (const [k, t] of [["zonas","Zonas comerciales"],["agentes","Agentes"],["delegados","Delegados"],["clientes","Clientes agrupados"]]){
+  for (const [k, t] of [["estructura","Estructura comercial"],["zonas","Zonas comerciales"],["agentes","Códigos de agente"],["clientes","Clientes agrupados"]]){
     const a = el("a",null,t); a.href = "#maestro-comercial"; if (T.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); T.tab = k; render(); }); nav.append(a);
   }
   box.append(nav);
   if (T.tab === "agentes"){ tabAgentes(box); return; }
-  if (T.tab === "delegados"){ tabDelegados(box); return; }
+  if (T.tab === "estructura"){ tabEstructura(box); return; }
   if (T.tab === "clientes"){ tabClientes(box); return; }
 
   if (T.error){ box.append(el("p","err-msg", faltaMig(T.error) ? "Falta ejecutar en Supabase las migraciones 65 y 66 (65_comercial_maestro_zonas.sql y 66_zonas_por_codigo_postal.sql)." : "No se han podido leer los datos: " + errTxt(T.error))); return; }

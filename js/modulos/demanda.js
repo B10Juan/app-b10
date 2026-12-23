@@ -243,7 +243,7 @@ function tabInicio(box, cont){
   cont.append(el("p","hint", "Pulsa una fila del ranking para ver su evolución mensual frente al año anterior. " +
     "Pedido con compra: importe neto positivo. Ticket medio: importe del periodo / nº de pedidos. Cliente con compra: importe neto positivo en el periodo. " +
     "Nuevo: su primer pedido con compra (desde 2023) cae en el periodo. Recuperado: compra en el periodo, ya había comprado antes y no tenía pedidos con compra en los 365 días anteriores al inicio del periodo. " +
-    "Agente: el que tiene asignado hoy cada cliente (hoja ClienteConPais), para toda su historia aunque antes tuviera otro; Delegado APP: el asignado a ese agente en Maestro datos › Delegados. " +
+    "Agente: el que tiene asignado hoy cada cliente (hoja ClienteConPais o el puesto a mano en Maestro datos › Estructura comercial), para toda su historia aunque antes tuviera otro; Delegado APP: el asignado a ese agente en Maestro datos › Estructura comercial. " +
     "Estado de los clientes según su última compra: en riesgo, más de 6 meses sin comprar; inactivo, más de 12; perdido, más de 2 años. €/año: lo que compraron en los 12 meses anteriores a su último pedido. El estado es el de hoy (no depende del periodo), pero sí de los filtros."));
 }
 
@@ -1083,7 +1083,7 @@ function tabAnios(box, cont){
   tc.append(w);
   // Clientes perdidos para recuperar
   perdidosAnios(cont, p, anios, col);
-  cont.append(el("p","hint", `Años cerrados (sin ${Uy}). Pedidos por fecha de creación de la línea; las anulaciones restan. Agente: el asignado hoy al cliente; Delegado APP: el de ese agente (Maestro datos › Delegados). ` +
+  cont.append(el("p","hint", `Años cerrados (sin ${Uy}). Pedidos por fecha de creación de la línea; las anulaciones restan. Agente: el asignado hoy al cliente; Delegado APP: el de ese agente (Maestro datos › Estructura comercial). ` +
     "Clientes perdidos: más de 2 años sin comprar desde su última compra (mismo criterio que el apartado N / N-1)."));
 }
 function leyendaAnios(anios, col){ const d = el("div","dem-ley2"); for (const a of anios){ const s = el("span"); const i = el("i"); i.style.background = col(a); s.append(i, document.createTextNode(String(a))); d.append(s); } return d; }

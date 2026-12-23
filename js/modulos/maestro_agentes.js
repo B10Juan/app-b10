@@ -1,4 +1,4 @@
-// APP B10 · Comercial › Maestro datos › Agentes
+// APP B10 · Comercial › Maestro datos › Códigos de agente
 // Un mismo agente tiene varios códigos en AX (SALESGROUP) para distinguir la comisión de cada pedido. En el análisis de la
 // demanda (filtro Agente, ranking por agentes, estado de clientes, nuevos/recuperados y cartera) se agrupan en uno:
 //  · por defecto, los códigos con el mismo nombre en AX (NAME_SalesGroup, sin distinguir mayúsculas ni espacios);

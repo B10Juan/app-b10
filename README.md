@@ -272,6 +272,11 @@ etiquetas de clientes pulsables y cuadros de crecen/caen a la misma altura.
 v0.72.2 (18/12/2026, sin migraciones): Análisis de la demanda: se quita el filtro «Delegado» (el de AX); en la cabecera agente,
 grupo de cliente, país, delegado APP, zona comercial, UEN, familia, producto y cliente; provincias en «Más filtros». Ranking por
 delegados APP (suma de sus agentes) y columna «Delegado APP» en estado de clientes, clientes nuevos/recuperados y perdidos.
+v0.87.0 (23/12/2026, migración 96): Maestro datos › pestaña «Estructura comercial» (`js/modulos/maestro_estructura.js`), base del
+presupuesto de ventas; sustituye a la pestaña «Delegados». Grupos (se presupuestan por grupo o por agentes, y su delegado), agentes
+(delegado, bajas y altas que no están en AX) y clientes (agente puesto a mano, que manda sobre el de AX). Tablas `comercial.grupos_comerciales`,
+`agentes_estado` y `clientes_agente_manual`; `comercial.estructura_comercial(anio)` devuelve todo. La vista `clientes_agente_g` tiene en
+cuenta el agente a mano (si se vuelve a ejecutar la 72, hay que repetir la 96). La pestaña «Agentes» se llama ahora «Códigos de agente».
 v0.68.0 (16/12/2026, migración 72): Maestro datos › pestaña «Agentes» (`js/modulos/maestro_agentes.js`). Los códigos de agente de AX
 de una misma persona se analizan como uno en la demanda: por defecto, los de igual nombre (NAME_SalesGroup); a mano en
 `comercial.agentes_grupos` («Agrupar con»). Vista `comercial.clientes_agente_g` y `comercial.agentes_lista()`; la migración cambia las
