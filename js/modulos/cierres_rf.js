@@ -276,14 +276,14 @@ export function tabRF(box, Y, H, ctx){
   // «Guardar cambios»: fija el balance previsto a 31/12 que usan Presupuestos y Proyecciones (no se guarda solo)
   if (H < 12){
     const MB = motorRF(Y, H, pygRF, d.bal || {}), sal = MB ? saldos31(MB) : null, c31 = d.cierre31;
-    const igual = !!(c31 && sal && JSON.stringify(c31.saldos) === JSON.stringify(sal) && c31.H === MB.i0);
+    const igual = !!(c31 && sal && JSON.stringify(c31.saldos) === JSON.stringify(sal) && c31.H === MB.i0 && JSON.stringify(c31.pyg) === JSON.stringify(pygRF));   // pyg: Presupuestos cuenta hacia atrás los días de cobro y pago con sus meses previstos
     const fecha = c31 && c31.calculado ? new Date(c31.calculado).toLocaleString("es-ES", { day:"2-digit", month:"2-digit", year:"2-digit", hour:"2-digit", minute:"2-digit" }) : null;
     const fg = el("div","fld cie-rfsave"), b = el("button","btn", R.guardando31 ? "Guardando…" : igual ? "Guardado ✓" : "Guardar cambios"); b.type = "button";
     b.classList.toggle("pend", !igual); b.disabled = !ed || !sal || igual || !!R.guardando31;
     b.title = !ed ? "Necesitas permiso de edición en Cierres" : "Fija este rolling forecast (su balance previsto a 31/12) para que Presupuestos y Proyecciones lo usen como balance de partida";
     b.addEventListener("click", async () => {
       const p = ptos.find(x => x.id === id); R.guardando31 = true; render();
-      try { await guardar(Y, id, { ...d, cierre31:{ H:MB.i0, modo:R.modo, presupuesto: p ? p.nombre : null, saldos:sal, calculado:new Date().toISOString() } }); }
+      try { await guardar(Y, id, { ...d, cierre31:{ H:MB.i0, modo:R.modo, presupuesto: p ? p.nombre : null, saldos:sal, pyg:pygRF, calculado:new Date().toISOString() } }); }
       finally { R.guardando31 = false; render(); }
       if (!R.datErr) toast("Rolling forecast guardado: Presupuestos y Proyecciones ya lo pueden usar como balance de partida.");
     });
