@@ -41,24 +41,29 @@ const NOMBRES_PREV = {
 
 // ---------- Hipótesis ----------
 export const HIP = [
-  { k:"rappel_pct", lab:"Rappels y descuentos por pronto pago", u:"% s/ ventas brutas", d:1, como:"(rappels + pronto pago) / ventas brutas del año anterior. El presupuesto trabaja con la cifra neta: con este % se calculan las ventas brutas que salen por encima en la cuenta de resultados." },
-  { k:"ventas_nac_pct", lab:"Ventas con IVA español", u:"% de las facturas", d:1, como:"Solo facturas: de las facturas de venta (asientos con cliente 43x) de las cuentas de la cifra de negocio (A), la parte que lleva IVA repercutido nacional (477000000). Exportaciones e intracomunitarias van sin IVA; rappels, periodificaciones y regularizaciones no son facturas y no cuentan." },
-  { k:"compras_iva_pct", lab:"Compras con IVA español", u:"% de las facturas", d:1, como:"Solo facturas: de las facturas de compra (asientos con proveedor o acreedor 40x-41x) de las cuentas de consumos (C), la parte que lleva IVA soportado nacional (472000000). Importaciones (IVA diferido, 472000001) e intracomunitarias no; la variación de existencias no es factura y no cuenta." },
-  { k:"gastos_iva_pct", lab:"Gastos con IVA español", u:"% de las facturas", d:1, como:"Solo facturas: de las facturas (asientos con proveedor o acreedor 40x-41x) de las cuentas de coste de ventas (E) y otros gastos (G), la parte que lleva IVA soportado nacional (472000000). Seguros, tributos, comisiones de exportación y lo que va sin IVA no lo llevan; periodificaciones y regularizaciones no cuentan." },
-  { k:"iva_pct", lab:"Tipo de IVA", u:"%", d:0, como:"Tipo general." },
-  { k:"dias_cobro", lab:"Días de cobro a clientes", u:"días", d:0, como:"Contando hacia atrás: el saldo de clientes (430-435, sin los de dudoso cobro) del último mes se reparte entre las ventas con IVA de ese mes y de los anteriores (30 días por mes completo). En el presupuesto, al revés: saldo = ventas con IVA de los últimos días de cobro." },
-  { k:"dias_exist", lab:"Días de existencias", u:"días de consumo", d:0, como:"Existencias (grupo 3) del último mes / consumo medio mensual del año × 30. En el presupuesto, existencias = consumo medio mensual del año × días / 30 (salvo los meses en que la tabla «Existencias» lleve un % o un importe), y las compras del mes = consumo + variación de existencias." },
-  { k:"dias_prov", lab:"Días de pago a proveedores", u:"días", d:0, como:"Contando hacia atrás: el saldo de proveedores (400-406) se reparte entre las compras con IVA del último mes y de los anteriores (30 días por mes completo). En el presupuesto, saldo = compras con IVA de los últimos días de pago." },
-  { k:"dias_acr", lab:"Días de pago a acreedores", u:"días", d:0, como:"Contando hacia atrás: el saldo de acreedores (41x) se reparte entre el coste de ventas y otros gastos con IVA del último mes y de los anteriores. En el presupuesto, saldo = esos gastos con IVA de los últimos días de pago." },
-  { k:"personal_iva_pct", lab:"Personal facturado con IVA (ETT)", u:"% del coste de personal", d:1, como:"Facturas con IVA soportado nacional (472000000) en las cuentas de personal (D y F), sobre todo ETT / coste de personal del año (D + F). Ese IVA se suma al pago de personal y se deduce en la liquidación del mes siguiente." },
-  { k:"pers_dif_pct", lab:"Personal pagado el mes siguiente", u:"% del coste", d:1, como:"Seguridad Social y retenciones pendientes (476 y 4751) del último mes / coste de personal medio mensual. El resto del coste de personal se paga en el mes." },
-  { k:"caja_min", lab:"Tesorería mínima", u:"€", d:0, como:"Saldo medio de tesorería (57x) del año anterior. Si la tesorería baja de aquí, se dispone de las líneas de circulante; los excedentes las reducen." },
-  { k:"coste_circ_pct", lab:"Coste de las líneas de circulante", u:"% anual", d:2, como:"Media del coste de cada tipo de línea (el aplicado en Financiación › Circulante o, si no lo hay, gasto financiero anualizado / saldo medio), ponderada por su saldo medio. Se aplica al dispuesto del mes anterior." },
-  { k:"is_pct", lab:"Impuesto sobre beneficios", u:"% de la base imponible", d:1, como:"Tipo de gravamen del impuesto sobre sociedades de la última declaración (modelo 200 de 2025, casilla 00558: 24 %, entidad de reducida dimensión). Se aplica a la base imponible = resultado antes de impuestos − bases negativas compensadas (sin otros ajustes fiscales ni deducciones). Se paga en julio del año siguiente; el del año anterior (4752), en julio." },
-  { k:"bin_pend", lab:"Bases imponibles negativas pendientes de compensar", u:"€ al empezar el año", d:0, como:"Bases negativas de años anteriores que quedan por compensar al empezar el año. Sugerida: la base imponible negativa del modelo 200 de 2025 (casilla 00552); las de años anteriores no figuran en esa declaración (Baños 10 es entidad dependiente de un grupo fiscal): escribe el importe pendiente real. En Proyecciones, cada año parte de lo que queda del anterior (más la base negativa que salga ese año)." },
-  { k:"bin_lim_pct", lab:"Límite de compensación de bases negativas", u:"% de la base previa", d:0, como:"Art. 26 de la Ley del Impuesto sobre Sociedades: se compensan bases negativas hasta este % de la base imponible previa (70 % con cifra de negocio inferior a 20 millones)." },
-  { k:"bin_min", lab:"Compensación permitida en todo caso", u:"€", d:0, como:"Art. 26 de la Ley del Impuesto sobre Sociedades: en todo caso se pueden compensar bases negativas hasta 1 millón de euros, aunque supere el límite en %." },
+  { k:"rappel_pct", g:"otros", lab:"Rappels y descuentos por pronto pago", u:"% s/ ventas brutas", d:1, como:"(rappels + pronto pago) / ventas brutas del año anterior. El presupuesto trabaja con la cifra neta: con este % se calculan las ventas brutas que salen por encima en la cuenta de resultados." },
+  { k:"ventas_nac_pct", g:"iva", lab:"Ventas con IVA español", u:"% de las facturas", d:1, como:"Solo facturas: de las facturas de venta (asientos con cliente 43x) de las cuentas de la cifra de negocio (A), la parte que lleva IVA repercutido nacional (477000000). Exportaciones e intracomunitarias van sin IVA; rappels, periodificaciones y regularizaciones no son facturas y no cuentan." },
+  { k:"compras_iva_pct", g:"iva", lab:"Compras con IVA español", u:"% de las facturas", d:1, como:"Solo facturas: de las facturas de compra (asientos con proveedor o acreedor 40x-41x) de las cuentas de consumos (C), la parte que lleva IVA soportado nacional (472000000). Importaciones (IVA diferido, 472000001) e intracomunitarias no; la variación de existencias no es factura y no cuenta." },
+  { k:"gastos_iva_pct", g:"iva", lab:"Gastos con IVA español", u:"% de las facturas", d:1, como:"Solo facturas: de las facturas (asientos con proveedor o acreedor 40x-41x) de las cuentas de coste de ventas (E) y otros gastos (G), la parte que lleva IVA soportado nacional (472000000). Seguros, tributos, comisiones de exportación y lo que va sin IVA no lo llevan; periodificaciones y regularizaciones no cuentan." },
+  { k:"iva_pct", g:"iva", lab:"Tipo de IVA", u:"%", d:0, como:"Tipo general." },
+  { k:"dias_cobro", g:"rot", lab:"Días de cobro a clientes", u:"días", d:0, como:"Contando hacia atrás: el saldo de clientes (430-435, sin los de dudoso cobro) del último mes se reparte entre las ventas con IVA de ese mes y de los anteriores (30 días por mes completo). En el presupuesto, al revés: saldo = ventas con IVA de los últimos días de cobro." },
+  { k:"dias_exist", g:"rot", lab:"Días de existencias", u:"días de consumo", d:0, como:"Existencias (grupo 3) del último mes / consumo medio mensual del año × 30. En el presupuesto, existencias = consumo medio mensual del año × días / 30 (salvo los meses en que la tabla «Existencias» lleve un % o un importe), y las compras del mes = consumo + variación de existencias." },
+  { k:"dias_prov", g:"rot", lab:"Días de pago a proveedores", u:"días", d:0, como:"Contando hacia atrás: el saldo de proveedores (400-406) se reparte entre las compras con IVA del último mes y de los anteriores (30 días por mes completo). En el presupuesto, saldo = compras con IVA de los últimos días de pago." },
+  { k:"dias_acr", g:"rot", lab:"Días de pago a acreedores", u:"días", d:0, como:"Contando hacia atrás: el saldo de acreedores (41x) se reparte entre el coste de ventas y otros gastos con IVA del último mes y de los anteriores. En el presupuesto, saldo = esos gastos con IVA de los últimos días de pago." },
+  { k:"personal_iva_pct", g:"otros", lab:"Personal facturado con IVA (ETT)", u:"% del coste de personal", d:1, como:"Facturas con IVA soportado nacional (472000000) en las cuentas de personal (D y F), sobre todo ETT / coste de personal del año (D + F). Ese IVA se suma al pago de personal y se deduce en la liquidación del mes siguiente." },
+  { k:"pers_dif_pct", g:"otros", lab:"Personal pagado el mes siguiente", u:"% del coste", d:1, como:"Seguridad Social y retenciones pendientes (476 y 4751) del último mes / coste de personal medio mensual. El resto del coste de personal se paga en el mes." },
+  { k:"caja_min", g:"otros", lab:"Tesorería mínima", u:"€", d:0, como:"Saldo medio de tesorería (57x) del año anterior. Si la tesorería baja de aquí, se dispone de las líneas de circulante; los excedentes las reducen." },
+  { k:"coste_circ_pct", g:"otros", lab:"Coste de las líneas de circulante", u:"% anual", d:2, como:"Media del coste de cada tipo de línea (el aplicado en Financiación › Circulante o, si no lo hay, gasto financiero anualizado / saldo medio), ponderada por su saldo medio. Se aplica al dispuesto del mes anterior." },
+  { k:"is_pct", g:"bins", lab:"Impuesto sobre beneficios", u:"% de la base imponible", d:1, como:"Tipo de gravamen del impuesto sobre sociedades de la última declaración (modelo 200 de 2025, casilla 00558: 24 %, entidad de reducida dimensión). Se aplica a la base imponible = resultado antes de impuestos − bases negativas compensadas (sin otros ajustes fiscales ni deducciones). Se paga en julio del año siguiente; el del año anterior (4752), en julio." },
+  { k:"bin_pend", g:"bins", lab:"Bases imponibles negativas pendientes de compensar", u:"€ al empezar el año", d:0, como:"Bases negativas de años anteriores que quedan por compensar al empezar el año. Sugerida: la base imponible negativa del modelo 200 de 2025 (casilla 00552); las de años anteriores no figuran en esa declaración (Baños 10 es entidad dependiente de un grupo fiscal): escribe el importe pendiente real. En Proyecciones, cada año parte de lo que queda del anterior (más la base negativa que salga ese año)." },
+  { k:"bin_lim_pct", g:"bins", lab:"Límite de compensación de bases negativas", u:"% de la base previa", d:0, como:"Art. 26 de la Ley del Impuesto sobre Sociedades: se compensan bases negativas hasta este % de la base imponible previa (70 % con cifra de negocio inferior a 20 millones)." },
+  { k:"bin_min", g:"bins", lab:"Compensación permitida en todo caso", u:"€", d:0, como:"Art. 26 de la Ley del Impuesto sobre Sociedades: en todo caso se pueden compensar bases negativas hasta 1 millón de euros, aunque supere el límite en %." },
 ];
+// Grupos de hipótesis (en este orden en las tablas)
+const GRUPOS_HIP = [["iva","Datos de IVA"],["rot","Rotación en días"],["otros","Otros"],["bins","Impuesto y bases imponibles negativas (BINs)"]];
+const porGrupos = lista => GRUPOS_HIP.map(([g, lab]) => [lab, lista.filter(x => x.g === g)]).filter(([, xs]) => xs.length);
+const fmtHip = (x, v) => v == null || !isFinite(v) ? "" : /^€/.test(x.u) ? (eur(v) || "0") : num(v, x.d);   // importes con separador de miles
+const filaGrupo = (tb, lab, n) => { const tr = el("tr","pto-hgr"), td = el("td",null,lab); td.colSpan = n; tr.append(td); tb.append(tr); };
 // Bases negativas compensadas sobre una base previa (resultado antes de impuestos acumulado): hasta el % de la base previa,
 // y en todo caso hasta el mínimo, sin pasar de las pendientes
 const compBIN = (base, H) => base <= 0 ? 0 : Math.min(Math.max(0, H.bin_pend || 0), base, Math.max(Math.min(base, H.bin_min || 0), base * (H.bin_lim_pct || 0) / 100));
@@ -342,7 +347,7 @@ export function motor(R, Y, pyg, hipIn, o = {}){
   const OL = [];
   for (const l of otrasMeses(hipIn, i0).lineas){ const c = String(l.cuenta || "").trim();
     if (!/^\d{9}$/.test(c)) continue;
-    if (cuentaCalculada(c, circSet, ops)){ avisos.push(`Otras partidas de balance: la cuenta ${c} la calcula el presupuesto (clientes, proveedores, existencias, IVA, préstamos, circulante, tesorería o resultados) y no se aplica.`); continue; }
+    if (cuentaCalculada(c, circSet, ops)){ avisos.push(`Resto de partidas de balance: la cuenta ${c} la calcula el presupuesto (clientes, proveedores, existencias, IVA, préstamos, circulante, tesorería o resultados) y no se aplica.`); continue; }
     OL.push({ ...l, cuenta:c, lado:ladoCuenta(c, R.como) }); }
   const otrasCum = new Map();
   const finMes = i => `${Y}-${String(i + 1).padStart(2, "0")}-31`, iniMes = i => `${Y}-${String(i + 1).padStart(2, "0")}-01`;
@@ -362,7 +367,7 @@ export function motor(R, Y, pyg, hipIn, o = {}){
     const dEx = (exi31 - exiH) / (12 - R.h);   // variación de existencias del rolling forecast, a partes iguales
     for (let m = R.h + 1; m <= 12; m++){ const g = k => +((HR.pyg[k] || [])[m - 1]) || 0;
       hist.push({ lab:`${MES[m - 1]} ${R.Y0} (rolling forecast)`, A:g("A"), compras:-g("C") + dEx, ext:-(g("E") + g("G")) }); }
-  } else if (R.h < 12 && !i0) avisos.push(`Días de cobro y pago: el último cierre de ${R.Y0} llega a ${MESL[R.h - 1]}; para contar hacia atrás desde enero se toma ${MESL[R.h - 1]} como el mes anterior. Elige un rolling forecast guardado como balance de partida para usar los meses que faltan.`);
+  } else if (R.h < 12 && !i0) avisos.push(`Días de cobro y pago: el último cierre de ${R.Y0} llega a ${MESL[R.h - 1]}; para contar hacia atrás desde enero se toma ${MESL[R.h - 1]} como el mes anterior. ${(R.rf || []).length ? `Hay ${R.rf.length === 1 ? "un rolling forecast guardado" : `${R.rf.length} rolling forecast guardados`} (${R.rf.map(x => (x.modo === "ppto" ? "sobre presupuesto" : "con datos actuales") + (x.c31.calculado ? `, ${new Date(x.c31.calculado).toLocaleDateString("es-ES")}` : "")).join("; ")}), pero el presupuesto no lo usa: en el presupuesto, pestaña «Balance y tesorería», elígelo en «Balance de partida (apertura)».` : `Guarda un rolling forecast en Finanzas › Cierres internos y elígelo en el presupuesto («Balance y tesorería» › «Balance de partida (apertura)») para usar los meses que faltan.`}`);
   const hv = { v:hist.map(x => [x.lab, x.A * (1 + nac * iva)]), cm:hist.map(x => [x.lab, x.compras * (1 + gc * iva)]), ex:hist.map(x => [x.lab, x.ext * (1 + gi * iva)]) }, ult = {};
   let mesLab = "";
   // Añade el flujo del mes y devuelve el saldo: los días se cuentan hacia atrás, 30 por mes
@@ -538,7 +543,7 @@ function filasDeuda(cols){
     { key:"d|ban", niv:0, lab:"Deuda bancaria (préstamos + circulante)", vals:cols.map(banc), cls:"cie-calc",
       calc: j => ({ formula:[`Préstamos + circulante = ${eur(pres(cols[j]))} + ${eur(Math.max(0, cols[j].circ || 0))} = ${eur(banc(cols[j]))}`] }) },
     { key:"d|otr", niv:0, lab:"Otra deuda financiera (sin cuadro de amortización)", vals:cols.map((c, j) => R[j].deuda - banc(c)),
-      calc: j => ({ formula:[`Deuda financiera del balance − deuda bancaria = ${eur(R[j].deuda)} − ${eur(banc(cols[j]))} = ${eur(R[j].deuda - banc(cols[j]))}`], nota:"Lo que el balance recoge como deuda financiera y no es un préstamo con cuadro ni una línea de circulante. Se mantiene salvo que se prevea en «Otras partidas de balance»." }) },
+      calc: j => ({ formula:[`Deuda financiera del balance − deuda bancaria = ${eur(R[j].deuda)} − ${eur(banc(cols[j]))} = ${eur(R[j].deuda - banc(cols[j]))}`], nota:"Lo que el balance recoge como deuda financiera y no es un préstamo con cuadro ni una línea de circulante. Se mantiene salvo que se prevea en «Resto de partidas de balance»." }) },
     { key:"d|tot", niv:0, lab:"Deuda financiera total", vals:R.map(r => r.deuda), cls:"cie-calc" },
     { key:"d|liq", niv:0, lab:"− Tesorería e inversiones financieras a corto plazo", vals:R.map(r => -r.liqT) },
     { key:"d|dfn", niv:0, lab:"Deuda financiera neta (negativa = caja neta)", vals:R.map(r => r.dfn), cls:"cie-calc",
@@ -671,7 +676,7 @@ function explicaSaldo(M, c, i){
   if (c === "213000098" || c === "281300098") return { formula:[`${c === "213000098" ? "Inversiones (capex y trabajos para el inmovilizado)" : "Amortización"} de los años anteriores de la proyección, acumulada a 31/12/${M.R.Y0} = ${eur(c === "281300098" ? -v : v)}. No se mueve en el año.`] };
   if (c === "121000099" || c === "113000099") return { formula:[`Resultado de ${M.R.Y0} (cuentas 6, 7 y 129 del cierre) traspasado a ${c === "121000099" ? "resultados negativos de ejercicios anteriores" : "reservas"} = ${eur(-v)}`] };
   if (m.otras && m.otras.has(c)){ const ls = (M.OL || []).filter(l => l.cuenta === c);
-    return { formula:[`Saldo = saldo de apertura + variaciones previstas en «Otras partidas de balance» hasta ${mes} = ${eur(vIni)} + ${eur(m.otras.get(c))} = ${eur(v)}`],
+    return { formula:[`Saldo = saldo de apertura + variaciones previstas en «Resto de partidas de balance» hasta ${mes} = ${eur(vIni)} + ${eur(m.otras.get(c))} = ${eur(v)}`],
       filas: ls.map(l => [`${l.nota || "Sin nota"} (año)`, l.meses.reduce((a, b) => a + b, 0)]), nota:"Importes de las líneas con el signo del balance (+ aumenta la partida). En el cálculo del saldo van con el signo contable (debe +, haber −)." }; }
   if (M.ajOrig.has(c)) return { formula:[`Saldo de apertura cambiado a mano: ${eur(vIni)} (en el cierre ${eur(M.ajOrig.get(c))}). El presupuesto no la mueve.`] };
   if (ES.is(c) && m.i < 6) return { formula:[`Impuesto sobre beneficios de ${M.R.Y0} pendiente: mantiene el saldo de apertura (${eur(vIni)}) hasta que se paga en julio.`] };
@@ -765,20 +770,25 @@ function vistaHip(box, ctx, M, R){
   const w = el("div","tblwrap"), t = el("table","tbl pto-hip"); w.append(t);
   const hr = el("tr"); for (const [x, n] of [["Hipótesis",0],["Aplicada",1],["Unidad",0],[`Sugerida (real ${R.Y0} ene-${MES[R.h - 1]})`,1],["Cómo se calcula la sugerida",0]]) hr.append(el("th", n ? "n" : null, x));
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
-  for (const x of HIP.filter(x => !(M.jl && (x.k === "coste_circ_pct" || x.k === "is_pct" || /^bin_/.test(x.k))))){   // rolling forecast: financieros e impuesto vienen de su cuenta de resultados
+  for (const [glab, xs] of porGrupos(HIP.filter(x => !(M.jl && (x.k === "coste_circ_pct" || x.k === "is_pct" || /^bin_/.test(x.k)))))){   // rolling forecast: financieros e impuesto vienen de su cuenta de resultados
+  filaGrupo(tb, glab, 5);
+  for (const x of xs){
     const tr = el("tr"), propia = hip[x.k] != null && hip[x.k] !== "";
     const td = el("td","n");
-    if (ed){ const i = el("input","pin pin-s"); i.value = num(M.H[x.k], x.d); i.dataset.k = "hip-" + x.k; i.title = propia ? "Valor escrito a mano: bórralo para usar el sugerido" : "Valor sugerido: escribe otro para cambiarlo";
+    if (ed){ const i = el("input","pin pin-s"); i.value = fmtHip(x, M.H[x.k]); i.dataset.k = "hip-" + x.k; i.title = propia ? "Valor escrito a mano: bórralo para usar el sugerido" : "Valor sugerido: escribe otro para cambiarlo";
       if (!propia) i.classList.add("pto-sug");
       i.addEventListener("change", async () => { const v = i.value.trim() === "" ? null : parseNum(i.value); if (Number.isNaN(v)){ toast("Escribe un número"); return; } await ctx.guardarHip({ [x.k]:v }); });
       td.append(i); }
-    else td.textContent = num(M.H[x.k], x.d);
+    else td.textContent = fmtHip(x, M.H[x.k]);
     const ts = el("td","n");
     if (M.sug[x.k] == null){ ts.textContent = "sin datos"; if (R.ivaErr && /iva_pct$/.test(x.k) && x.k !== "iva_pct"){ ts.textContent = "no se han podido leer las facturas"; ts.title = R.ivaErr; ts.classList.add("pto-rojo"); } }
-    else { const lk = el("a","pto-ir-lk", num(M.sug[x.k], x.d)); lk.href = "#"; lk.title = "Ver de dónde sale el dato"; lk.addEventListener("click", e => { e.preventDefault(); dlgDetalle(x, M); }); ts.append(lk); }
+    else { const lk = el("a","pto-ir-lk", fmtHip(x, M.sug[x.k])); lk.href = "#"; lk.title = "Ver de dónde sale el dato"; lk.addEventListener("click", e => { e.preventDefault(); dlgDetalle(x, M); }); ts.append(lk); }
     if (ed && propia){ const b = el("button","btn small","Usar"); b.type = "button"; b.title = "Volver al valor sugerido"; b.addEventListener("click", () => ctx.guardarHip({ [x.k]:null })); ts.append(" ", b); }
     tr.append(el("td",null,x.lab), td, el("td","pto-u", x.u), ts, el("td","pto-como", x.como)); tb.append(tr);
   }
+  }
+  if (!M.jl){ const tr = el("tr","pry-bres"); tr.append(el("td",null,"Bases negativas compensadas en el año"), el("td","n", eur(M.binComp) || "0"), el("td","pto-u","€"), el("td"), el("td","pto-como",`Quedan ${eur(M.binFin) || "0"} € para el año siguiente (pendientes − compensadas + base negativa del año). Ver el cálculo en el saldo de la cuenta 475200099 (Balance).`)); tb.append(tr); }
+  filaGrupo(tb, "Resto de balance: inversiones, existencias y resto de partidas (en las tablas de abajo)", 5);
   box.append(w);
   tablaCapex(box, ctx, M, R, hip, ed);
   tablaExi(box, ctx, M, R, hip, ed);
@@ -840,55 +850,80 @@ function tablaOtras(box, ctx, M, R, hip, ed){
   const i0 = M.i0, OX = otrasMeses(hip, i0), LS = otrasLineas(hip);
   const guardarL = ls => ctx.guardarHip({ otras_lineas:ls });
   const copia = () => LS.map(l => ({ cuenta:l.cuenta || "", nota:l.nota || "", total:l.total ?? null, mes:{ ...(l.mes || {}) } }));
-  const hx = el("div","pto-capex-h"); hx.append(el("h3","pto-h3","Otras partidas de balance"));
-  if (ed){ const b = el("button","btn small","+ Añadir partida"); b.type = "button"; b.title = "Variación prevista de una cuenta de balance que no sale de las hipótesis (fianzas, capital, préstamos de socios…)";
+  const hx = el("div","pto-capex-h"); hx.append(el("h3","pto-h3","Resto de partidas de balance"));
+  if (ed){ const b = el("button","btn small","+ Añadir otra cuenta"); b.type = "button"; b.title = "Para una cuenta que no está en la apertura (p. ej. una fianza o un préstamo de socios nuevos)";
     b.addEventListener("click", () => guardarL([...copia(), { cuenta:"", nota:"", total:null, mes:{} }])); hx.append(b); }
   box.append(hx);
-  // Cuentas que se pueden prever: las del balance de partida y las del cierre que no calcula el presupuesto
+  // Cuentas que se pueden prever: las que no calcula el presupuesto
   const dl = el("datalist"); dl.id = "pto-otras-ctas";
   const cand = new Set([...M.S0.keys(), ...R.cuentas.keys()].filter(c => /^[1-5]/.test(c) && !cuentaCalculada(c, M.circSet, M.ops)));
   for (const c of [...cand].sort()){ const o = el("option"); o.value = c; o.label = `${c} · ${M.nombres(c)}`; dl.append(o); }
   box.append(dl);
   const w = el("div","tblwrap pto-capex-w"), t = el("table","tbl pto-capex pto-otras"); w.append(t);
   const h = el("tr"); h.append(el("th",null,"Cuenta"), el("th",null,"Nota"), el("th","n","Saldo apert."), el("th","n cie-acu", i0 ? `Variación ${MES[i0]}-dic` : "Variación año"));
-  MES.forEach((m, i) => h.append(el("th","n" + (i < i0 ? " pto-mcerr" : ""), m))); if (ed) h.append(el("th"));
+  MES.forEach((m, i) => h.append(el("th","n" + (i < i0 ? " pto-mcerr" : ""), m))); h.append(el("th","n cie-acu","Saldo dic")); if (ed) h.append(el("th"));
   t.createTHead().append(h); const tb = t.createTBody();
+  const ncol = 17 + (ed ? 1 : 0);
   const pin = (v, cls, k, title, fn) => { const x = el("input","pin pin-s" + (cls ? " " + cls : "")); x.value = v == null || Math.abs(v) < 0.5 ? "" : eur(v); x.dataset.k = k; x.title = title;
     x.addEventListener("change", async () => { const n = x.value.trim() === "" ? null : parseNum(x.value); if (Number.isNaN(n)){ toast("Escribe un importe"); return; } await fn(n); }); return x; };
-  OX.lineas.forEach((l, k) => {
-    const tr = el("tr"), c = String(l.cuenta || ""), ok = /^\d{9}$/.test(c), calc = ok && cuentaCalculada(c, M.circSet, M.ops), lado = ok ? ladoCuenta(c, R.como) : null;
+  // Una fila por cuenta del balance de partida que el presupuesto no calcula (agrupadas por partida del PGC), con sus
+  // variaciones si las hay; las cuentas añadidas a mano que no están en la apertura van al final
+  const usadas = new Set();
+  const fila = (c, k, lado) => {   // k = índice de la línea en otras_lineas, o null si la cuenta aún no tiene variación
+    const l = k == null ? null : OX.lineas[k], tr = el("tr"), ok = /^\d{9}$/.test(c), calc = ok && cuentaCalculada(c, M.circSet, M.ops);
+    lado = lado || (ok ? ladoCuenta(c, R.como) : null);
     const tc = el("td","pto-otras-cta");
-    if (ed){ const ic = el("input","pin-t"); ic.value = c; ic.placeholder = "Cuenta (9 dígitos)"; ic.setAttribute("list", dl.id); ic.inputMode = "numeric"; ic.dataset.k = "otras-cta-" + k;
-      ic.addEventListener("change", () => { const v = ic.value.trim().split(/\s/)[0]; if (v && !/^\d{9}$/.test(v)){ toast("La cuenta tiene que tener 9 dígitos"); ic.value = c; return; } const ls = copia(); ls[k].cuenta = v; guardarL(ls); }); tc.append(ic); }
-    else tc.textContent = c;
-    if (ok){ const sm = el("small","pto-desc", (M.nombres(c) || "") + (lado ? ` · ${lado === "A" ? "activo" : "pasivo / PN"}` : "")); sm.style.display = "block"; tc.append(sm); }
+    if (k != null && !M.S0.has(c) && ed){ const ic = el("input","pin-t"); ic.value = c; ic.placeholder = "Cuenta (9 dígitos)"; ic.setAttribute("list", dl.id); ic.inputMode = "numeric"; ic.dataset.k = "otras-cta-" + k;
+      ic.addEventListener("change", () => { const v = ic.value.trim().split(/\s/)[0]; if (v && !/^\d{9}$/.test(v)){ toast("La cuenta tiene que tener 9 dígitos"); ic.value = c; return; } const ls = copia(); ls[k].cuenta = v; guardarL(ls); }); tc.append(ic);
+      if (ok){ const sm = el("small","pto-desc", M.nombres(c) || ""); sm.style.display = "block"; tc.append(sm); } }
+    else tc.textContent = ok ? `${c} · ${M.nombres(c) || ""}` : c;
     if (calc){ const sm = el("small","pto-rojo", "La calcula el presupuesto: no se aplica"); sm.style.display = "block"; tc.append(sm); }
     const tn = el("td","pto-capex-nota");
-    if (ed){ const it = el("input","pin-t"); it.value = l.nota || ""; it.placeholder = "Qué es (p. ej. devolución de fianza)…"; it.dataset.k = "otras-nota-" + k;
-      it.addEventListener("change", () => { const ls = copia(); ls[k].nota = it.value.trim(); guardarL(ls); }); tn.append(it); }
-    else tn.textContent = l.nota || "";
-    const s0 = ok ? (M.S0.get(c) || 0) * (lado === "A" ? 1 : -1) : null;
+    if (ed){ const it = el("input","pin-t"); it.value = l ? l.nota || "" : ""; it.placeholder = "Qué es…"; it.dataset.k = `otras-nota-${c}-${k ?? "n"}`;
+      it.addEventListener("change", () => { const ls = copia(); if (k == null) ls.push({ cuenta:c, nota:it.value.trim(), total:null, mes:{} }); else ls[k].nota = it.value.trim(); guardarL(ls); }); tn.append(it); }
+    else tn.textContent = l ? l.nota || "" : "";
+    const sg = lado === "A" ? 1 : -1, s0 = ok ? (M.S0.get(c) || 0) * sg : null;
     tr.append(tc, tn, el("td","n", s0 == null ? "" : eur(s0) || "0"));
-    const tt = el("td","n cie-acu"), sum = l.meses.reduce((a, x) => a + x, 0);
-    if (ed){ const x = pin(l.total, null, `otras-total-${k}`, "Variación del año con el signo del balance (+ aumenta la partida, − la reduce): lo que no esté escrito en un mes se reparte a partes iguales", n => { const ls = copia(); ls[k].total = n; return guardarL(ls); }); x.placeholder = eur(sum) || "0"; tt.append(x); }
+    const meses = l ? l.meses : MES.map(() => 0), sum = meses.reduce((a, x) => a + x, 0);
+    const setLinea = f => { const ls = copia(); if (k == null){ const nl = { cuenta:c, nota:"", total:null, mes:{} }; f(nl); ls.push(nl); } else f(ls[k]); return guardarL(ls); };
+    const tt = el("td","n cie-acu");
+    if (ed && !calc){ const x = pin(l ? l.total : null, null, `otras-total-${c}-${k ?? "n"}`, "Variación del año con el signo del balance (+ aumenta la partida, − la reduce): lo que no esté escrito en un mes se reparte a partes iguales", n => setLinea(L => { L.total = n; })); x.placeholder = eur(sum) || "0"; tt.append(x); }
     else tt.textContent = eur(sum);
     tr.append(tt);
-    l.meses.forEach((v, i) => { const td = el("td","n" + (i < i0 ? " pto-mcerr" : ""));
-      if (i >= i0 && ed){ const fijo = i in l.fijos;
-        td.append(pin(v, fijo ? null : "pto-sug", `otras-${k}-${i}`, fijo ? "Escrito a mano: bórralo para que vuelva al reparto" : "Reparto del total: escribe un importe para fijar este mes", n => { const ls = copia(); if (n == null) delete ls[k].mes[i]; else ls[k].mes[i] = n; return guardarL(ls); })); }
+    meses.forEach((v, i) => { const td = el("td","n" + (i < i0 ? " pto-mcerr" : ""));
+      if (i >= i0 && ed && !calc){ const fijo = l && i in l.fijos;
+        td.append(pin(v, fijo ? null : "pto-sug", `otras-${c}-${k ?? "n"}-${i}`, fijo ? "Escrito a mano: bórralo para que vuelva al reparto" : "Escribe un importe para fijar este mes (el resto del total se reparte en los demás)", n => setLinea(L => { if (n == null) delete L.mes[i]; else L.mes[i] = n; }))); }
       else if (i >= i0) td.textContent = eur(v);
       tr.append(td); });
+    tr.append(el("td","n cie-acu", s0 == null ? "" : eur(s0 + sum) || "0"));
     if (ed){ const ta = el("td","pto-capex-acc");
-      if (Object.keys(l.fijos).length){ const b = el("button","btn small","↺"); b.type = "button"; b.title = "Reparto constante: borra los meses escritos a mano";
+      if (l && Object.keys(l.fijos).length){ const b = el("button","btn small","↺"); b.type = "button"; b.title = "Reparto constante: borra los meses escritos a mano";
         b.addEventListener("click", () => { const ls = copia(); ls[k].total = l.total == null ? sum : l.total; ls[k].mes = {}; guardarL(ls); }); ta.append(b); }
-      const bx = el("button","btn small","×"); bx.type = "button"; bx.title = "Quitar esta partida";
-      bx.addEventListener("click", () => { const ls = copia(); ls.splice(k, 1); guardarL(ls); }); ta.append(bx); tr.append(ta); }
+      if (l){ const bx = el("button","btn small","×"); bx.type = "button"; bx.title = M.S0.has(c) ? "Quitar la variación (la cuenta se queda como en la apertura)" : "Quitar esta cuenta";
+        bx.addEventListener("click", () => { const ls = copia(); ls.splice(k, 1); guardarL(ls); }); ta.append(bx); }
+      tr.append(ta); }
     tb.append(tr);
+  };
+  // Fuera: inmovilizado y su amortización (se mueven con «Inversiones» y la amortización de la cuenta de resultados) y las
+  // reservas y resultados (los mueve el resultado del año); sí aportaciones de socios (118), capital y subvenciones
+  const fuera = c => /^(2[0-3]|28|29[0-2]|11[0-7]|12)/.test(c);
+  const det = M.B0.det || new Map();
+  BAL.forEach((b, ib) => {
+    const ctas = (det.get(b.id) || []).map(d => d.cuenta).filter(c => /^[1-5]/.test(c) && !fuera(c) && !cuentaCalculada(c, M.circSet, M.ops) && Math.abs(M.S0.get(c) || 0) >= 0.5 && !usadas.has(c));
+    if (!ctas.length) return;
+    // Rótulo con la partida de la que cuelga (p. ej. «V. Inversiones financieras a largo plazo › 5. Otros activos financieros»)
+    let pad = null; for (let j = ib - 1; j >= 0 && b.niv >= 3; j--) if (BAL[j].niv === 2){ pad = BAL[j]; break; }
+    const g = el("tr","pto-hgr"), gt = el("td",null, (pad ? pad.lab + " › " : "") + b.lab); gt.colSpan = ncol; g.append(gt); tb.append(g);
+    for (const c of [...new Set(ctas)].sort()){ usadas.add(c);
+      const idx = OX.lineas.map((l, k) => l.cuenta === c ? k : -1).filter(k => k >= 0);
+      if (idx.length) idx.forEach(k => fila(c, k, b.lado)); else fila(c, null, b.lado); }
   });
-  if (!OX.lineas.length){ const tr = el("tr"), td = el("td","pto-vacio", ed ? "Sin variaciones previstas: el resto de partidas del balance se mantiene como en la apertura. Pulsa «+ Añadir partida» para prever una." : "Sin variaciones previstas: el resto de partidas del balance se mantiene como en la apertura."); td.colSpan = 16 + (ed ? 1 : 0); tr.append(td); tb.append(tr); }
+  const extra = OX.lineas.map((l, k) => k).filter(k => !usadas.has(String(OX.lineas[k].cuenta || "")));
+  if (extra.length){ const g = el("tr","pto-hgr"), gt = el("td",null,"Otras cuentas (no están en la apertura)"); gt.colSpan = ncol; g.append(gt); tb.append(g);
+    for (const k of extra) fila(String(OX.lineas[k].cuenta || ""), k, null); }
   box.append(w);
   if (OX.aviso) box.append(el("p","cie-aviso", OX.aviso));
-  box.append(el("p","hint", "Para las partidas del balance que no salen de las hipótesis (fianzas, inversiones financieras, capital, préstamos de socios, provisiones…): una línea por variación, con su nota. Importe con el signo del balance: + aumenta la partida y − la reduce (devolución de una fianza: −; ampliación de capital: +). Lo que no se escribe por meses se reparte a partes iguales. La contrapartida es la tesorería. Clientes, proveedores, existencias, IVA, personal, préstamos con cuadro, líneas de circulante y tesorería los calcula el presupuesto. Las líneas de circulante se disponen y devuelven solas para cuadrar la tesorería: cancelar una póliza es bajar su límite en Financiación (el pool con el que se compara el dispuesto)."));
+  box.append(el("p","hint", "Las cuentas del balance de partida que no salen de las hipótesis (inversiones financieras, impuestos diferidos, fianzas, créditos, aportaciones de socios, subvenciones, provisiones, otros pasivos financieros…). Sin nada escrito se mantienen como en la apertura. Para preverlas, escribe la variación del año (se reparte a partes iguales) o el importe de cada mes, con el signo del balance: + aumenta la partida y − la reduce (devolución de una fianza: −; ampliación de capital: +). La contrapartida es la tesorería. Clientes, proveedores, existencias, IVA, personal, impuesto, préstamos con cuadro, líneas de circulante y tesorería los calcula el presupuesto; el inmovilizado se mueve con «Inversiones» y la amortización, y las reservas con el resultado. Cancelar una póliza es bajar su límite en Financiación."));
 }
 // Existencias a fin de mes: por defecto con los días de existencias; se puede escribir un % sobre la cifra de negocio del año
 // o un importe, para todos los meses o mes a mes (manda lo último). Los meses cerrados muestran el real.
@@ -1042,7 +1077,7 @@ function vistaTes(box, M, Y, R, nodos){
   fila("inv|c", 1, "Capex del mes", tot(Dk("kCap")), "cie-lin");
   fila("inv|i", 1, ivaTxt("soportado de las inversiones"), tot(Dk("kIva")), "cie-lin");
   fila("lib", 0, "Flujo de caja libre", tot(F("libre")), "cie-calc");
-  if ((M.OL || []).length){ fila("otb", 0, "Otras partidas de balance", tot(F("otrasBal")), "wk");
+  if ((M.OL || []).length){ fila("otb", 0, "Resto de partidas de balance", tot(F("otrasBal")), "wk");
     M.OL.forEach((l, k) => fila("otb|" + k, 1, `${l.cuenta} · ${l.nota || M.nombres(l.cuenta)}`, tot(M.meses.map(m => ((m.f.d && m.f.d.otras) || [])[k] || 0)), "cie-lin")); }
   fila("fin", 0, "Financiación", tot(M.meses.map(m => m.f.intereses + m.f.prestamos)), "wk");
   const ops = (M.meses.find(m => m.f.d && m.f.d.ops && m.f.d.ops.length) || { f:{ d:{} } }).f.d.ops || [], opV = (id, k) => M.meses.map(m => ((m.f.d.ops || []).find(o => o.id === id) || {})[k] || 0);
@@ -1086,7 +1121,7 @@ function vistaTes(box, M, Y, R, nodos){
     "lib": j => { const f = mm(j).f; return { formula:[`Flujo de caja libre = flujo de explotación + inversiones = ${eur(f.explotacion)} + ${eur(f.capex)} = ${eur(f.libre)}`] }; },
     "inc|b": j => { const x = mm(j).x; return { formula:[`Dispuesto a fin del mes anterior × coste / 12 = ${eur(x.circIni)} × ${dd(H.coste_circ_pct, 2)} % / 12 = ${eur(x.intC)}`] }; },
     "nec": j => { const f = mm(j).f; return { formula:[`Excedente o necesidad = flujo de caja libre + intereses + cuotas de capital + otras partidas de balance = ${eur(f.libre)} + ${eur(f.intereses)} + ${eur(f.prestamos)} + ${eur(f.otrasBal || 0)} = ${eur(f.necesidad)}`] }; },
-    "otb": j => ({ formula:[`Suma de las líneas de «Otras partidas de balance» de ${ML(j)} = ${eur(mm(j).f.otrasBal || 0)}`], nota:"El aumento de una partida de activo (p. ej. una fianza) consume tesorería y su disminución la aporta; en el pasivo y el patrimonio neto, al revés." }),
+    "otb": j => ({ formula:[`Suma de las líneas de «Resto de partidas de balance» de ${ML(j)} = ${eur(mm(j).f.otrasBal || 0)}`], nota:"El aumento de una partida de activo (p. ej. una fianza) consume tesorería y su disminución la aporta; en el pasivo y el patrimonio neto, al revés." }),
     "cir": j => { const f = mm(j).f, pre = f.cajaIni + f.necesidad; return { formula:[`Tesorería antes de circulante = tesorería al inicio + excedente o necesidad = ${eur(f.cajaIni)} + ${eur(f.necesidad)} = ${eur(pre)}`,
       pre < H.caja_min ? `Baja de la mínima (${eur(H.caja_min)}): se dispone ${eur(H.caja_min)} − ${eur(pre)} = ${eur(f.circulante)}` : `Por encima de la mínima (${eur(H.caja_min)}): se devuelve el excedente hasta el dispuesto: mín(${eur(pre - H.caja_min)}; ${eur(mm(j).x.circIni)}) = ${eur(-f.circulante)}`] }; },
     "ci": j => ({ formula:[j ? `Tesorería al final de ${MLa(j)} = ${eur(mm(j).f.cajaIni)}` : `Tesorería (57) de la apertura = ${eur(mm(0).f.cajaIni)}`] }),
@@ -1506,28 +1541,34 @@ function vistaHipProy(box, ctx, Ms, kSel){
   A.forEach((y, j) => { const th = el("th","n", j ? String(y) : `${y} (base)`); if (!j) th.title = "Las aplicadas en el presupuesto base: se cambian en el presupuesto (pestaña Balance y tesorería)"; hr.append(th); });
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
   const celda = (j, val, d, escrito, clave, tit) => {
-    const td = el("td","n");
-    if (!j || !ed){ td.textContent = val == null ? "" : num(val, d); if (j && !escrito) td.classList.add("pry-her"); return td; }
-    const i = el("input","pin pin-s"); i.value = val == null ? "" : num(val, d); i.dataset.k = `bh${j}|${clave}`; i.title = tit;
+    const td = el("td","n"), x = HIP.find(h => h.k === clave), f = v => x ? fmtHip(x, v) : num(v, d);
+    if (!j || !ed){ td.textContent = val == null ? "" : f(val); if (j && !escrito) td.classList.add("pry-her"); return td; }
+    const i = el("input","pin pin-s"); i.value = val == null ? "" : f(val); i.dataset.k = `bh${j}|${clave}`; i.title = tit;
     if (!escrito) i.classList.add("pto-sug");
     i.addEventListener("focus", () => i.select());
     i.addEventListener("change", async () => { const v = i.value.trim() === "" ? null : parseNum(i.value); if (Number.isNaN(v)){ toast("Escribe un número"); return; } await ctx.guardarHip(j, { [clave]:v }); });
     td.append(i); return td;
   };
-  for (const x of HIP_PROY){
-    const tr = el("tr"); const tl = el("td",null,x.lab); tl.title = x.como; tr.append(tl, el("td","pto-u", x.u));
-    A.forEach((y, j) => { const esc = j ? ctx.hipEsc(j) : {}; tr.append(celda(j, Ms[j].H[x.k], x.d, j && esc[x.k] != null, x.k, x.k === "bin_pend" ? `Valor de ${y}. Vacío = las que quedan al acabar ${y - 1} (${num(Ms[j - 1] ? Ms[j - 1].binFin : null, 0)})` : `Valor de ${y}. Vacío = el del año anterior (${num(Ms[j - 1] ? Ms[j - 1].H[x.k] : null, x.d)})`)); });
-    tb.append(tr);
-  }
   // Resumen de las líneas de cada año (se detallan eligiendo el año)
   const res = (lab, u, fn, tit) => { const tr = el("tr","pry-bres"); const tl = el("td",null,lab); tl.title = tit; tr.append(tl, el("td","pto-u", u));
     A.forEach((y, j) => { const v = fn(j), td = el("td","n" + (j && v === "" ? " pry-her" : "")); td.textContent = v; tr.append(td); }); tb.append(tr); };
   const hipJ = j => j ? ctx.hipEsc(j) : ctx.hipBase || {};
+  for (const [glab, xs] of porGrupos(HIP_PROY)){
+  filaGrupo(tb, glab, N + 3);
+  for (const x of xs){
+    const tr = el("tr"); const tl = el("td",null,x.lab); tl.title = x.como; tr.append(tl, el("td","pto-u", x.u));
+    A.forEach((y, j) => { const esc = j ? ctx.hipEsc(j) : {}; tr.append(celda(j, Ms[j].H[x.k], x.d, j && esc[x.k] != null, x.k, x.k === "bin_pend" ? `Valor de ${y}. Vacío = las que quedan al acabar ${y - 1} (${num(Ms[j - 1] ? Ms[j - 1].binFin : null, 0)})` : `Valor de ${y}. Vacío = el del año anterior (${num(Ms[j - 1] ? Ms[j - 1].H[x.k] : null, x.d)})`)); });
+    tb.append(tr);
+  }
+  if (xs[0].g === "bins"){
   res("Bases negativas compensadas en el año", "€", j => eur(Ms[j].binComp) || "0", "Lo que se compensa de las bases negativas pendientes con el resultado antes de impuestos del año (límite del art. 26 LIS)");
   res("Bases negativas pendientes al acabar el año", "€", j => eur(Ms[j].binFin) || "0", "Pendientes al empezar − compensadas + base negativa del año: son las del año siguiente");
+  }
+  }
+  filaGrupo(tb, "Resto de balance" + (kSel ? "" : `: elige un año arriba (${A[1] || ""}…) para editar sus líneas por meses`), N + 3);
   res("Inversiones (capex)", "€", j => eur(Ms[j].capexM.reduce((s, c) => s + (c || 0), 0)) || "0", "Total de las líneas de inversión del año (elige el año para detallarlas por proyecto y mes)");
   res("Existencias objetivo", "", j => { const e = (hipJ(j).exi_obj) || {}, nm = Object.keys(e.m || {}).length; return e.g && e.g.v != null && e.g.v !== "" ? (e.g.t === "p" ? `${num(+e.g.v, 1)} % ventas` : `${eur(+e.g.v)} €`) + (nm ? ` (+${nm} meses)` : "") : nm ? `${nm} meses` : "por días"; }, "Existencias a fin de mes: por los días de existencias o con un % sobre ventas o un importe (elige el año para escribirlos)");
-  res("Otras partidas de balance", "€", j => { const ls = otrasMeses(hipJ(j)).lineas; return ls.length ? `${ls.length} · ${eur(ls.reduce((s, l) => s + l.meses.reduce((a, b) => a + b, 0), 0)) || "0"}` : ""; }, "Número de líneas y variación neta prevista (con el signo del balance). Elige el año para verlas y escribirlas.");
+  res("Resto de partidas de balance", "€", j => { const ls = otrasMeses(hipJ(j)).lineas; return ls.length ? `${ls.length} · ${eur(ls.reduce((s, l) => s + l.meses.reduce((a, b) => a + b, 0), 0)) || "0"}` : ""; }, "Número de líneas y variación neta prevista (con el signo del balance). Elige el año para verlas y escribirlas.");
   box.append(w);
   // Año elegido: inversiones, existencias y otras partidas de balance por meses
   if (kSel != null){
@@ -1536,7 +1577,7 @@ function vistaHipProy(box, ctx, Ms, kSel){
     tablaCapex(box, cx, M, M.R, hipJ(kSel), edK);
     tablaExi(box, cx, M, M.R, hipJ(kSel), edK);
     tablaOtras(box, cx, M, M.R, hipJ(kSel), edK);
-  } else box.append(el("p","hint","Elige un año arriba para detallar sus inversiones, sus objetivos de existencias y otras partidas de balance mes a mes."));
+  } else box.append(el("p","hint","Elige un año arriba para detallar sus inversiones, sus objetivos de existencias y el resto de partidas de balance mes a mes."));
   ctx.nota(`Hipótesis de balance de cada año. ${A[0]} (base) = las aplicadas en el presupuesto «${ctx.base.nombre}» (se cambian allí). En los años proyectados, lo que no se escribe en la tabla (en gris) es lo del año anterior; borra un valor para volver a heredarlo. Inversiones, existencias objetivo y otras partidas de balance son de cada año: elige el año para escribirlas por líneas y meses (lo que no se reparte por meses va a partes iguales). La amortización es la de la cuenta de resultados (I). Sin objetivo, existencias = consumo medio mensual del año × días / 30. Los financieros (J: préstamos según sus cuadros + coste del circulante sobre el dispuesto) y el impuesto (L: % sobre el resultado positivo acumulado del año, que se paga en julio del siguiente) se calculan aquí y pasan a la cuenta de resultados de la proyección. Pasa el ratón por el nombre de cada hipótesis para ver cómo se sugirió en el presupuesto.`);
 }
 
@@ -1571,7 +1612,7 @@ function vistaTesProy(box, Ms, A, R0, nota){
   fila("per", 1, "Pagos de personal", "pagosPers", "cie-lin"); fila("iva", 1, "Liquidaciones de IVA", "iva", "cie-lin"); fila("is", 1, "Impuesto sobre beneficios del año anterior", "is", "cie-lin"); fila("otr", 1, "Otros ingresos y extraordinarios", "otros", "cie-lin");
   fila("cap", 0, "Inversiones (con IVA)", "capex", "wk");
   fila("lib", 0, "Flujo libre (explotación + inversiones)", "libre", "cie-calc");
-  if (Ms.some(M => (M.OL || []).length)) fila("otb", 0, "Otras partidas de balance", "otrasBal", "wk");
+  if (Ms.some(M => (M.OL || []).length)) fila("otb", 0, "Resto de partidas de balance", "otrasBal", "wk");
   fila("fin", 0, "Financiación", null, "wk", { fn: M => sumF(M, "intereses") + sumF(M, "prestamos") });
   fila("int", 1, "Gastos financieros", "intereses", "cie-lin"); fila("pre", 1, "Devolución de préstamos (capital)", "prestamos", "cie-lin");
   fila("nec", 0, "Excedente (+) o necesidad (−) del año", "necesidad", "cie-calc");
