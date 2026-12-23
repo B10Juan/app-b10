@@ -54,8 +54,14 @@ export const HIP = [
   { k:"pers_dif_pct", lab:"Personal pagado el mes siguiente", u:"% del coste", d:1, como:"Seguridad Social y retenciones pendientes (476 y 4751) del último mes / coste de personal medio mensual. El resto del coste de personal se paga en el mes." },
   { k:"caja_min", lab:"Tesorería mínima", u:"€", d:0, como:"Saldo medio de tesorería (57x) del año anterior. Si la tesorería baja de aquí, se dispone de las líneas de circulante; los excedentes las reducen." },
   { k:"coste_circ_pct", lab:"Coste de las líneas de circulante", u:"% anual", d:2, como:"Media del coste de cada tipo de línea (el aplicado en Financiación › Circulante o, si no lo hay, gasto financiero anualizado / saldo medio), ponderada por su saldo medio. Se aplica al dispuesto del mes anterior." },
-  { k:"is_pct", lab:"Impuesto sobre beneficios", u:"% del resultado", d:1, como:"Tipo general del impuesto de sociedades. No tiene en cuenta las bases negativas pendientes de compensar: si las hay, baja el %. Se paga en julio del año siguiente; el del año anterior (4752), en julio." },
+  { k:"is_pct", lab:"Impuesto sobre beneficios", u:"% de la base imponible", d:1, como:"Tipo de gravamen del impuesto sobre sociedades de la última declaración (modelo 200 de 2025, casilla 00558: 24 %, entidad de reducida dimensión). Se aplica a la base imponible = resultado antes de impuestos − bases negativas compensadas (sin otros ajustes fiscales ni deducciones). Se paga en julio del año siguiente; el del año anterior (4752), en julio." },
+  { k:"bin_pend", lab:"Bases imponibles negativas pendientes de compensar", u:"€ al empezar el año", d:0, como:"Bases negativas de años anteriores que quedan por compensar al empezar el año. Sugerida: la base imponible negativa del modelo 200 de 2025 (casilla 00552); las de años anteriores no figuran en esa declaración (Baños 10 es entidad dependiente de un grupo fiscal): escribe el importe pendiente real. En Proyecciones, cada año parte de lo que queda del anterior (más la base negativa que salga ese año)." },
+  { k:"bin_lim_pct", lab:"Límite de compensación de bases negativas", u:"% de la base previa", d:0, como:"Art. 26 de la Ley del Impuesto sobre Sociedades: se compensan bases negativas hasta este % de la base imponible previa (70 % con cifra de negocio inferior a 20 millones)." },
+  { k:"bin_min", lab:"Compensación permitida en todo caso", u:"€", d:0, como:"Art. 26 de la Ley del Impuesto sobre Sociedades: en todo caso se pueden compensar bases negativas hasta 1 millón de euros, aunque supere el límite en %." },
 ];
+// Bases negativas compensadas sobre una base previa (resultado antes de impuestos acumulado): hasta el % de la base previa,
+// y en todo caso hasta el mínimo, sin pasar de las pendientes
+const compBIN = (base, H) => base <= 0 ? 0 : Math.min(Math.max(0, H.bin_pend || 0), base, Math.max(Math.min(base, H.bin_min || 0), base * (H.bin_lim_pct || 0) / 100));
 
 // ---------- Datos reales del año anterior ----------
 async function cargarBase(Y0){
@@ -156,7 +162,9 @@ export function sugerencias(R){
     dias_prov: diasAtras(-saldo(ES.prov, h), m => compras(m) * (1 + (gc || 0) * iva)).d,
     dias_acr: diasAtras(-saldo(ES.acr, h), m => ext(m) * (1 + (gi || 0) * iva)).d,
     pers_dif_pct: div(-saldo(ES.pers, h), media(pers)) * 100, caja_min: Math.round(caja / h / 1000) * 1000,
-    coste_circ_pct: ss ? cs / ss * 100 : null, is_pct: 25,
+    coste_circ_pct: ss ? cs / ss * 100 : null,
+    // Impuesto: modelo 200 de 2025 de Baños 10 (tipo de gravamen, casilla 00558, y base imponible, casilla 00552); límites del art. 26 LIS
+    is_pct: 24, bin_pend: 860369.42, bin_lim_pct: 70, bin_min: 1000000,
     det: k => detalle(k),
   };
   // ---------- Detalle de cada sugerencia (de dónde sale el dato) ----------
@@ -193,7 +201,10 @@ export function sugerencias(R){
       return { formula:`Facturas con IVA español / todas las facturas de las cuentas de ${tit} = ${eur(V.tB)} / ${eur(V.tF)} = ${pctTxt(V.pct)}`, tablas:[T, ...T2],
         nota:`Solo facturas: asientos con ${contra} en las cuentas de ${tit}; llevan IVA español los que tienen la ${ivaC}. No cuentan las variaciones de existencias, periodificaciones, regularizaciones ni otros apuntes sin factura (por eso «Facturas» no coincide con la cuenta de resultados, que se muestra al lado para comparar).${ven ? " Los rappels (709) no se facturan por la 43x: no entran ni arriba ni abajo." : ""}` }; }
     if (k === "iva_pct") return { formula:"Tipo general del IVA: 21 %.", tablas:[] };
-    if (k === "is_pct") return { formula:"Tipo general del impuesto sobre sociedades: 25 %.", tablas:[], nota:"No se tienen en cuenta las bases imponibles negativas pendientes de compensar ni las deducciones: si las hay, conviene bajar el %." };
+    if (k === "is_pct") return { formula:"Tipo de gravamen del modelo 200 de 2025 de Baños 10 (casilla 00558): 24 % (entidad de reducida dimensión).", tablas:[], nota:"Se aplica a la base imponible provisional = resultado antes de impuestos − bases negativas compensadas. No incluye otros ajustes fiscales (deterioros de participaciones, gastos no deducibles…) ni deducciones." };
+    if (k === "bin_pend") return { formula:"Base imponible del modelo 200 de 2025 de Baños 10 (casilla 00552): −860.369,42 €.", tablas:[], nota:"Es la base negativa generada en 2025. Las de años anteriores no aparecen en esa declaración porque Baños 10 es entidad dependiente de un grupo fiscal (se compensan en el grupo). Si el año anterior al presupuesto ya compensa parte, o hay más bases pendientes, escribe el importe pendiente real." };
+    if (k === "bin_lim_pct") return { formula:"Art. 26 de la Ley 27/2014 del Impuesto sobre Sociedades: 70 % de la base imponible previa (cifra de negocio inferior a 20 millones, casilla de la declaración de 2025).", tablas:[] };
+    if (k === "bin_min") return { formula:"Art. 26 de la Ley 27/2014 del Impuesto sobre Sociedades: en todo caso, hasta 1 millón de euros.", tablas:[] };
     const tAtras = (tit, D) => ({ titulo:`${tit}: de ${MES[h - 1]} hacia atrás`, cols:[["Mes","t"],["Flujo con IVA","e"],["Parte que queda en el saldo","p"],["Días","d"]],
       filas:[...D.partes.map(([m, v, fr]) => ({ c:[`${MES[m - 1]} ${R.Y0}`, v, fr, 30 * fr] })), { c:["Total", null, null, D.d], tot:true }] });
     if (k === "dias_cobro"){ const sc = saldo(ES.cli, h), D = diasAtras(sc, ventasIva);
@@ -404,7 +415,8 @@ export function motor(R, Y, pyg, hipIn, o = {}){
     f.prestamos = -capP;
     // Resultado e impuesto del año (se devenga sobre el resultado acumulado; no baja de cero)
     const bai = A + Bi + C + Dd + E + F + G + Hh + I + J + K; baiCum += bai;
-    const isAcum = jl ? isNuevo - (L("L")[i] || 0) : Math.max(0, baiCum) * H.is_pct / 100, Lm = -(isAcum - isNuevo); isNuevo = isAcum;
+    // Impuesto provisional: sobre el resultado acumulado menos las bases negativas que se pueden compensar
+    const binComp = compBIN(baiCum, H), isAcum = jl ? isNuevo - (L("L")[i] || 0) : (Math.max(0, baiCum) - binComp) * H.is_pct / 100, Lm = -(isAcum - isNuevo); isNuevo = isAcum;
     // Tesorería antes de las líneas de circulante y cuadre con la tesorería mínima
     f.explotacion = f.cobros + f.pagosProv + f.pagosAcr + f.pagosPers + f.iva + f.is + f.otros;
     f.libre = f.explotacion + f.capex;
@@ -440,7 +452,7 @@ export function motor(R, Y, pyg, hipIn, o = {}){
     // Control: la suma de saldos (debe − haber) tiene que ser cero
     let cuadre = 0; for (const v of s.values()) cuadre += v;
     meses.push({ i, s, imp, f, J, L:Lm, otras:new Map(otrasCum), bai, cuadre, circ, caja, cli, exi, exiTxt, prov, acr, ventasIva, compras: compras + sopC, ext: ext + sopG, bCli, bProv, bAcr, bExi:consumoMedio,
-      x:{ mv:{ v:ult.v, cm:ult.cm, ex:ult.ex }, A, nac, iva, gi, gc, gp, consumo, compras, sopC, sopG, sopK, sopP, ext, rep, arrastre, pagoIva, ivaPend, cp, persN:pers, capexCum, hCum, amCum, baiCum, isAcum:isNuevo, intC, circIni:circ - dCirc, dCirc,
+      x:{ mv:{ v:ult.v, cm:ult.cm, ex:ult.ex }, A, nac, iva, gi, gc, gp, consumo, compras, sopC, sopG, sopK, sopP, ext, rep, arrastre, pagoIva, ivaPend, cp, persN:pers, capexCum, hCum, amCum, baiCum, binComp, isAcum:isNuevo, intC, circIni:circ - dCirc, dCirc,
         ops:ops.map(o => ({ op:o.op, lp:o.lp, cp:o.cp, tot:o.tot, c12:Math.min(o.tot, venc12(o, i)) })) } });
   }
   let cuadre0 = 0; for (const v of S0.values()) cuadre0 += v;
@@ -459,7 +471,9 @@ export function motor(R, Y, pyg, hipIn, o = {}){
       let cj = 0, ci = 0; for (const [c, v] of sk){ if (ES.caja(c)) cj += v; if (circSet.has(c)) ci -= v; } pre.caja.push(cj); pre.circ.push(ci);
     }
   }
-  return { pre, ventasAno, consumoMedio, aperturaRF:!!o.S0, i0, n:meses.length, jl, R, Y, H, sug, capexM, S0, B0, BM, meses, avisos, nombres, circ0, caja0, ops, resAnt, ajOrig, ajBase, cuadre0, aCaja, aCli, aExi, aProv, aAcr, cli0, exi0, prov0, acr0, circSet, OL, P0:{ pers0, ivaPend0, is0 } };
+  // Bases negativas: pendientes al acabar el año = las del principio − compensadas + la base negativa del año (para el año siguiente)
+  const baiAno = meses.length ? meses[meses.length - 1].x.baiCum : 0, binComp = jl ? 0 : compBIN(baiAno, H), binFin = Math.max(0, H.bin_pend || 0) - binComp + Math.max(0, -baiAno);
+  return { binComp, binFin, pre, ventasAno, consumoMedio, aperturaRF:!!o.S0, i0, n:meses.length, jl, R, Y, H, sug, capexM, S0, B0, BM, meses, avisos, nombres, circ0, caja0, ops, resAnt, ajOrig, ajBase, cuadre0, aCaja, aCli, aExi, aProv, aAcr, cli0, exi0, prov0, acr0, circSet, OL, P0:{ pers0, ivaPend0, is0 } };
 }
 
 // ---------- Ratios ----------
@@ -553,6 +567,7 @@ const RAT_NOTA = "Pincha en cualquier importe para ver el cálculo. Liquidez: fo
 function tabla(box, titulo, cols, filas, opts = {}){
   if (titulo) box.append(el("h3","pto-h3", titulo));
   const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pto-bal"); w.append(t);
+  if (/^Balance/.test(opts.lab0 || "")) t.dataset.xniv = "2";   // Excel: el balance se ve hasta las partidas del PGC (I., II.…); las cuentas, agrupadas
   const hr = el("tr"); hr.append(el("th",null, opts.lab0 || ""));
   for (const c of cols) hr.append(el("th","n" + (c.cls ? " " + c.cls : ""), c.lab));
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
@@ -639,7 +654,9 @@ function explicaSaldo(M, c, i){
   if (c === "476000000") return { formula:[`Pendiente de pago (S. Social y retenciones) = coste de personal del mes × % pendiente = ${eur(x.cp)} × ${num(H.pers_dif_pct, 1)} % = ${eur(x.persN)}`] };
   if (c === "475000000" || c === "470000000") return { formula:[`IVA del mes = repercutido − soportado de compras − de gastos − de inversiones − de personal (ETT) + a compensar de meses anteriores = ${eur(x.rep)} − ${eur(x.sopC)} − ${eur(x.sopG)} − ${eur(x.sopK)} − ${eur(x.sopP || 0)} + ${eur(x.arrastre)} = ${eur(x.ivaPend)}`,
       x.ivaPend > 0 ? "Sale a pagar: va a la 475 y se paga el mes siguiente." : "Sale a compensar: va a la 470 y se descuenta en la siguiente liquidación."] };
-  if (c === "475200099") return { formula:[`Impuesto sobre beneficios del año = resultado antes de impuestos acumulado (si es positivo) × tipo = ${eur(Math.max(0, x.baiCum))} × ${num(H.is_pct, 1)} % = ${eur(x.isAcum)}`] };
+  if (c === "475200099") return { formula:[`Impuesto sobre beneficios del año = (resultado antes de impuestos acumulado − bases negativas compensadas) × tipo = (${eur(Math.max(0, x.baiCum))} − ${eur(x.binComp || 0)}) × ${num(H.is_pct, 1)} % = ${eur(x.isAcum)}`,
+    `Bases negativas compensadas = mín(pendientes ${eur(H.bin_pend || 0)}; máx(${num(H.bin_lim_pct, 0)} % del resultado acumulado; hasta ${eur(H.bin_min || 0)} en todo caso)) = ${eur(x.binComp || 0)}`],
+    nota:"Impuesto provisional: no incluye otros ajustes fiscales (deterioros de participaciones, gastos no deducibles…) ni deducciones. Baños 10 tributa en un grupo fiscal: la compensación real se hace en el grupo." };
   if (c === "213000099") return { formula:[`Inversiones acumuladas del año = capex acumulado + trabajos para el inmovilizado acumulados = ${eur(x.capexCum)} + ${eur(x.hCum)} = ${eur(v)}`] };
   if (c === "281300099") return { formula:[`Amortización acumulada del año = suma de la amortización (I) del presupuesto hasta ${mes} = ${eur(-v)}`] };
   if (c === "520900000") return { formula:[`Circulante dispuesto = dispuesto al inicio del mes + disposición (+) o devolución (−) = ${eur(x.circIni)} + ${eur(x.dCirc)} = ${eur(-v)}`], nota:`Se dispone lo necesario para que la tesorería no baje de ${eur(H.caja_min)} € y se devuelve con los excedentes.` };
@@ -669,6 +686,8 @@ function botonesGrupos(ctl){
   acc.append(b); ctl.append(acc);
 }
 
+// Ejecuta fn con todas las tablas de balance desplegadas (para exportar a Excel con todo el detalle agrupado por niveles)
+export function conBalDesplegado(fn){ const g = { def:S.def, ab:S.ab }; S.def = 99; S.ab = new Map(); try { return fn(); } finally { S.def = g.def; S.ab = g.ab; } }
 // ---------- Exportación: pinta una vista concreta (con todo desplegado si se pide) en el contenedor dado ----------
 export const VISTAS_BAL = [["hip","Hipótesis"],["bal","Balance"],["tes","Tesorería"],["eoaf","EOAF"],["deu","Deuda"],["rat","Ratios"]];
 export async function pintarParaExportar(box, ctx, vista, todo){
@@ -746,7 +765,7 @@ function vistaHip(box, ctx, M, R){
   const w = el("div","tblwrap"), t = el("table","tbl pto-hip"); w.append(t);
   const hr = el("tr"); for (const [x, n] of [["Hipótesis",0],["Aplicada",1],["Unidad",0],[`Sugerida (real ${R.Y0} ene-${MES[R.h - 1]})`,1],["Cómo se calcula la sugerida",0]]) hr.append(el("th", n ? "n" : null, x));
   t.createTHead().append(hr); const tb = el("tbody"); t.append(tb);
-  for (const x of HIP.filter(x => !(M.jl && (x.k === "coste_circ_pct" || x.k === "is_pct")))){   // rolling forecast: financieros e impuesto vienen de su cuenta de resultados
+  for (const x of HIP.filter(x => !(M.jl && (x.k === "coste_circ_pct" || x.k === "is_pct" || /^bin_/.test(x.k))))){   // rolling forecast: financieros e impuesto vienen de su cuenta de resultados
     const tr = el("tr"), propia = hip[x.k] != null && hip[x.k] !== "";
     const td = el("td","n");
     if (ed){ const i = el("input","pin pin-s"); i.value = num(M.H[x.k], x.d); i.dataset.k = "hip-" + x.k; i.title = propia ? "Valor escrito a mano: bórralo para usar el sugerido" : "Valor sugerido: escribe otro para cambiarlo";
@@ -1395,10 +1414,13 @@ export function motorProyeccion(Yb, base, anios){
     // Hipótesis del año: las escritas en el año; las de la tabla (días, IVA…) que no se escriben, las aplicadas el año anterior.
     // Inversiones, objetivos de existencias y otras partidas de balance son de cada año (no se heredan).
     const hip = { ...Mp.H, ...(a.hip || {}) };
+    // Bases negativas pendientes: lo que queda del año anterior, salvo que se escriba en el año
+    const binEsc = a.hip && a.hip.bin_pend != null && a.hip.bin_pend !== "";
+    if (!binEsc) hip.bin_pend = Math.round(Mp.binFin * 100) / 100;
     const M = motor(R, a.Y, a.pyg, hip, { S0:aperturaSig(Mp) });
     // Días de la apertura (columna «Apert.» de los ratios): los de diciembre del año anterior
     const u = Mp.meses[Mp.meses.length - 1], d = (sal, b) => u[b] ? Math.abs(u[sal]) / u[b] * 30 : null;
-    M.sug = { ...M.sug, dias_cobro:d("cli","bCli"), dias_prov:d("prov","bProv"), dias_acr:d("acr","bAcr"), dias_exist:d("exi","bExi"), det:() => ({ formula:[`Días a 31/12/${a.Y - 1} en la proyección de ${a.Y - 1}.`] }) };
+    M.sug = { ...M.sug, bin_pend:Math.round(Mp.binFin * 100) / 100, dias_cobro:d("cli","bCli"), dias_prov:d("prov","bProv"), dias_acr:d("acr","bAcr"), dias_exist:d("exi","bExi"), det:k => k === "bin_pend" ? { formula:[`Pendientes al empezar ${a.Y - 1} − compensadas en ${a.Y - 1} + base negativa de ${a.Y - 1} = ${eur(Mp.H.bin_pend || 0)} − ${eur(Mp.binComp)} + ${eur(Math.max(0, Mp.binFin - (Mp.H.bin_pend || 0) + Mp.binComp))} = ${eur(Mp.binFin)}`], tablas:[] } : { formula:[`Días a 31/12/${a.Y - 1} en la proyección de ${a.Y - 1}.`] } };
     M.proy = true; M.ebitdaAnual = ebitda(a.pyg); Ms.push(M); Mp = M; pp = a.pyg;
   }
   return { Ms, R0:Rb, apLab, rfSel };
@@ -1494,13 +1516,15 @@ function vistaHipProy(box, ctx, Ms, kSel){
   };
   for (const x of HIP_PROY){
     const tr = el("tr"); const tl = el("td",null,x.lab); tl.title = x.como; tr.append(tl, el("td","pto-u", x.u));
-    A.forEach((y, j) => { const esc = j ? ctx.hipEsc(j) : {}; tr.append(celda(j, Ms[j].H[x.k], x.d, j && esc[x.k] != null, x.k, `Valor de ${y}. Vacío = el del año anterior (${num(Ms[j - 1] ? Ms[j - 1].H[x.k] : null, x.d)})`)); });
+    A.forEach((y, j) => { const esc = j ? ctx.hipEsc(j) : {}; tr.append(celda(j, Ms[j].H[x.k], x.d, j && esc[x.k] != null, x.k, x.k === "bin_pend" ? `Valor de ${y}. Vacío = las que quedan al acabar ${y - 1} (${num(Ms[j - 1] ? Ms[j - 1].binFin : null, 0)})` : `Valor de ${y}. Vacío = el del año anterior (${num(Ms[j - 1] ? Ms[j - 1].H[x.k] : null, x.d)})`)); });
     tb.append(tr);
   }
   // Resumen de las líneas de cada año (se detallan eligiendo el año)
   const res = (lab, u, fn, tit) => { const tr = el("tr","pry-bres"); const tl = el("td",null,lab); tl.title = tit; tr.append(tl, el("td","pto-u", u));
     A.forEach((y, j) => { const v = fn(j), td = el("td","n" + (j && v === "" ? " pry-her" : "")); td.textContent = v; tr.append(td); }); tb.append(tr); };
   const hipJ = j => j ? ctx.hipEsc(j) : ctx.hipBase || {};
+  res("Bases negativas compensadas en el año", "€", j => eur(Ms[j].binComp) || "0", "Lo que se compensa de las bases negativas pendientes con el resultado antes de impuestos del año (límite del art. 26 LIS)");
+  res("Bases negativas pendientes al acabar el año", "€", j => eur(Ms[j].binFin) || "0", "Pendientes al empezar − compensadas + base negativa del año: son las del año siguiente");
   res("Inversiones (capex)", "€", j => eur(Ms[j].capexM.reduce((s, c) => s + (c || 0), 0)) || "0", "Total de las líneas de inversión del año (elige el año para detallarlas por proyecto y mes)");
   res("Existencias objetivo", "", j => { const e = (hipJ(j).exi_obj) || {}, nm = Object.keys(e.m || {}).length; return e.g && e.g.v != null && e.g.v !== "" ? (e.g.t === "p" ? `${num(+e.g.v, 1)} % ventas` : `${eur(+e.g.v)} €`) + (nm ? ` (+${nm} meses)` : "") : nm ? `${nm} meses` : "por días"; }, "Existencias a fin de mes: por los días de existencias o con un % sobre ventas o un importe (elige el año para escribirlos)");
   res("Otras partidas de balance", "€", j => { const ls = otrasMeses(hipJ(j)).lineas; return ls.length ? `${ls.length} · ${eur(ls.reduce((s, l) => s + l.meses.reduce((a, b) => a + b, 0), 0)) || "0"}` : ""; }, "Número de líneas y variación neta prevista (con el signo del balance). Elige el año para verlas y escribirlas.");
