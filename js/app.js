@@ -59,7 +59,7 @@ const MODULOS = [
   { codigo:"rappels",      ruta:"rappels",  titulo:"Rappels de clientes", texto:"Ficha de condiciones de rappel por grupo o cliente (qué computa y qué devenga) y cálculo mensual con exportación a Excel para comunicarlo.", clase:"buy", listo:true },
   { codigo:"incidencias",  ruta:"incidencias", titulo:"Incidencias SAT", texto:"Expedientes de incidencia de clientes: evolución semanal y mensual frente al año anterior, departamento responsable, motivos, producto, equipo del SAT, abiertos por antigüedad y clientes.", clase:"buy", listo:true },
   { codigo:"maestro_comercial", ruta:"maestro-comercial", titulo:"Maestro datos", texto:"Tablas maestras comerciales que completa el equipo: zonas comerciales que agrupan las provincias de cada país (filtro «Zona comercial» de la demanda) , agrupación de los códigos de agente de una misma persona, delegado APP de cada agente y cuentas agrupadas de un mismo cliente.", clase:"buy", listo:true },
-  { codigo:"crm",          ruta:"crm-plantillas", titulo:"CRM de clientes", texto:"CRM de clientes: tabla de clientes de AX, plantillas y acuerdos en PDF de cada grupo o cliente; más adelante, Vista Cliente y Vista Oportunidad.", clase:"buy", listo:true },
+  { codigo:"crm",          ruta:"crm-plantillas", titulo:"CRM de clientes", texto:"CRM de clientes: tabla de clientes de AX, plantillas comerciales y acuerdos en PDF de cada grupo, cliente o agentes; más adelante, Vista Cliente y Vista Oportunidad.", clase:"buy", listo:true },
 ];
 
 // Primer nivel de la pantalla inicial: módulos sueltos y carpetas que agrupan módulos
@@ -234,7 +234,7 @@ function estructuraMenu(r){
       m("Incidencias SAT", "#incidencias", nivel("incidencias"), r === "incidencias"),
       // CRM: sección propia dentro de Comercial, con sus submódulos
       m("Maestro de clientes", "#crm-clientes", nivel("crm"), r === "crm-clientes" || r.startsWith("crm-cliente/"), { sec:"CRM de clientes" }),
-      m("Plantillas clientes", "#crm-plantillas", nivel("crm"), r === "crm-plantillas", { sec:"CRM de clientes" }),
+      m("Plantillas comerciales", "#crm-plantillas", nivel("crm"), r === "crm-plantillas", { sec:"CRM de clientes" }),
       m("Vista Cliente", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
       m("Vista Oportunidad", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
       m("Rappels de clientes", "#rappels", nivel("rappels"), r === "rappels"),
