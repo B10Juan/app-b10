@@ -167,3 +167,31 @@ export function exportarVista(box, nombre, opts = {}){
   if (!opts.wb) saveXlsx(wb, `${safe(nombre)}_${stamp()}.xlsx`);
 }
 export function guardarLibro(wb, nombre){ saveXlsx(wb, `${safe(nombre)}_${stamp()}.xlsx`); }
+
+// Botón «Opciones ▾» con un desplegable de acciones (para que las filas de una lista quepan en una línea).
+// items: [{ txt, fn, title?, peligro? }] (los null se ignoran). El desplegable va en position:fixed para que no lo recorte la tabla.
+export function menuOpciones(items, txt = "Opciones"){
+  items = items.filter(Boolean);
+  const w = el("span","menu-opc"), b = el("button","btn small", txt + " ▾"); b.type = "button"; b.setAttribute("aria-haspopup","menu"); b.setAttribute("aria-expanded","false"); w.append(b);
+  if (!items.length){ b.disabled = true; return w; }
+  let lista = null;
+  const cerrar = () => { if (!lista) return; lista.remove(); lista = null; b.setAttribute("aria-expanded","false");
+    document.removeEventListener("mousedown", fuera, true); window.removeEventListener("scroll", cerrar, true); window.removeEventListener("resize", cerrar); document.removeEventListener("keydown", esc); };
+  const fuera = e => { if (lista && !lista.contains(e.target) && !b.contains(e.target)) cerrar(); };
+  const esc = e => { if (e.key === "Escape") cerrar(); };
+  b.addEventListener("click", () => {
+    if (lista) return cerrar();
+    lista = el("div","menu-opc-lista"); lista.setAttribute("role","menu");
+    for (const it of items){ const o = el("button", it.peligro ? "peligro" : null, it.txt); o.type = "button"; o.setAttribute("role","menuitem"); if (it.title) o.title = it.title;
+      o.addEventListener("click", () => { cerrar(); it.fn(); }); lista.append(o); }
+    document.body.append(lista);
+    const r = b.getBoundingClientRect(), h = lista.offsetHeight, wd = lista.offsetWidth;
+    lista.style.left = Math.max(8, Math.min(r.right - wd, window.innerWidth - wd - 8)) + "px";
+    lista.style.top = (r.bottom + 4 + h > window.innerHeight ? r.top - h - 4 : r.bottom + 4) + "px";
+    b.setAttribute("aria-expanded","true");
+    lista.querySelector("button").focus({ preventScroll:true });
+    document.addEventListener("mousedown", fuera, true); window.addEventListener("resize", cerrar); document.addEventListener("keydown", esc);
+    setTimeout(() => { if (lista) window.addEventListener("scroll", cerrar, true); }, 250);   // no se cierra por el desplazamiento del propio clic
+  });
+  return w;
+}
