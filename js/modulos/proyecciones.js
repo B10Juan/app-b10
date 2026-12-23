@@ -567,9 +567,11 @@ function tabEvolucion(box, X, C){
   const idx = C.anios.map((a, i) => i).filter(i => Q.anios.has(C.anios[i])), M = METR.filter(([k]) => Q.metr.has(k));
   const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pry-tbl"); w.append(t); box.append(w); guardaScroll(w, "evo|" + X.pr.id);
   const h1 = el("tr"), h2 = el("tr"); const th0 = el("th",null,"Cuenta de resultados analítica"); th0.rowSpan = 2; h1.append(th0);
-  for (const i of idx){ const th = el("th","pry-anio", C.anios[i] + (i ? "" : " (base)")); th.colSpan = M.length; h1.append(th); M.forEach(([k, tt], j) => h2.append(el("th","n" + (j === 0 ? " pry-sep" : ""), k === "vp" ? "Var. %" : k === "ve" ? "Var. €" : tt))); }
+  // El primer año no tiene año anterior: sin columnas de variación
+  const Mi = i => i ? M : M.filter(([k]) => k !== "vp" && k !== "ve");
+  for (const i of idx){ const th = el("th","pry-anio", C.anios[i] + (i ? "" : " (base)")); th.colSpan = Mi(i).length; if (!th.colSpan) continue; h1.append(th); Mi(i).forEach(([k, tt], j) => h2.append(el("th","n" + (j === 0 ? " pry-sep" : ""), k === "vp" ? "Var. %" : k === "ve" ? "Var. €" : tt))); }
   t.createTHead().append(h1, h2); const tb = el("tbody"); t.append(tb);
-  const celdas = (cur, prev, i, A) => M.map(([k], j) => { const c = j === 0 ? "pry-sep" : null;
+  const celdas = (cur, prev, i, A) => Mi(i).map(([k], j) => { const c = j === 0 ? "pry-sep" : null;
     if (k === "imp") return [c ? c + " cie-acu" : "cie-acu", eur(cur)];
     if (k === "pct") return [c, A && cur != null ? pctf(cur / A * 100) : ""];
     if (!i || cur == null || prev == null) return [c, ""];
@@ -579,12 +581,12 @@ function tabEvolucion(box, X, C){
     if (f.c && f.c.pct) continue;   // los % ya están en la columna «% s/ ventas»
     if (f.c){ const tr = el("tr", f.c.pct ? "cie-pct" : "cie-calc"); tr.append(el("td",null,f.c.lab));
       for (const i of idx){ const cur = C.cols[i][f.c.id], prev = i ? C.cols[i - 1][f.c.id] : null;
-        if (f.c.pct) M.forEach(([k], j) => tr.append(el("td","n" + (j === 0 ? " pry-sep" : ""), k === "imp" ? fmtCalc(f.c, cur) : k === "vp" && i && cur != null && prev != null ? pp((cur - prev) * 100) : "")));
+        if (f.c.pct) Mi(i).forEach(([k], j) => tr.append(el("td","n" + (j === 0 ? " pry-sep" : ""), k === "imp" ? fmtCalc(f.c, cur) : k === "vp" && i && cur != null && prev != null ? pp((cur - prev) * 100) : "")));
         else for (const [cls, tx] of celdas(cur, prev, i, C.ventas[i])) tr.append(el("td","n" + (cls ? " " + cls : ""), tx)); }
       tb.append(tr); continue; }
     const n = f.n, vals = C.V.get(n.key), sinDatos = sinDat(C, n);
     const tr = el("tr", clsFila(n)); tr.append(celdaLab(n, notaFila(C, n)));
-    for (const i of idx) for (const [cls, tx] of sinDatos ? M.map((_, j) => [j === 0 ? "pry-sep" : null, ""]) : celdas(vals[i].anual, i ? vals[i - 1].anual : null, i, C.ventas[i])) tr.append(el("td","n" + (cls ? " " + cls : ""), tx));
+    for (const i of idx) for (const [cls, tx] of sinDatos ? Mi(i).map((_, j) => [j === 0 ? "pry-sep" : null, ""]) : celdas(vals[i].anual, i ? vals[i - 1].anual : null, i, C.ventas[i])) tr.append(el("td","n" + (cls ? " " + cls : ""), tx));
     tb.append(tr);
   }
   nota(box, "Solo lectura: las cifras se cambian en Hipótesis. % s/ ventas = peso de cada partida sobre la cifra de negocio del año. Var. % = cuánto crece la partida sobre el año anterior (en un gasto, +5 % = el gasto sube un 5 %); Var. € = diferencia en la cuenta de resultados (los gastos van en negativo). En verde lo que mejora el resultado y en rojo lo que lo empeora. En las filas de %, la variación va en puntos porcentuales. Con «Columnas» eliges qué años y qué datos ver.");
