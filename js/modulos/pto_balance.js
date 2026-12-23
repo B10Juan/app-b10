@@ -691,6 +691,8 @@ function botonesGrupos(ctl){
   acc.append(b); ctl.append(acc);
 }
 
+// Olvida lo leído del cierre de un año (p. ej. al guardar un rolling forecast): se vuelve a leer, con los rolling forecast al día
+export function olvidarBase(Y){ S.base.delete(Y); }
 // Ejecuta fn con todas las tablas de balance desplegadas (para exportar a Excel con todo el detalle agrupado por niveles)
 export function conBalDesplegado(fn){ const g = { def:S.def, ab:S.ab }; S.def = 99; S.ab = new Map(); try { return fn(); } finally { S.def = g.def; S.ab = g.ab; } }
 // ---------- Exportación: pinta una vista concreta (con todo desplegado si se pide) en el contenedor dado ----------
