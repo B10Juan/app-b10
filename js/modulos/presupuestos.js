@@ -4,7 +4,7 @@
 // En esta versión: FIJOS = Personal de estructura (RRHH M.O.E + M.O.I) y Gastos de explotación (cuentas 62x).
 // Datos en el esquema «finanzas» de Supabase (migración 34). El detalle por persona exige además el permiso «rrhh».
 import { infoCabecera, sb, render, cabecera, nivel } from "../app.js";
-import { el, toast, exportarVista, guardarLibro } from "../util.js";
+import { el, toast, exportarVista, guardarLibro, menuOpciones } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 import { PGC3 } from "../pgc.js";
 import { tabBalance, pintarParaExportar, VISTAS_BAL } from "./pto_balance.js";
@@ -316,12 +316,12 @@ function lista(app){
       tr.append(tdc, tdn, tags, imp(R.ventas), imp(R.consumo, null, true), imp(R.mod, null, true), imp(R.cvar, null, true), imp(R.mg, "pto-b", true), imp(R.est), imp(R.gas), imp(R.ebitda, "pto-b" + (R.ebitda < 0 ? " pto-neg" : ""), true),
         el("td","n" + (dif == null || Math.abs(dif) < 0.5 ? "" : dif > 0 ? " pto-up" : " pto-down"), dif == null ? "" : Math.abs(dif) < 0.5 ? "0" : (dif > 0 ? "+" : "") + eur(dif)), el("td",null,md));
       const ac = el("td","pto-acc");
-      if (puedeEd()){
-        const dup = el("button","btn small","Duplicar"); dup.addEventListener("click", () => dlgNuevo(x)); ac.append(dup);
-        const of = el("button","btn small", x.oficial ? "Quitar oficial" : "Marcar oficial"); of.title = "El oficial es el presupuesto aprobado del año (solo puede haber uno)";
-        of.addEventListener("click", async () => { const r = await fz().rpc("marcar_oficial", { p_id:x.id, p_oficial:!x.oficial }); if (r.error){ console.error(r.error); return toast("No se ha podido cambiar"); } P.lista = null; render(); }); ac.append(of);
-        const del = el("button","btn small danger","Eliminar"); del.addEventListener("click", () => eliminar(x)); ac.append(del);
-      }
+      if (puedeEd()) ac.append(menuOpciones([
+        { txt:"Duplicar", fn:() => dlgNuevo(x), title:"Nuevo presupuesto con todas sus partidas" },
+        { txt: x.oficial ? "Quitar oficial" : "Marcar oficial", title:"El oficial es el presupuesto aprobado del año (solo puede haber uno)",
+          fn: async () => { const r = await fz().rpc("marcar_oficial", { p_id:x.id, p_oficial:!x.oficial }); if (r.error){ console.error(r.error); return toast("No se ha podido cambiar"); } P.lista = null; render(); } },
+        { txt:"Eliminar", fn:() => eliminar(x), peligro:true },
+      ]));
       tr.append(ac); tb.append(tr);
     }
   });
