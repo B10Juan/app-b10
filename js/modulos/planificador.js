@@ -132,12 +132,12 @@ function calc(p,sid){
   for(let i=0;i<n;i++){prev=prev-dem[i]+entry[i]+man[i]+lnk[i]; net[i]=prev;}
   const real=net.map(v=>Math.max(0,v)), res=net.map(v=>Math.max(0,-v)), over=net.map(v=>v-(p.ss||0));
   const fi=p.extinguir?-1:over.findIndex(v=>v<-1e-9); let sug=null;
-  if(fi>=0){const launch=addW(W[fi],-(c.despacho+c.plazo)); const short=-over[fi]+avg*c.cobertura; sug={week:W[fi],launch,qty:Math.max(pal,Math.ceil(short/pal-1e-9)*pal),late:launch<today,rotura:net.some(v=>v<-1e-9)};}
+  if(fi>=0){const launch=addW(W[fi],-(c.despacho+c.plazo)); const short=-over[fi]+avg*c.cobertura; sug={week:W[fi],launch,qty:Math.max(pal,Math.ceil(short/pal-1e-9)*pal),late:launch<today,rotura:net.some(v=>v<-1e-9),aviso:launch<=addW(today,1)};}   // aviso: solo desde la semana anterior a la de lanzar el pedido
   return {lnk,lnkInfo,conf,W,dem,entry,man,manInfo,tone,tips,ped,carga,net,real,res,over,sug,warnings,miss:missing(p)};
 }
 function supStats(sid){
   let brk=0,und=0,launch=0,inc=0;
-  for(const p of prodsOf(sid).filter(x=>!x.extinguir)){const r=calc(p,sid); if(r.net.some(v=>v<-1e-9)) brk++; else if(r.over.some(v=>v<-1e-9)) und++; if(r.sug&&r.sug.launch<addW(today,4)) launch++; if(r.miss.length) inc++;}
+  for(const p of prodsOf(sid).filter(x=>!x.extinguir)){const r=calc(p,sid); if(r.net.some(v=>v<-1e-9)) brk++; else if(r.over.some(v=>v<-1e-9)) und++; if(r.sug&&r.sug.aviso) launch++; if(r.miss.length) inc++;}
   const os=ordersOf(sid);
   return {brk,und,launch,inc,n:prodsOf(sid).length,ext:prodsOf(sid).filter(x=>x.extinguir).length,
     live:os.filter(o=>!isPend(o)&&orderState(o,sid)[0]!=="En almacén").length,
@@ -215,7 +215,7 @@ function visibleProducts(sid){
   const f=state.filters, qq=f.q.trim().toLowerCase();
   return prodsOf(sid).map(p=>({p,r:calc(p,sid)})).filter(({p,r})=>{
     if(qq&&!((p.codigo_ax||"").toLowerCase().includes(qq)||(p.name||"").toLowerCase().includes(qq)||(p.model||"").toLowerCase().includes(qq))) return false;
-    if(f.onlyA&&(p.extinguir||(!r.over.some(v=>v<-1e-9)&&!r.warnings.length&&!r.miss.length))) return false;
+    if(f.onlyA&&(p.extinguir||(!(r.sug&&r.sug.aviso)&&!r.warnings.length&&!r.miss.length))) return false;
     return true;});
 }
 function renderArticles(app,sid){
@@ -228,7 +228,7 @@ function renderArticles(app,sid){
   const st=supStats(sid); const sm=el("div","summary");
   const mk=(cl,n,l)=>{const x=el("span",cl); x.append(el("b",null,String(n))," "+l); return x;};
   const mk2=(cl,n,l,t)=>{const x=mk(cl,n,l); x.title=t; return x;};
-  sm.append(mk2("r",st.brk,"rotura","Artículos con rotura"),mk2("a",st.und,"bajo seguridad","Artículos bajo stock de seguridad"),mk2("p",st.pend,"sin pedido","Entradas sin pedido"),mk2("m",st.mods,"por validar","Modificaciones pendientes de validar por el proveedor"),mk2("",st.launch,"a lanzar (4 sem)","Pedidos a lanzar en las próximas 4 semanas"));
+  sm.append(mk2("r",st.brk,"rotura","Artículos con rotura"),mk2("a",st.und,"bajo seguridad","Artículos bajo stock de seguridad"),mk2("p",st.pend,"sin pedido","Entradas sin pedido"),mk2("m",st.mods,"por validar","Modificaciones pendientes de validar por el proveedor"),mk2("",st.launch,"a lanzar","Pedidos que hay que lanzar esta semana o la próxima (o que ya van tarde)"));
   sm.classList.add("sum1");
   const iv=el("button","btn","Informe ventas"); iv.type="button"; iv.title="Abre en otra pestaña las ventas por mes y año de los artículos de este proveedor (datos de demanda)";
   iv.addEventListener("click",()=>window.open(`${location.pathname}${location.search}#${sid}-ventas`,"_blank"));
@@ -273,7 +273,8 @@ function productBody(p,r,W,sid,c){
   if(p.extinguir) inn.append(el("span","tag ext","A extinguir: no pedir"));
   { const hs=hermanos(p); if(hs.length){ const t=el("span","tag shared",`También en ${hs.map(h=>(sup(h.supplier)||{}).name).join(", ")}`); t.title="Referencia compartida: la venta prevista y el stock de seguridad son comunes, y las entradas de los pedidos de los otros proveedores aparecen en «Otras entradas»."; inn.append(t); } }
   if(r.miss.length&&!p.extinguir){const mb=el("button","tag bad",`Faltan datos: ${r.miss.join(", ")}. Completar`); mb.addEventListener("click",()=>openProd(p,sid)); inn.append(mb);}
-  if(r.sug){const s=r.sug; inn.append(el("span","tag "+(s.late||s.rotura?"bad":"warn"), s.late?`Vas tarde: bajo seguridad en ${wLabel(s.week)}. Pide ya ${s.qty} uds`:`Lanzar pedido en ${wLabel(s.launch)}: ${s.qty} uds (bajo seguridad en ${wLabel(s.week)})`));}
+  if(r.sug&&!r.sug.aviso){const s=r.sug; const ok=el("span","tag ok",`Próximo pedido en ${wLabel(s.launch)}`); ok.title=`El aviso para lanzarlo saldrá en ${wLabel(addW(s.launch,-1))}, una semana antes. Sin pedido bajaría del stock de seguridad en ${wLabel(s.week)}.`; inn.append(ok);}
+  else if(r.sug){const s=r.sug; inn.append(el("span","tag "+(s.late||s.rotura?"bad":"warn"), s.late?`Vas tarde: bajo seguridad en ${wLabel(s.week)}. Pide ya ${s.qty} uds`:`Lanzar pedido en ${wLabel(s.launch)}: ${s.qty} uds (bajo seguridad en ${wLabel(s.week)})`));}
   else if(!r.miss.length&&!p.extinguir) inn.append(el("span","tag ok","Cubierto todo el horizonte"));
   for(const w of r.warnings) inn.append(el("span","tag bad",w));
   if(state.canWrite){const xb=el("button","tog xt",p.extinguir?"Volver a comprar":"A extinguir"); xb.title=p.extinguir?"Quitar la marca: el artículo vuelve a planificarse con normalidad":"Marcar como a extinguir: no se vuelve a comprar y pasa al final de la lista";
@@ -708,7 +709,7 @@ function exportArticles(sid){
   }
   XLSX.utils.book_append_sheet(wb,sheet(rows,[16,26,30,...W.map(()=>10)]),"Revisión semanal");
   const a=[["Código","Descripción","Modelo","Stock actual","Venta media semanal","Stock de seguridad","Uds por pallet","Precio proveedor","Sugerencia","Avisos","Datos que faltan"]];
-  for(const {p,r} of vis){const sg=r.sug?(r.sug.late?`Vas tarde: bajo seguridad en ${wLabel(r.sug.week)}. Pide ya ${r.sug.qty} uds`:`Lanzar en ${wLabel(r.sug.launch)}: ${r.sug.qty} uds`):(r.miss.length?"":"Cubierto todo el horizonte");
+  for(const {p,r} of vis){const sg=r.sug&&!r.sug.aviso?`Próximo pedido en ${wLabel(r.sug.launch)}`:r.sug?(r.sug.late?`Vas tarde: bajo seguridad en ${wLabel(r.sug.week)}. Pide ya ${r.sug.qty} uds`:`Lanzar en ${wLabel(r.sug.launch)}: ${r.sug.qty} uds`):(r.miss.length?"":"Cubierto todo el horizonte");
     a.push([dispCode(p),p.name,p.model||"",p.stock??"",p.avg??"",p.ss??"",p.pallet??"",p.price??"",sg,r.warnings.join(". "),r.miss.join(", ")]);}
   XLSX.utils.book_append_sheet(wb,sheet(a,[16,26,12,12,18,16,13,15,40,50,30]),"Artículos");
   const pr=[["Parámetro","Valor"],["Pedido a puerto (sem)",c.plazo],["Tránsito (sem)",c.transito],["Despacho (sem)",c.despacho],["Forma de pago",formaSup(sid).nombre],["Cobertura por pedido (sem)",c.cobertura],["Fecha de exportación",xDate(utcToday)]];
