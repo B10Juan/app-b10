@@ -11,6 +11,7 @@ import { eoaf, EOAF_ANC, EOAF_PN, EOAF_PNC, EOAF_AC, EOAF_PC } from "./cierres_e
 import { pdfInforme } from "./cierres_pdf.js";
 import { tabRF } from "./cierres_rf.js";
 import { tabRVP } from "./cierres_rvp.js";
+import { conBalDesplegado } from "./pto_balance.js";
 import { avisosCuadros } from "./financiacion.js";
 
 const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", tabM:{ internos:"pyg", oficiales:"pygpgc" }, anio:null, hasta:null, pctMes:false, cmpPer:"acum", inm:true,
@@ -264,7 +265,7 @@ export function renderCierres(app, modo = "internos"){
   ctl.append(fld("Año", sa), fld("Hasta el mes de", sm));
   const acc = el("div","acc");
   if (puedeEd()){ const ga = el("button","btn","Años…"); ga.type = "button"; ga.title = "Añadir (subir el fichero de cierre) o eliminar años"; ga.addEventListener("click", () => { const d = box.querySelector("details.cargas"); if (d){ d.open = true; d.scrollIntoView({ behavior:"smooth", block:"start" }); } }); acc.append(ga); }
-  const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, `Cierre ${Y} ${(TABS.find(t => t[0] === C.tab) || [])[1]} ${MESES[H - 1]}`)); acc.append(ex);
+  const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarDesplegado(modo, `Cierre ${Y} ${(TABS.find(t => t[0] === C.tab) || [])[1]} ${MESES[H - 1]}`)); acc.append(ex);
   if (modo === "oficiales"){ const pd = el("button","btn","Exportar a PDF"); pd.type = "button"; pd.addEventListener("click", () => dlgPdf(Y, H)); acc.append(pd); }
   ctl.append(acc); box.append(ctl);
   if (cY) info.append(el("p", null, `Datos del fichero «${cY.fichero || "Cierre " + Y}» (hoja Combinar1), cargado el ${fec((cY.cargado_en || "").slice(0,10))}: ${(+cY.filas || 0).toLocaleString("es-ES")} apuntes, último mes cerrado: ${MESES_L[HC - 1]}${HC < 12 ? " (los meses posteriores no se muestran hasta que se marquen como cerrados en «Años…»)" : ""}. ${carga(Y - 1) ? `Se compara con ${Y - 1}.` : `No hay datos de ${Y - 1} para comparar: carga «Cierre ${Y - 1}.xlsx».`}`));
@@ -286,6 +287,15 @@ export function renderCierres(app, modo = "internos"){
   else if (C.tab === "rvp") tabRVP(cont, Y, H, { C, pyg, fld, seg, kpi, deltaTxt, eur, pctf, varf, mesTxt, filasPyg, tablaArbol, botonesPlegar, cta, dlgCuenta });
   else tabPyg(cont, Y, H);
   cargaBox(box);
+}
+
+// Exportar a Excel: la pestaña se pinta aparte con todo desplegado; en Excel el detalle queda agrupado por niveles (esquema)
+function exportarDesplegado(modo, nombre){
+  const g = { ab:C.ab, def:{ ...C.def }, full:C.full }, host = el("div"); host.style.cssText = "position:fixed;left:-30000px;top:0;width:1800px"; document.body.append(host);
+  C.ab = new Map(); C.def[C.tab] = 99; C.full = null;
+  try { conBalDesplegado(() => renderCierres(host, modo)); exportarVista(host.querySelector(".cie-cont") || host, nombre); }
+  catch(e){ console.error(e); toast("No se ha podido exportar: " + e.message); }
+  finally { host.remove(); C.ab = g.ab; C.def = g.def; C.full = g.full; }
 }
 
 // ================= Cuenta de resultados =================
