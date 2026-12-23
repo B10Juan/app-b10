@@ -1281,6 +1281,76 @@ function vistaRatRF(box, M, pyg, R){
   box.append(el("p","hint", RAT_NOTA + " Calculados con el balance de cada mes: real en los meses cerrados y rolling forecast en los previstos."));
 }
 
+// ---------- Cierres internos › Real vs presupuesto: balance y tesorería ----------
+// Real: balance de cada mes cerrado del año (Finanzas › Cierres, el mismo balance según el PGC). Presupuesto: el balance
+// previsto del presupuesto elegido, calculado igual que en Presupuestos › Balance y tesorería (su apertura, sus hipótesis y su
+// cuenta de resultados). Se compara por partidas del PGC (el presupuesto usa cuentas de previsión, no las contables).
+// ctx: { Y, H, pyg (cuenta de resultados del presupuesto por letra, 12 meses, sin J ni L), hip, vista: "bal" | "tes", nombre }
+export function tabBalanceRvP(box, ctx){
+  const { Y } = ctx, R0 = S.base.get(Y - 1), RY = S.base.get(Y);
+  if (!R0) cargarBase(Y - 1); if (!RY) cargarBase(Y);
+  if (!R0 || !RY){ box.append(el("div","card empty",`Cargando los cierres de ${Y - 1} y ${Y} y la financiación…`)); return; }
+  for (const [x, a] of [[R0, Y - 1], [RY, Y]]){
+    if (x.error){ box.append(el("div","card empty", "No se han podido cargar los datos reales: " + (x.msg || ""))); return; }
+    if (x.sinCierre){ box.append(el("div","card empty", a === Y - 1 ? `No hay cierre de ${a} cargado: es el balance de partida del presupuesto.` : `No hay cierre de ${a} cargado.`)); return; }
+  }
+  const hip = ctx.hip || {}, rfs = R0.rf || [], rfSel = hip.apertura_rf ? rfs.find(x => `${x.modo}|${x.presupuesto_id}` === hip.apertura_rf) : null;
+  const M = motor(R0, Y, ctx.pyg, hip, rfSel ? { S0:rfSel.c31.saldos, hist:rfSel.c31 } : {});
+  const H = Math.min(ctx.H, RY.h);
+  // Real: apertura (0) y meses cerrados 1..H
+  const real = [];
+  for (let k = 0; k <= H; k++){
+    const sk = new Map(); for (const [c, a] of RY.B.acu) if (Math.abs(a[k]) >= 0.005) sk.set(c, a[k]);
+    let caja = 0, circ = 0; for (const [c, v] of sk){ if (ES.caja(c)) caja += v; if (M.circSet.has(c)) circ -= v; }
+    real.push({ B:balancePGC(sk, { como:RY.como, cierreAnterior: k === 0 }), caja, circ });
+  }
+  const ppto = [{ B:M.B0, caja:M.caja0, circ:M.circ0 }, ...M.meses.map((m, i) => ({ B:M.BM[i], caja:m.caja, circ:m.circ }))];
+  const apLab = rfSel ? `del rolling forecast ${rfSel.modo === "ppto" ? "sobre presupuesto" : "con datos actuales"} guardado (31/12/${Y - 1})` : `del cierre de ${MESL[R0.h - 1]} ${Y - 1}`;
+  for (const a of M.avisos) box.append(el("p","cie-aviso", a));
+  const ml = `${MES[H - 1]} ${String(Y).slice(2)}`;
+  if (ctx.vista === "tes"){
+    // Evolución mes a mes de las magnitudes de tesorería y circulante: real, presupuesto y desviación
+    const eb = ebitda(ctx.pyg), r = x => ratios(x.B, null, eb), v = (x, id) => x.B.val.get(id) || 0;
+    const MAG = [
+      ["caja", "Tesorería (efectivo)", x => x.caja, 1],
+      ["circ", "Circulante dispuesto (pólizas, descuento, confirming…)", x => x.circ, -1],
+      ["dfn", "Deuda financiera neta", x => r(x).dfn, -1],
+      ["fm", "Fondo de maniobra", x => r(x).fm, 1],
+      ["nof", "NOF (necesidades operativas de fondos)", x => r(x).nof, -1],
+      ["cli", "Deudores comerciales", x => v(x, "B.III"), -1],
+      ["exi", "Existencias", x => v(x, "B.II"), -1],
+      ["prov", "Acreedores comerciales", x => v(x, "PC.V"), 1],
+    ];
+    const cols = []; for (let m = 1; m <= H; m++) cols.push({ lab:`${MES[m - 1]} ${String(Y).slice(2)}` });
+    const filas = [];
+    for (const [k, lab, f, bueno] of MAG){
+      const R = cols.map((_, j) => f(real[j + 1])), P = cols.map((_, j) => f(ppto[j + 1]));
+      const Dv = R.map((x, j) => x - P[j]);
+      filas.push({ key:"rvp|" + k, niv:0, lab, vals:Dv, cls:"wk", nota:"desviación", rojo: x => x * bueno < -0.5,
+        calc: j => ({ formula:[`Real − presupuesto = ${eur(R[j])} − ${eur(P[j])} = ${eur(Dv[j])}`], nota: bueno > 0 ? "Positiva = mejor que el presupuesto (más alto)." : "Negativa = mejor que el presupuesto (más bajo)." }) });
+      filas.push({ key:`rvp|${k}|r`, niv:1, lab:"Real", vals:R, cls:"cie-lin" }, { key:`rvp|${k}|p`, niv:1, lab:"Presupuesto", vals:P, cls:"cie-lin" });
+    }
+    tabla(box, null, cols, filas, { lab0:"Saldo a fin de mes" });
+    box.append(el("p","hint", `Cada magnitud muestra la desviación (real − presupuesto) a fin de mes; despliégala para ver el real y el presupuesto. En rojo, la desviación desfavorable (menos tesorería o fondo de maniobra, o más deuda, circulante dispuesto, NOF, clientes o existencias, o menos crédito de acreedores, que el presupuesto). Real: balance de Finanzas › Cierres; circulante dispuesto = saldo acreedor de las cuentas marcadas como «Circulante» en la deuda. Presupuesto: «${ctx.nombre || ""}», balance de Presupuestos › Balance y tesorería, que parte ${apLab}.`));
+    return;
+  }
+  // Balance a fin del mes elegido, por partidas del PGC: real, presupuesto y desviación, separando la que ya venía de la apertura
+  const r0 = real[0].B, p0 = ppto[0].B, rH = real[H].B, pH = ppto[H].B;
+  const cols = [{ lab:`Real ${ml}`, cls:"cie-acu" }, { lab:`Presupuesto ${ml}` }, { lab:"Desviación" }, { lab:"Var. %", fmt:"pct" }, { lab:"De la apertura" }, { lab:`Generada en ${Y}` }];
+  const filas = [];
+  for (const b of BAL){
+    const g = (B, id) => B.val.get(id) || 0, a = g(rH, b.id), pp = g(pH, b.id), ar = g(r0, b.id), ap = g(p0, b.id);
+    if (b.niv > 0 && [a, pp, ar, ap].every(x => Math.abs(x) < 0.5)) continue;
+    const d = a - pp, d0 = ar - ap;
+    filas.push({ key:"rvp|" + b.id, niv:b.niv, lab:b.lab, vals:[a, pp, d, pp ? d / Math.abs(pp) : null, d0, d - d0], cls: b.niv === 0 ? "cie-calc" : b.niv === 1 ? "wk" : b.niv === 2 ? "cie-n2" : null,
+      calc: j => j === 2 ? { formula:[`Real − presupuesto = ${eur(a)} − ${eur(pp)} = ${eur(d)}`] }
+        : j === 4 ? { formula:[`Real − presupuesto en la apertura (31/12/${Y - 1}) = ${eur(ar)} − ${eur(ap)} = ${eur(d0)}`], nota:`La apertura del presupuesto parte ${apLab}; la real, el cierre de diciembre de ${Y - 1} (o el último cargado).` }
+        : j === 5 ? { formula:[`Desviación − la que venía de la apertura = ${eur(d)} − ${eur(d0)} = ${eur(d - d0)}`] } : null });
+  }
+  tabla(box, null, cols, filas, { lab0:`Balance según el PGC a fin de ${MESL[H - 1]}` });
+  box.append(el("p","hint", `Real: balance de Finanzas › Cierres a fin de ${MESL[H - 1]} de ${Y}. Presupuesto: «${ctx.nombre || ""}», balance previsto del mismo mes en Presupuestos › Balance y tesorería, que parte ${apLab}. Desviación = real − presupuesto (en activo, positiva = más saldo; en patrimonio neto y pasivo, positiva = más saldo acreedor). «De la apertura» = la diferencia que ya había al empezar el año; «Generada en ${Y}» = el resto, lo que se ha separado del presupuesto en los meses cerrados. El presupuesto lleva el resultado de ${Y - 1} a reservas desde el 1 de enero y el real lo mantiene como resultado pendiente de aplicar hasta que se registre la aplicación. Pincha en una desviación para ver el cálculo.`));
+}
+
 // ---------- Proyecciones (Fase 3): balance, tesorería, EOAF y ratios de cada año proyectado ----------
 // El año 1 es el presupuesto base tal cual (su apertura: último cierre o rolling forecast, y sus hipótesis). Cada año
 // siguiente parte del balance previsto a 31/12 del anterior (el resultado pasa a reservas) y se mueve con su cuenta de
