@@ -207,7 +207,7 @@ export const AREAS = [
     ]},
 
   { id:"comercial", titulo:"Comercial",
-    intro:"Demanda, rappels, incidencias SAT, maestro de datos comerciales y CRM de clientes.",
+    intro:"Demanda, presupuesto de ventas, rappels, incidencias SAT, maestro de datos comerciales y CRM de clientes.",
     modulos:[
       { id:"demanda", titulo:"Análisis de la demanda", rutas:["demanda"],
         origen:"Fichero Diario_Demanda_Cartera de AX de cada año (hojas «AC.Pedidos» y «CarteraPendiente»).",
@@ -227,6 +227,17 @@ export const AREAS = [
           { t:"Cartera", d:"Pedidos pendientes de servir (hoja CarteraPendiente), con los mismos filtros. Etiquetas: total cartera, cartera vencida (líneas con la entrega solicitada por el cliente anterior a hoy), por vencer, sin fecha de entrega, pedido más antiguo y retraso medio de la vencida. Gráfico por meses según la fecha de entrega solicitada o la fecha del pedido, cartera por grupo de cliente con su % sobre el total y el % acumulado («Ver todos» abre una ventana con todos los grupos), y tabla de clientes ordenados por cartera, por meses, con su % y % acumulado. Al pulsar un mes, un cliente, una cifra de la tabla, un grupo o una etiqueta salen debajo sus pedidos, desplegables a sus líneas." },
           { t:"Comparativo años anteriores", d:"Etiquetas con los pedidos de cada año cerrado, su variación con el anterior y los clientes con compra; barras horizontales por mes con una barra por año (del más antiguo, granate claro, al más reciente, granate oscuro); acumulado desde enero con una línea por año; tabla mes a mes con la variación de cada año frente al anterior, y la lista de clientes perdidos (más de 2 años sin comprar, mismo criterio que en N / N-1) con lo que compraron cada año, para tratar de recuperarlos. Al pasar el ratón por los gráficos se ven los importes; al pulsar un cliente, su evolución mensual del último año cerrado frente al anterior. Se calcula sobre una tabla resumen mensual (pedidos sumados por mes, cliente, producto y datos de los filtros) que se rehace al subir los pedidos." },
           { t:"Actualizar datos", d:"Subiendo el Excel Diario_Demanda_Cartera de un año se sustituyen sus pedidos y la cartera pendiente que se ve en la ficha del cliente del CRM." },
+        ]},
+      { id:"presupuesto_ventas", titulo:"Presupuesto de ventas", rutas:["objetivos-ventas"],
+        origen:"Demanda (pedidos) de los dos años anteriores del fichero Diario_Demanda_Cartera, la misma del Análisis de la demanda. Delegados, agentes y grupos: Maestro datos › Estructura comercial. Los objetivos y las notas se escriben en la app.",
+        resumen:"Objetivos de demanda del año por delegado, grupo o agente y cliente, a partir de la demanda del año anterior.",
+        apartados:[
+          { t:"Presupuestos", d:"Varias versiones por año: crear, duplicar, cambiar el nombre y eliminar. Al aprobar uno se guardan la demanda y la estructura comercial de ese día y se bloquea; se puede reabrir. Las notas se pueden añadir también después." },
+          { t:"Por delegado", d:"Cada delegado con sus grupos y sus agentes. Los grupos que el maestro define «Por grupo» tienen una sola cifra y sus tiendas no salen en los agentes. Se escribe el incremento en % o el importe: lo último escrito manda (en negrita) y calcula lo otro. Lo que está sin fijar cuenta como el año anterior. «Poner un % a los sin fijar» rellena de una vez los que faltan." },
+          { t:"Clientes de cada agente", d:"Al desplegar un agente salen sus clientes relevantes: los que pesan al menos un % de su demanda (10 % por defecto, para todos o propio de cada agente). Las opciones enseñan cuántos clientes saldrían con cada % y cuánto suman; «No repartir» deja solo la cifra del agente. Cualquier cliente se puede separar del resto o devolver a él. Un cliente sin fijar crece como su agente. «Clientes nuevos» lleva un importe y «Resto de clientes» recibe la diferencia hasta el objetivo del agente, con aviso si sale negativa o si tendría que crecer mucho más que el agente." },
+          { t:"Evolución mensual", d:"Al pulsar un nombre se abre la misma ventana que en el Análisis de la demanda: meses y acumulado frente al año anterior, hasta el mismo día." },
+          { t:"Por mercado y por grupo", d:"El mismo presupuesto visto por país o por grupo de cliente: los clientes con objetivo propio van con el suyo y lo demás se reparte según su demanda." },
+          { t:"Notas y Excel", d:"Notas con autor y fecha en cualquier línea, para dejar el razonamiento. «Exportar a Excel» descarga el detalle por niveles y los resúmenes por mercado y por grupo. Datos: migración 97." },
         ]},
       { id:"rappels", titulo:"Rappels de clientes", rutas:["rappels"],
         origen:"Fichero b10_lineas_de_factura_anual_AAAA (hoja «AC.Facturas»). Las condiciones de cada ficha se introducen en la propia app.",

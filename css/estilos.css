@@ -2285,3 +2285,42 @@ dialog.dlgventas{max-width:min(1000px,96vw);width:1000px}
 .mz .mc-tbl tr.mc-baja td{color:var(--ink-3)}
 .mz .mc-tbl .mc-cods{max-width:104px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:1100px){.mz .mc-lay{flex-direction:column-reverse}.mz .mc-pan{position:static;flex:none;width:100%;max-height:360px}}
+
+/* ---- Comercial › Presupuesto de ventas ---- */
+.pv .pv-tbl th,.pv .pv-tbl td{white-space:nowrap;padding-left:8px;padding-right:8px}
+.pv .pv-tbl .pv-imp{min-width:108px}
+.pv .pv-tbl td:first-child{white-space:normal;min-width:290px;max-width:430px}
+.pv .pv-tbl .pv-n1{padding-left:26px}.pv .pv-tbl .pv-n2{padding-left:26px}.pv .pv-tbl .pv-n3{padding-left:58px}.pv .pv-tbl .pv-n4{padding-left:86px}
+.pv .pv-hue{display:inline-block;width:22px}
+.pv .pv-tbl tr.pv-sub td{color:var(--ink-2);font-size:13px;font-weight:600;background:var(--surface)}
+.pv .pv-tbl tr.pv-resto td{background:var(--surface-2)}
+.pv .pv-tbl .up{color:var(--arrive)}.pv .pv-tbl .down,.pv .pv-rojo{color:var(--red)}.pv .pv-ambar{color:var(--amber)}
+.pv .kpi .up{color:var(--arrive)}.pv .kpi .down{color:var(--red)}
+.pv .pv-in{box-sizing:border-box;text-align:right;border:1px solid var(--line-strong);border-radius:5px;padding:3px 7px;background:var(--surface);font:inherit;font-size:14px;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.pv .pv-in:focus{outline:2px solid var(--steel);outline-offset:0}
+.pv .pv-in.pv-pc{width:68px}.pv .pv-in.pv-eu{width:112px}
+.pv .pv-in.pv-fijo{color:var(--ink);font-weight:700}
+.pv .pv-in.pv-sin{background:var(--amber-soft);border-color:color-mix(in srgb,var(--amber) 35%,transparent)}
+.pv .pv-n3 ~ td .pv-in.pv-sin{background:var(--surface-2);border-color:var(--line-strong);border-style:dashed}
+.pv .pv-lnk{border:0;background:none;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.pv .pv-lnk:hover{text-decoration:underline}
+.pv .pv-nota{border:0;background:none;padding:2px 4px;font:inherit;font-size:13px;color:var(--ink-2);cursor:pointer;border-radius:4px}
+.pv .pv-nota:hover{background:var(--steel-soft);color:var(--ink)}
+.pv .pv-nota.pv-con{font-weight:600;color:var(--steel)}
+.pv .pv-mv{margin-left:8px;text-decoration:underline}
+.pv .pv-lnk:focus-visible,.pv .pv-nota:focus-visible,.pv .pv-op:focus-visible{outline:2px solid var(--steel);outline-offset:1px}
+.pv .pv-tbl tr.pv-cfg td{padding:8px 8px 10px 58px;max-width:none}
+.pv .pv-ops{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;color:var(--ink-2)}
+.pv .pv-op{border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);padding:3px 9px;font:inherit;text-align:left;color:var(--ink);cursor:pointer}
+.pv .pv-op b{display:block;font-size:13.5px}.pv .pv-op small{color:var(--ink-2);font-size:12px}
+.pv .pv-op[aria-pressed="true"]{background:var(--steel);border-color:var(--steel);color:var(--surface)}.pv .pv-op[aria-pressed="true"] small{color:inherit}
+.pv .pv-op:disabled{cursor:default}
+.pv .mz-top .tag{align-self:center}
+.pv .pv-umb{align-self:center;display:inline-flex;align-items:center;gap:5px;font-size:14px;white-space:nowrap}
+.pv .pv-aviso{margin:0 0 12px;padding:8px 12px;border-radius:6px;background:var(--amber-soft);font-size:14px}
+.pv .pv-aviso.pv-mal{background:var(--red-soft);color:var(--red)}
+dialog.mz-dlg .pv-com{border-bottom:1px solid var(--line);padding:8px 0}
+dialog.mz-dlg .pv-com p{margin:4px 0 0;white-space:pre-wrap}
+dialog.mz-dlg .pv-comh{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--ink-2)}
+dialog.mz-dlg .pv-comh button{border:0;background:none;font:inherit;color:var(--ink-2);text-decoration:underline;cursor:pointer}
+dialog.mz-dlg .pv-com + textarea,dialog.mz-dlg .sub + textarea{margin-top:10px}

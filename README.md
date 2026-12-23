@@ -272,6 +272,10 @@ etiquetas de clientes pulsables y cuadros de crecen/caen a la misma altura.
 v0.72.2 (18/12/2026, sin migraciones): Análisis de la demanda: se quita el filtro «Delegado» (el de AX); en la cabecera agente,
 grupo de cliente, país, delegado APP, zona comercial, UEN, familia, producto y cliente; provincias en «Más filtros». Ranking por
 delegados APP (suma de sus agentes) y columna «Delegado APP» en estado de clientes, clientes nuevos/recuperados y perdidos.
+v0.88.0 (23/12/2026, migración 97): módulo **Presupuesto de ventas** (`presupuesto_ventas`, `#objetivos-ventas`,
+`js/modulos/presupuesto_ventas.js`). Objetivos de demanda por delegado, grupo o agente y cliente. Tablas `comercial.pv_*`; `pv_datos(id)` da
+todo lo de un presupuesto (si está aprobado, con la demanda y la estructura guardadas al aprobar) y `pv_meses` la evolución mensual, que se
+pinta con `ventanaMeses` de demanda.js. Los cálculos están en `calcular()`. Si se repite la 96, hay que repetir la 97.
 v0.87.0 (23/12/2026, migración 96): Maestro datos › pestaña «Estructura comercial» (`js/modulos/maestro_estructura.js`), base del
 presupuesto de ventas; sustituye a la pestaña «Delegados». Grupos (se presupuestan por grupo o por agentes, y su delegado), agentes
 (delegado, bajas y altas que no están en AX) y clientes (agente puesto a mano, que manda sobre el de AX). Tablas `comercial.grupos_comerciales`,

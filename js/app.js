@@ -23,6 +23,7 @@ import { renderCrmPlantillas } from "./modulos/crm.js";
 import { renderCrmClientes, renderCrmFicha } from "./modulos/crm_clientes.js";
 import { renderIncidencias } from "./modulos/incidencias.js";
 import { renderMaestro } from "./modulos/maestro.js";
+import { renderPresupuestoVentas } from "./modulos/presupuesto_ventas.js";
 import { renderExplicacion, syncAyuda } from "./modulos/explicacion.js";
 import { renderActualizacion } from "./modulos/actualizacion.js";
 import { logo, conImagen, icono, MARCA } from "./marca.js";
@@ -59,6 +60,7 @@ const MODULOS = [
   { codigo:"rappels",      ruta:"rappels",  titulo:"Rappels de clientes", texto:"Ficha de condiciones de rappel por grupo o cliente (qué computa y qué devenga) y cálculo mensual con exportación a Excel para comunicarlo.", clase:"buy", listo:true },
   { codigo:"incidencias",  ruta:"incidencias", titulo:"Incidencias SAT", texto:"Expedientes de incidencia de clientes: evolución semanal y mensual frente al año anterior, departamento responsable, motivos, producto, equipo del SAT, abiertos por antigüedad y clientes.", clase:"buy", listo:true },
   { codigo:"maestro_comercial", ruta:"maestro-comercial", titulo:"Maestro datos", texto:"Tablas maestras comerciales que completa el equipo: estructura comercial (delegado de cada grupo, agente y cliente), zonas comerciales que agrupan las provincias de cada país (filtro «Zona comercial» de la demanda), agrupación de los códigos de agente de una misma persona y cuentas agrupadas de un mismo cliente.", clase:"buy", listo:true },
+  { codigo:"presupuesto_ventas", ruta:"objetivos-ventas", titulo:"Presupuesto de ventas", texto:"Objetivos de demanda del año por delegado, grupo o agente y cliente, a partir de la demanda del año anterior, con notas, versiones y vistas por mercado y por grupo.", clase:"pay", listo:true },
   { codigo:"crm",          ruta:"crm-plantillas", titulo:"CRM de clientes", texto:"CRM de clientes: tabla de clientes de AX, plantillas comerciales y acuerdos en PDF de cada grupo, cliente o agentes; más adelante, Vista Cliente y Vista Oportunidad.", clase:"buy", listo:true },
 ];
 
@@ -69,7 +71,7 @@ const INICIO = [
   { tipo:"usuarios" },
   { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes, financiación y CRM Financiero), presupuestos, cierres mensuales, márgenes por producto e inventario valorado.", hijos:["tesoreria_prov","tesoreria_cli","bancos","presupuestos","cierres","margenes","inventario"] },
   { tipo:"carpeta", id:"personas",    titulo:"Personas",    texto:"Plantilla, ETT y costes de personal.", hijos:["rrhh","organigrama","datos","vacaciones"] },
-  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["maestro_comercial","demanda","incidencias","crm","rappels"] },
+  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["maestro_comercial","demanda","presupuesto_ventas","incidencias","crm","rappels"] },
 ];
 const carpetaDe = codigo => INICIO.find(x => x.tipo === "carpeta" && x.hijos.includes(codigo));
 export { INICIO, MODULOS };   // para Gestión de usuarios: árbol de áreas, módulos y submódulos
@@ -124,6 +126,7 @@ function drawPantalla(){
   else if (r === "demanda" && nivel("demanda")) renderDemanda(app);
   else if (r === "rappels" && nivel("rappels")) renderRappels(app);
   else if (r === "incidencias" && nivel("incidencias")) renderIncidencias(app);
+  else if (r === "objetivos-ventas" && nivel("presupuesto_ventas")) renderPresupuestoVentas(app);
   else if (r === "maestro-comercial" && nivel("maestro_comercial")) renderMaestro(app);
   else if (r === "crm-plantillas" && nivel("crm")) renderCrmPlantillas(app);
   else if (r === "crm-clientes" && nivel("crm")) renderCrmClientes(app);
@@ -231,6 +234,7 @@ function estructuraMenu(r){
     { grupo:"comercial", ic:"comercial", txt:tituloArea("comercial"), items:[
       m("Maestro datos", "#maestro-comercial", nivel("maestro_comercial"), r === "maestro-comercial"),
       m("Análisis de la demanda", "#demanda", nivel("demanda"), r === "demanda"),
+      m("Presupuesto de ventas", "#objetivos-ventas", nivel("presupuesto_ventas"), r === "objetivos-ventas"),
       m("Incidencias SAT", "#incidencias", nivel("incidencias"), r === "incidencias"),
       // CRM: sección propia dentro de Comercial, con sus submódulos
       m("Maestro de clientes", "#crm-clientes", nivel("crm"), r === "crm-clientes" || r.startsWith("crm-cliente/"), { sec:"CRM de clientes" }),

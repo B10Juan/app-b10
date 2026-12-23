@@ -842,6 +842,23 @@ async function detalle(fk, clave, lab, extra, opt){
   if (fk === "cliente" && CTAS.get(clave) > 1) cuentasAgrupadas(dlg, clave);
 }
 
+// La misma ventana para otros módulos (Presupuesto de ventas): se abre enseguida y se pinta cuando llegan los datos.
+// rows: [{ anio, mes, imp }] del año Y y el anterior; hasta: último día con pedidos del año Y (el anterior viene ya hasta ese día)
+export function ventanaMeses(titulo){
+  let dlg = document.getElementById("dlgDemDet"); if (dlg) dlg.remove();
+  dlg = el("dialog","cie-dlg dem-dlg"); dlg.id = "dlgDemDet"; dlg.style.maxWidth = "1400px"; document.body.append(dlg); DLG_UDS = false;
+  const h = el("div","cie-dlgh"), x = el("button","btn small","Cerrar"), sub = el("p","sub"), bar = el("div","cie-dlgbar"), cuerpo = el("div"); x.type = "button"; x.addEventListener("click", () => dlg.close()); h.append(el("h2",null,titulo), x);
+  cuerpo.append(el("div","card empty","Calculando…")); dlg.append(h, sub, bar, cuerpo); dlg.addEventListener("close", () => { DLG_UDS = null; dlg.remove(); }); dlg.showModal();
+  return { error(t){ cuerpo.textContent = ""; cuerpo.append(el("p","err-msg",t)); },
+    pinta(rows, Y, hasta){
+      const Yp = Y - 1, H = +hasta.slice(5,7), parcial = +hasta.slice(8,10) < diasMes(Y, H), a = Array(13).fill(0), b = Array(13).fill(0);
+      for (const r of rows) (+r.anio === Y ? a : b)[+r.mes] += +r.imp || 0;
+      const fin = H === 12 && !parcial; sub.textContent = `Pedidos (€) de ${Y} frente a ${Yp}${fin ? "" : ` (hasta el ${fec(hasta).slice(0,5)})`}`;
+      const eb = el("button","btn small","Exportar a Excel"); eb.type = "button"; eb.addEventListener("click", () => exportarVista(cuerpo, `${titulo} ${Y} frente a ${Yp}`)); bar.append(eb); cuerpo.textContent = "";
+      cuerpo.append(graficoComparativo(a, b, Y, Yp, H, parcial), tablaCierres(a, b, Y, Yp, H, parcial, false), el("h3","cie-h3", `Acumulado desde enero: ${Y} frente a ${Yp}`), tablaCierres(a, b, Y, Yp, H, parcial, true));
+      if (parcial) cuerpo.append(el("p","hint", `* Mes en curso: comparado con el mismo tramo de días de ${Yp} (hasta el día ${+hasta.slice(8,10)}).`)); } };
+}
+
 // Detalle de un cliente con varias cuentas: compras de cada cuenta por año
 async function cuentasAgrupadas(dlg, principal){
   const box = el("div","card dem-card"); box.append(el("h3","cie-h3","Cuentas agrupadas de este cliente"), el("p","dem-sub","Pedidos de cada cuenta de AX por año (Comercial › Maestro datos › Clientes agrupados). Arriba, la suma de todas."));
