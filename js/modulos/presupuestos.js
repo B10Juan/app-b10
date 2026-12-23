@@ -414,6 +414,8 @@ function dlgExportar(D){
     const sel = cks.filter(x => x.c.checked).map(x => x.o); if (!sel.length){ toast("Elige al menos una pestaña"); return; }
     ok.disabled = true; ok.textContent = "Exportando…";
     const p = D.p, nombre = `Presupuesto ${p.anio} ${p.nombre}`, wb = XLSX.utils.book_new(), usados = new Set(), tab0 = P.tab;
+    // Todo desplegado: en Excel el detalle queda agrupado por niveles (esquema) para desplegarlo allí
+    const plg = { res:P.plegRes, abM:P.abM, defM:P.defM }; P.plegRes = new Set(); P.abM = new Map(); P.defM = 99;
     const cont = el("div","pto"); cont.style.cssText = "position:fixed;left:-30000px;top:0;width:1800px"; document.body.append(cont);
     try {
       for (const o of sel){ cont.textContent = ""; P.tab = o.k;
@@ -425,7 +427,7 @@ function dlgExportar(D){
       if (!wb.SheetNames.length){ toast("No hay tablas que exportar en lo elegido"); return; }
       guardarLibro(wb, nombre); dlg.close();
     } catch (e){ console.error(e); toast("No se ha podido exportar: " + e.message); }
-    finally { P.tab = tab0; cont.remove(); ok.disabled = false; ok.textContent = "Exportar"; }
+    finally { P.tab = tab0; P.plegRes = plg.res; P.abM = plg.abM; P.defM = plg.defM; cont.remove(); ok.disabled = false; ok.textContent = "Exportar"; }
   });
   dlg.showModal();
 }
