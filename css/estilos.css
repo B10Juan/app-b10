@@ -1815,6 +1815,8 @@ dialog.mz-dlg .mz-form3 select{padding:7px 10px}
 /* Presupuestos › Proyecciones */
 .pry-tbl th.pry-anio{text-align:center;border-left:2px solid var(--line-strong)}
 .pry-tbl .pry-sep{border-left:2px solid var(--line-strong)}
+/* La 1.ª celda de la 2.ª fila de cabecera no es la columna de etiquetas (esa va con rowspan): sin ancho mínimo ni fijación a la izquierda */
+.tbl.fija.pry-tbl thead tr+tr th:first-child{left:auto;min-width:78px;box-shadow:none}
 .pry-tbl td.pry-in input.pin{width:92px}
 .pry-tbl td.pry-in input.pin.pin-s{width:62px}
 .pry-tbl td.pry-her{color:var(--ink-3);font-style:italic}
