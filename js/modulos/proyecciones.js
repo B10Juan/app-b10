@@ -5,16 +5,16 @@
 //    su suma; si después se cambia el anual, se reparte con el mismo peso que tenía cada mes.
 //  · Evolución anual: la cuenta de resultados analítica por años (solo lectura) con % s/ ventas y variaciones.
 //  · Balance y tesorería (Fase 3): balance, tesorería, EOAF y ratios de cada año (pto_balance.js · motorProyeccion). El año
-//    base es el presupuesto tal cual; cada año siguiente parte del 31/12 del anterior. Sus hipótesis se guardan en proy_lineas
-//    con clave «bal›<hipótesis>» (modo abs). Financieros (J) e impuesto (L) salen de aquí y pasan a la cuenta de resultados.
+//    base es el presupuesto tal cual; cada año siguiente parte del 31/12 del anterior. Sus hipótesis se guardan en
+//    finanzas.proy_balance (migración 94), una fila por año. Financieros (J) e impuesto (L) salen de aquí y pasan a la PyG.
 // Datos: finanzas.proyecciones y finanzas.proy_lineas (migración 76). La base sale del Resumen analítico del presupuesto.
 import { sb, render, cabecera, infoCabecera, nivel } from "../app.js";
-import { el, toast, exportarVista, menuOpciones } from "../util.js";
+import { el, toast, exportarVista, guardarLibro, menuOpciones } from "../util.js";
 import { PYG_GRUPOS, PYG_CALC, calcColumna } from "./cierres_calc.js";
 import { pygDePresupuesto, listaPresupuestos } from "./presupuestos.js";
-import { motorProyeccion, tabBalanceProy, resumenBalProy, HIP_PROY } from "./pto_balance.js";
+import { motorProyeccion, tabBalanceProy, resumenBalProy, pintarProyInforme } from "./pto_balance.js";
 
-const Q = { lista:null, loading:false, sel:new Set(), anioG:new Map(), cmp:null, det:new Map(), cargando:new Set(), tab:"hip", mes:null, ab:new Map(), def:0, anios:null, metr:new Set(["imp","pct","vp","ve"]) };
+const Q = { lista:null, loading:false, sel:new Set(), anioG:new Map(), cmp:null, det:new Map(), cargando:new Set(), tab:"pyg", vpyg:"hip", mes:null, ab:new Map(), def:0, anios:null, metr:new Set(["imp","pct","vp","ve"]) };
 const fz = () => sb.schema("finanzas");
 const MESC = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const VAR = new Set(["C","D","E"]);              // costes variables: hipótesis en % sobre las ventas del año
@@ -51,7 +51,10 @@ async function todas(q){
   for (let d = 0; ; d += 1000){ const r = await q().range(d, d + 999); if (r.error) throw r.error; out.push(...r.data); if (r.data.length < 1000) return out; }
 }
 const normLinea = x => ({ modo:x.modo, valor:x.valor == null ? null : +x.valor, dist:Array.isArray(x.dist) ? x.dist.map(Number) : null });
-const montaX = (pr, base, filas) => ({ pr, base, lineas:new Map(filas.map(x => [x.anio + "|" + x.clave, normLinea(x)])), arbol:arbol(base.G) });
+const montaX = (pr, base, filas, bal) => ({ pr, base, lineas:new Map(filas.map(x => [x.anio + "|" + x.clave, normLinea(x)])), arbol:arbol(base.G),
+  balHip:new Map((bal || []).map(x => [+x.anio, x.hip || {}])) });
+// Hipótesis de balance por año (migración 94); si la tabla no existe aún, sin ellas
+async function leerBal(q){ try { const r = await q(); if (r.error) throw r.error; return r.data || []; } catch(e){ console.warn("Sin proy_balance (¿migración 94?)", e); return []; } }
 
 // ---------- Lista de escenarios (agrupados por año base, como Presupuestos) ----------
 async function cargarLista(){
@@ -61,11 +64,12 @@ async function cargarLista(){
     if (r.error) throw r.error;
     Q.ptos = p;
     const lin = r.data.length ? await todas(() => fz().from("proy_lineas").select("proyeccion_id,anio,clave,modo,valor,dist").order("id")) : [];
+    const bal = r.data.length ? await leerBal(() => fz().from("proy_balance").select("proyeccion_id,anio,hip")) : [];
     const bases = new Map();
     for (const pid of [...new Set(r.data.map(x => x.presupuesto_id))]){ try { bases.set(pid, await pygDePresupuesto(pid)); } catch(e){ console.error(e); bases.set(pid, null); } }
     Q.res = new Map();
     for (const x of r.data){ const b = bases.get(x.presupuesto_id); if (!b) continue;
-      const X = montaX(x, b, lin.filter(l => l.proyeccion_id === x.id)); Q.res.set(x.id, { X, C:calcular(X) }); }
+      const X = montaX(x, b, lin.filter(l => l.proyeccion_id === x.id), bal.filter(l => l.proyeccion_id === x.id)); Q.res.set(x.id, { X, C:calcular(X) }); }
     Q.lista = r.data;
   } catch(e){ console.error(e); toast("No se han podido cargar las proyecciones. ¿Están ejecutadas las migraciones 76 y 77?"); Q.lista = []; Q.ptos = Q.ptos || []; Q.res = new Map(); }
   Q.loading = false; render();
@@ -164,6 +168,8 @@ function duplicar(x){
       const { data, error } = await fz().from("proyecciones").insert({ nombre:n, descripcion:des.value.trim() || null, presupuesto_id:x.presupuesto_id, anios:x.anios }).select("id").single(); if (error) throw error;
       const L = await todas(() => fz().from("proy_lineas").select("anio,clave,modo,valor,dist").eq("proyeccion_id", x.id).order("id"));
       for (let k = 0; k < L.length; k += 500){ const r = await fz().from("proy_lineas").insert(L.slice(k, k + 500).map(l => ({ ...l, proyeccion_id:data.id }))); if (r.error) throw r.error; }
+      const B = await leerBal(() => fz().from("proy_balance").select("anio,hip").eq("proyeccion_id", x.id));
+      if (B.length){ const r = await fz().from("proy_balance").insert(B.map(b => ({ ...b, proyeccion_id:data.id }))); if (r.error) throw r.error; }
       dlg.close(); Q.lista = null; toast("Proyección duplicada"); render();
     } catch(e){ console.error(e); err.textContent = "No se ha podido duplicar (¿permiso de edición?)."; }
   });
@@ -190,11 +196,14 @@ async function dlgProy(X){
         if (pid !== X.pr.presupuesto_id && delta){
           const anios = [...new Set([...X.lineas.keys()].map(k => +k.split("|")[0]))].sort((p, q) => delta > 0 ? q - p : p - q);
           for (const y of anios){ const r = await fz().from("proy_lineas").update({ anio:y + delta }).eq("proyeccion_id", X.pr.id).eq("anio", y); if (r.error) throw r.error; }
+          const ab = [...X.balHip.keys()].sort((p, q) => delta > 0 ? q - p : p - q);
+          for (const y of ab){ const r = await fz().from("proy_balance").update({ anio:y + delta }).eq("proyeccion_id", X.pr.id).eq("anio", y); if (r.error) throw r.error; }
         }
         let r = await fz().from("proyecciones").update({ nombre:n, descripcion:des.value.trim() || null, anios:a, presupuesto_id:pid }).eq("id", X.pr.id).select("id");
         if (r.error || !r.data.length) throw r.error || new Error("sin permiso");
         const bNueva = (pNuevo ? pNuevo.anio : X.base.p.anio);
         r = await fz().from("proy_lineas").delete().eq("proyeccion_id", X.pr.id).gt("anio", bNueva + a); if (r.error) console.error(r.error);
+        r = await fz().from("proy_balance").delete().eq("proyeccion_id", X.pr.id).gt("anio", bNueva + a); if (r.error) console.error(r.error);
       } catch(e){ console.error(e); err.textContent = "No se ha podido guardar (¿permiso de edición?)."; Q.det.delete(X.pr.id); return; }
       dlg.close(); Q.det.delete(X.pr.id); Q.lista = null; render(); return;
     }
@@ -214,7 +223,8 @@ async function cargarDet(id){
     if (!pr){ Q.det.set(id, { noExiste:true }); return; }
     const base = await pygDePresupuesto(pr.presupuesto_id); if (!base){ Q.det.set(id, { sinBase:true, pr }); return; }
     const l = await todas(() => fz().from("proy_lineas").select("*").eq("proyeccion_id", id).order("id"));
-    Q.det.set(id, montaX(pr, base, l));
+    const bl = await leerBal(() => fz().from("proy_balance").select("anio,hip").eq("proyeccion_id", id));
+    Q.det.set(id, montaX(pr, base, l, bl));
   } catch(e){ console.error(e); toast("No se ha podido cargar la proyección."); Q.det.set(id, { error:true }); }
   finally { Q.cargando.delete(id); render(); }
 }
@@ -283,13 +293,12 @@ const pygAnio = (C, i) => { const o = {}; for (const L of ["A","B","C","D","E","
 // Motor de balance de toda la proyección (memorizado mientras no cambien sus datos)
 function cadenaBal(X, C){
   const b = X.base.p.anio, N = X.pr.anios, pygs = C.anios.map((_, i) => pygAnio(C, i));
-  const hipEsc = i => { const o = {}; for (const x of HIP_PROY){ const l = X.lineas.get((b + i) + "|" + BALK + x.k); if (l && l.valor != null) o[x.k] = l.valor; } return o; };
-  const capexEsc = i => { const l = X.lineas.get((b + i) + "|" + BALK + "capex"); return l && l.valor != null ? l.valor : null; };
-  const anios = []; for (let i = 1; i <= N; i++) anios.push({ Y:b + i, pyg:pygs[i], hip:hipEsc(i), capex:capexEsc(i) });
+  const hipEsc = i => X.balHip.get(b + i) || {};
+  const anios = []; for (let i = 1; i <= N; i++) anios.push({ Y:b + i, pyg:pygs[i], hip:hipEsc(i) });
   const base = { pyg:pygs[0], hip:(X.base.bal && X.base.bal.hip) || {} }, key = JSON.stringify([b, base, anios]);
   if (!Q.balMemo) Q.balMemo = new Map();
   const mm = Q.balMemo.get(X.pr.id); if (mm && mm.key === key) return mm.r;
-  const P = motorProyeccion(b, base, anios), r = { P, pygs, hipEsc, capexEsc };
+  const P = motorProyeccion(b, base, anios), r = { P, pygs, hipEsc, hipBase:base.hip };
   if (P.Ms) Q.balMemo.set(X.pr.id, { key, r });
   return r;
 }
@@ -320,6 +329,13 @@ async function guardarLineas(X, filas, borrar){
     for (const f of filas) X.lineas.set(f.anio + "|" + f.clave, { modo:f.modo, valor:f.valor, dist:f.dist || null });
   }
   Q.lista = null; render();
+}
+// Hipótesis de balance de un año: se mezclan con las que ya tiene (null = quitar esa clave)
+async function guardarBal(X, y, patch){
+  const h = { ...(X.balHip.get(y) || {}) }; for (const [k, v] of Object.entries(patch)){ if (v == null) delete h[k]; else h[k] = v; }
+  const r = await fz().from("proy_balance").upsert({ proyeccion_id:X.pr.id, anio:y, hip:h, actualizado_en:new Date().toISOString() }, { onConflict:"proyeccion_id,anio" }).select("anio");
+  if (r.error || !r.data || !r.data.length){ console.error(r.error); toast("No se ha podido guardar: " + ((r.error && r.error.message) || "sin permiso de edición en Presupuestos") + (r.error && /proy_balance/.test(r.error.message || "") ? " (¿migración 94?)" : "")); return; }
+  X.balHip.set(y, h); Q.lista = null; render();
 }
 const agrupar = pares => { const m = new Map(); for (const [a, k] of pares){ if (!m.has(a)) m.set(a, []); m.get(a).push(k); } return m; };
 const lin = (X, y, h) => X.lineas.get(y + "|" + h.key);
@@ -412,32 +428,38 @@ function detalle(app, id){
   const box = el("div","pad pto"); box.style.paddingBottom = "32px"; app.append(box);
   const hdr = app.querySelector("header.top"), acc = el("div","pto-hacc");
   if (puedeEd()){ const rn = el("button","btn","Nombre, base y años"); rn.title = "Cambiar el nombre, el presupuesto base (se recalcula todo) o los años"; rn.addEventListener("click", () => dlgProy(X)); acc.append(rn); }
-  const ex = el("button","btn","Exportar a Excel"); ex.addEventListener("click", () => exportarVista(box, "Proyección " + pr.nombre)); acc.append(ex);
+  const ex = el("button","btn","Exportar informe"); ex.title = "Excel o PowerPoint: eliges los años, el contenido y si va también el desglose mensual"; ex.addEventListener("click", () => dlgInforme(X, C, BX)); acc.append(ex);
   const vb = el("a","btn","Ver presupuesto base"); vb.href = "#presupuesto-" + b.id; acc.append(vb);
   const vl = el("a","btn","‹ Todas las proyecciones"); vl.href = "#proyecciones"; acc.append(vl);
   if (hdr) hdr.append(acc); else box.append(acc);
+  if (Q.tab !== "bal") Q.tab = "pyg";
   const tabs = el("nav","tabs");
-  for (const [k, t] of [["hip","Hipótesis"],["evo","Evolución anual"],["bal","Balance y tesorería"]]){ const a = el("a",null,t); a.href = "#proyeccion-" + id; if (Q.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); Q.tab = k; Q.mes = null; render(); }); tabs.append(a); }
+  for (const [k, t] of [["pyg","Cuenta de resultados"],["bal","Balance y tesorería"]]){ const a = el("a",null,t); a.href = "#proyeccion-" + id; if (Q.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); Q.tab = k; render(); }); tabs.append(a); }
   box.append(tabs);
-  // Hipótesis que no encuentran su partida (p. ej. tras cambiar el presupuesto base): no cuentan; se avisa y se pueden borrar
-  const huer = [...X.lineas.keys()].filter(k => { const [y, c] = [+k.split("|")[0], k.slice(k.indexOf("|") + 1)]; return y > b.anio && y <= b.anio + pr.anios && !c.startsWith(BALK) && !X.arbol.porKey.has(c); });
+  // Hipótesis que no encuentran su partida (p. ej. tras cambiar el presupuesto base): no cuentan; se avisa y se pueden revisar
+  const huer = huerfanas(X);
   if (huer.length){ const av = el("div","card pry-aviso"); av.append(el("span",null,`${huer.length} hipótesis no encuentran su partida en el presupuesto base «${b.nombre}» (por ejemplo, una cuenta que ese presupuesto no tiene) y no se están aplicando.`));
-    const vb = el("button","btn small","Ver cuáles"); vb.type = "button"; vb.style.whiteSpace = "nowrap"; vb.addEventListener("click", () => dlgHuerfanas(X)); av.append(vb);
+    const vb2 = el("button","btn small","Ver cuáles"); vb2.type = "button"; vb2.style.whiteSpace = "nowrap"; vb2.addEventListener("click", () => dlgHuerfanas(X)); av.append(vb2);
     box.append(av); }
-  if (Q.tab === "bal"){ Q.mes = null;
-    tabBalanceProy(box, { P:BX.P, anios:C.anios, pygs:BX.pygs, hipEsc:BX.hipEsc, capexEsc:BX.capexEsc, puedeEd:puedeEd(), base:{ id:b.id, nombre:b.nombre },
-      guardar:(i, clave, v) => v == null ? guardarLineas(X, null, [[b.anio + i, BALK + clave]]) : guardarLineas(X, [{ anio:b.anio + i, clave:BALK + clave, modo:"abs", valor:v }]),
-      cambiarBase: puedeEd() ? () => dlgProy(X) : null, nota:t => nota(box, t) });
+  if (Q.tab === "bal"){
+    tabBalanceProy(box, { P:BX.P, anios:C.anios, pygs:BX.pygs, hipEsc:BX.hipEsc, hipBase:BX.hipBase, puedeEd:puedeEd(), base:{ id:b.id, nombre:b.nombre },
+      guardarHip:(i, patch) => guardarBal(X, b.anio + i, patch), cambiarBase: puedeEd() ? () => dlgProy(X) : null, nota:t => nota(box, t) });
     return; }
+  // Cuenta de resultados: Hipótesis o Evolución anual (todos los años o un año mes a mes)
+  if (Q.mes != null && !(Q.mes >= b.anio && Q.mes <= b.anio + pr.anios)) Q.mes = null;
   const ctl = el("div","ctrl"), ac2 = el("div","acc");
+  const seg = (lab, items, act, fn) => { const f = el("div","fld"), sg = el("div","seg"); for (const [v, t, tit] of items){ const bt = el("button",null,t); bt.type = "button"; if (tit) bt.title = tit; bt.setAttribute("aria-pressed", String(act === v)); bt.addEventListener("click", () => fn(v)); sg.append(bt); } f.append(el("span",null,lab), sg); return f; };
+  ctl.append(seg("Vista", [["hip","Hipótesis"],["evo","Evolución anual"]], Q.vpyg || "hip", v => { Q.vpyg = v; render(); }));
+  if (Q.vpyg === "evo"){
+    ctl.append(seg("Años", [[null,"Todos los años","Comparativo por años"], ...C.anios.map((y, i) => [y, i ? String(y) : `${y} (base)`, "Mes a mes de " + y])], Q.mes, v => { Q.mes = v; render(); }));
+    if (Q.mes == null) ctl.append(filtroCols(C));
+  }
   const d1 = el("button","btn small","Desplegar todo"); d1.type = "button"; d1.addEventListener("click", () => { Q.ab = new Map(); Q.def = 99; render(); });
   const d2 = el("button","btn small","Agrupar todo"); d2.type = "button"; d2.addEventListener("click", () => { Q.ab = new Map(); Q.def = 0; render(); });
-  ac2.append(d1, d2);
-  if (Q.tab === "evo") ctl.append(filtroCols(C)); else if (Q.mes != null) ctl.append(selMes(C));
-  ctl.append(ac2); box.append(ctl);
-  if (Q.tab === "evo") tabEvolucion(box, X, C);
-  else if (Q.mes != null && Q.mes > b.anio && Q.mes <= b.anio + pr.anios) tabMeses(box, X, C, Q.mes - b.anio);
-  else { Q.mes = null; tabHipotesis(box, X, C); }
+  ac2.append(d1, d2); ctl.append(ac2); box.append(ctl);
+  if (Q.vpyg !== "evo") tabHipotesis(box, X, C);
+  else if (Q.mes != null) tabMeses(box, X, C, Q.mes - b.anio);
+  else tabEvolucion(box, X, C);
 }
 
 // Filas visibles (árbol plegable + filas calculadas de la cuenta analítica)
@@ -469,7 +491,7 @@ function inp(val, her, onSave, o = {}){
   const td = el("td","n pry-in" + (o.cls ? " " + o.cls : ""));
   const txt = val == null ? "" : eur(val, o.d ?? 0);
   const suf = () => { if (o.suf){ const sp = el("span","pry-suf", o.suf); if (o.sufT) sp.title = o.sufT; td.append(sp); } };
-  if (!puedeEd() || o.ro){ td.textContent = txt; if (her) td.classList.add("pry-her"); suf(); return td; }
+  if (!puedeEd() || o.ro || Q.ro){ td.textContent = txt; if (her) td.classList.add("pry-her"); suf(); return td; }
   const i = el("input","pin" + (o.pct ? " pin-s" : "") + (her ? " pin-her" : "")); i.value = txt; if (o.key) i.dataset.k = o.key; if (o.title) i.title = o.title;
   i.addEventListener("focus", () => i.select()); i.addEventListener("input", () => i.classList.remove("pin-her"));
   i.addEventListener("change", async () => { if (i.value.trim() === txt) return; const n = parseNum(i.value); if (Number.isNaN(n)){ toast("Número mal escrito"); i.value = txt; return; } await onSave(n); });
@@ -488,7 +510,7 @@ function tabHipotesis(box, X, C){
   const th0 = el("th",null,"Cuenta de resultados analítica"); th0.rowSpan = 2; h1.append(th0);
   const thb = el("th","n cie-acu", `${b} (base)`); thb.rowSpan = 2; h1.append(thb);
   for (let i = 1; i <= N; i++){ const th = el("th","pry-anio"); th.colSpan = 2; const bt = el("button","btn small", `${b + i} · meses ›`); bt.type = "button"; bt.title = "Abrir la distribución mensual de " + (b + i);
-    bt.addEventListener("click", () => { Q.mes = b + i; render(); }); th.append(bt); h1.append(th);
+    bt.addEventListener("click", () => { Q.vpyg = "evo"; Q.mes = b + i; render(); }); th.append(bt); h1.append(th);
     const a = el("th","n pry-sep","%"); a.title = "Δ = incremento sobre el año anterior; s/v = % sobre las ventas del año (costes variables)"; h2.append(a, el("th","n","Importe")); }
   t.createTHead().append(h1, h2);
   const tb = el("tbody"); t.append(tb);
@@ -514,12 +536,6 @@ function tabHipotesis(box, X, C){
 }
 
 // ---------- Distribución mensual de un año ----------
-function selMes(C){
-  const f = el("div","fld"), sg = el("div","seg");
-  const vb = el("button",null,"‹ Hipótesis"); vb.type = "button"; vb.addEventListener("click", () => { Q.mes = null; render(); }); sg.append(vb);
-  for (const y of C.anios.slice(1)){ const bt = el("button",null,String(y)); bt.type = "button"; bt.setAttribute("aria-pressed", String(Q.mes === y)); bt.addEventListener("click", () => { Q.mes = y; render(); }); sg.append(bt); }
-  f.append(el("span",null,"Distribución mensual"), sg); return f;
-}
 function tabMeses(box, X, C, i){
   const y = X.base.p.anio + i, w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-pyg pry-tbl"); w.append(t); box.append(w); guardaScroll(w, "mes|" + X.pr.id + "|" + y);
   const hr = el("tr"); hr.append(el("th",null,"Cuenta de resultados analítica " + y)); for (let m = 0; m < 12; m++) hr.append(el("th","n", `${MESC[m]} ${String(y).slice(2)}`)); hr.append(el("th","n cie-acu","Total " + y), el("th","n","% s/ cifra")); t.createTHead().append(hr);
@@ -528,7 +544,7 @@ function tabMeses(box, X, C, i){
     if (f.c){ const tr = el("tr", f.c.pct ? "cie-pct" : "cie-calc"); tr.append(el("td",null,f.c.lab)); for (let m = 0; m < 12; m++) tr.append(el("td","n", fmtCalc(f.c, C.colsM[i][m][f.c.id]))); tr.append(el("td","n cie-acu", fmtCalc(f.c, C.cols[i][f.c.id])), el("td","n", f.c.pct || !A ? "" : pctf(C.cols[i][f.c.id] / A * 100))); tb.append(tr); continue; }
     const n = f.n, v = C.V.get(n.key)[i], sinDatos = sinDat(C, n), l = n.base ? lin(X, y, n) : null;
     const tr = el("tr", clsFila(n)); tr.append(celdaLab(n, notaFila(C, n)));
-    for (let m = 0; m < 12; m++) tr.append(n.base ? inp(v.meses[m], !(l && l.dist), x => ponMes(X, C, n, i, m, x), { key:`m${m}|${n.key}`, title:"Importe de " + MESC[m] + " " + y + ": el total del año pasa a ser la suma de los meses" }) : el("td","n", sinDatos ? "" : eur(v.meses[m])));
+    for (let m = 0; m < 12; m++) tr.append(n.base && i > 0 ? inp(v.meses[m], !(l && l.dist), x => ponMes(X, C, n, i, m, x), { key:`m${m}|${n.key}`, title:"Importe de " + MESC[m] + " " + y + ": el total del año pasa a ser la suma de los meses" }) : el("td","n", sinDatos ? "" : eur(v.meses[m])));
     tr.append(el("td","n cie-acu", sinDatos ? "" : eur(v.anual)), el("td","n", sinDatos || !A ? "" : pctf(v.anual / A * 100)));
     tb.append(tr);
   }
@@ -572,6 +588,121 @@ function tabEvolucion(box, X, C){
     tb.append(tr);
   }
   nota(box, "Solo lectura: las cifras se cambian en Hipótesis. % s/ ventas = peso de cada partida sobre la cifra de negocio del año. Var. % = cuánto crece la partida sobre el año anterior (en un gasto, +5 % = el gasto sube un 5 %); Var. € = diferencia en la cuenta de resultados (los gastos van en negativo). En verde lo que mejora el resultado y en rojo lo que lo empeora. En las filas de %, la variación va en puntos porcentuales. Con «Columnas» eliges qué años y qué datos ver.");
+}
+
+// ---------- Exportar informe (Excel o PowerPoint) ----------
+// Primero el comparativo por años de cada apartado elegido y, si se pide, el desglose mensual de cada año.
+const SECC = [["pyg","Cuenta de resultados"],["bal","Balance"],["eoaf","EOAF"],["deu","Evolución de la deuda"],["tes","Flujos de tesorería"],["rat","Ratios"]];
+const SECC_C = { pyg:"PyG", bal:"Balance", eoaf:"EOAF", deu:"Deuda", tes:"Tesorería", rat:"Ratios" };
+function dlgInforme(X, C, BX){
+  const { dlg, f } = dialogo("dlgProyInf", "Exportar informe", "Elige los años, qué apartados y el formato. Primero va el comparativo por años de cada apartado y, si lo pides, después el desglose mensual de cada año.");
+  dlg.style.maxWidth = "660px";
+  const caja = (tit, items, marcados) => { const fs = el("fieldset","pry-inf"); fs.append(el("legend",null,tit)); const cks = [];
+    for (const [v, t] of items){ const lb = el("label"), ck = el("input"); ck.type = "checkbox"; ck.value = v; ck.checked = marcados(v); cks.push(ck); lb.append(ck, document.createTextNode(" " + t)); fs.append(lb); }
+    f.append(fs); return cks; };
+  const radio = (tit, nombre, items) => { const fs = el("fieldset","pry-inf"); fs.append(el("legend",null,tit));
+    items.forEach(([v, t], k) => { const lb = el("label"), r = el("input"); r.type = "radio"; r.name = nombre; r.value = v; r.checked = !k; lb.append(r, document.createTextNode(" " + t)); fs.append(lb); }); f.append(fs); };
+  const ckA = caja("Años", C.anios.map((y, i) => [y, i ? String(y) : `${y} (base)`]), () => true);
+  const balOk = !!(BX.P && BX.P.Ms);
+  const ckS = caja("Contenido", SECC, v => v === "pyg" || balOk);
+  if (!balOk) ckS.forEach(ck => { if (ck.value !== "pyg"){ ck.disabled = true; ck.checked = false; ck.parentNode.title = "El balance aún se está cargando o no hay cierre de partida"; } });
+  radio("Detalle", "pryInfDet", [["anual","Solo el comparativo por años"],["mensual","Comparativo por años y desglose mensual de cada año"]]);
+  radio("Formato", "pryInfFmt", [["xlsx","Excel (todo el detalle, una hoja por tabla)"],["pptx","PowerPoint (resumido, una diapositiva por tabla)"]]);
+  const err = el("span","err"); f.append(err); const ok = botones(f, dlg, "Exportar");
+  f.addEventListener("submit", async ev => { ev.preventDefault();
+    const anios = ckA.filter(c => c.checked).map(c => +c.value), secs = ckS.filter(c => c.checked).map(c => c.value);
+    const det = f.querySelector("input[name=pryInfDet]:checked").value, fmt = f.querySelector("input[name=pryInfFmt]:checked").value;
+    if (!anios.length || !secs.length){ err.textContent = "Elige al menos un año y un apartado."; return; }
+    ok.disabled = true; ok.textContent = "Generando…"; err.textContent = "";
+    try { await generarInforme(X, C, BX, anios, secs, det === "mensual", fmt); dlg.close(); toast("Informe descargado"); }
+    catch(e){ console.error(e); err.textContent = "No se ha podido generar: " + (e.message || e); ok.disabled = false; ok.textContent = "Exportar"; }
+  });
+  dlg.showModal();
+}
+// Piezas del informe: { titulo, corto, pinta(box, def) }
+function piezasInforme(X, C, BX, anios, secs, mensual, ppt){
+  const b = X.base.p.anio, rango = anios.length > 1 ? `${anios[0]}-${anios[anios.length - 1]}` : String(anios[0]), P = [];
+  const pyg = (box, def, anio) => { const g = { anios:Q.anios, metr:Q.metr, def:Q.def, ab:Q.ab, info:Q.infoBox, ro:Q.ro };
+    Q.def = def; Q.ab = new Map(); Q.infoBox = null; Q.ro = true;
+    try { if (anio == null){ Q.anios = new Set(anios); Q.metr = new Set(ppt ? ["imp","pct"] : ["imp","pct","vp","ve"]); tabEvolucion(box, X, C); } else tabMeses(box, X, C, anio - b); }
+    finally { Object.assign(Q, { anios:g.anios, metr:g.metr, def:g.def, ab:g.ab, infoBox:g.info, ro:g.ro }); } };
+  const bal = (sec, box, def, anio) => pintarProyInforme(box, BX.P, BX.pygs, sec, anio == null ? { anios, def } : { anio, def });
+  for (const sec of secs){ const t = SECC.find(x => x[0] === sec)[1];
+    P.push({ titulo:`${t} · comparativo ${rango}`, corto:`${SECC_C[sec]} ${rango}`, pinta:(box, def) => sec === "pyg" ? pyg(box, def, null) : bal(sec, box, def, null) }); }
+  if (mensual) for (const y of anios) for (const sec of secs){ const t = SECC.find(x => x[0] === sec)[1];
+    P.push({ titulo:`${t} · ${y} mes a mes${y === b ? " (presupuesto base)" : ""}`, corto:`${SECC_C[sec]} ${y}`, anio:y, pinta:(box, def) => sec === "pyg" ? pyg(box, def, y) : bal(sec, box, def, y) }); }
+  return P;
+}
+async function generarInforme(X, C, BX, anios, secs, mensual, fmt){
+  const ppt = fmt === "pptx", piezas = piezasInforme(X, C, BX, anios, secs, mensual, ppt);
+  // Se pinta fuera de la pantalla (las tablas tienen que estar visibles para leerlas)
+  const host = el("div","pto pry-inf-host"); host.style.cssText = "position:absolute;left:-40000px;top:0;width:1900px"; document.body.append(host);
+  try {
+    if (!ppt){
+      const wb = XLSX.utils.book_new(), usados = new Set();
+      for (const p of piezas){ const box = el("div"); host.append(box); p.pinta(box, 99); exportarVista(box, p.corto, { wb, usados, prefijo:p.corto }); }
+      guardarLibro(wb, `Proyección ${X.pr.nombre}`);
+    } else {
+      const datos = [];
+      for (const p of piezas){ const box = el("div"); host.append(box); p.pinta(box, 1); for (const t of box.querySelectorAll("table")) datos.push({ p, T:tablaDom(t) }); }
+      await pptInforme(X, anios, secs, mensual, datos);
+    }
+  } finally { host.remove(); }
+}
+// Lee una tabla pintada: cabecera (con colspan/rowspan) y filas visibles con su nivel y estilo
+function tablaDom(t){
+  const txt = c => { const x = c.cloneNode(true); x.querySelectorAll("button.pto-tog,input,svg,.noexp,small.cie-nota").forEach(e => e.remove()); return x.textContent.replace(/\s+/g, " ").trim(); };
+  const head = [...(t.tHead ? t.tHead.rows : [])].map(tr => [...tr.cells].map(c => ({ text:txt(c), cs:c.colSpan || 1, rs:c.rowSpan || 1 })));
+  const rows = [];
+  for (const tb of t.tBodies) for (const tr of tb.rows){ const c = [...tr.cells]; if (!c.length) continue;
+    const pl = parseInt(c[0].style.paddingLeft) || 8, niv = Math.max(0, Math.round((pl - 8 - (c[0].querySelector("button.pto-tog") ? 0 : 24)) / 16));
+    rows.push({ c:c.map(txt), niv, t: tr.classList.contains("wk") ? "wk" : tr.classList.contains("cie-calc") ? "calc" : tr.classList.contains("cie-pct") ? "pct" : "n" }); }
+  const ncol = head.length ? head[0].reduce((a, h) => a + h.cs, 0) : (rows[0] ? rows[0].c.length : 0);
+  return { head, rows, ncol };
+}
+let cargaPptx = null;
+function pptxLib(){
+  if (window.PptxGenJS) return Promise.resolve();
+  const URLS = ["https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js", "https://unpkg.com/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"];
+  const una = u => new Promise((ok, ko) => { const sc = document.createElement("script"); sc.src = u; sc.onload = ok; sc.onerror = () => { sc.remove(); ko(); }; document.head.append(sc); });
+  if (!cargaPptx) cargaPptx = una(URLS[0]).catch(() => una(URLS[1])).catch(() => { cargaPptx = null; throw new Error("No se ha podido cargar la librería de PowerPoint"); });
+  return cargaPptx;
+}
+async function pptInforme(X, anios, secs, mensual, datos){
+  await pptxLib();
+  const px = new window.PptxGenJS(); px.layout = "LAYOUT_WIDE"; px.title = `Proyección ${X.pr.nombre}`; px.company = "B10";
+  const NAVY = "0B3A5B", TEAL = "1F7593", GOLD = "B8862B", GRIS = "5F6B73", F = "Calibri";
+  const rango = anios.length > 1 ? `${anios[0]} – ${anios[anios.length - 1]}` : String(anios[0]);
+  // Portada
+  const s0 = px.addSlide(); s0.background = { color:NAVY };
+  s0.addShape(px.ShapeType.rect, { x:0, y:0, w:0.18, h:7.5, fill:{ color:GOLD }, line:{ color:GOLD } });
+  s0.addText("PROYECCIONES FINANCIERAS", { x:0.9, y:2.0, w:11, h:0.4, fontFace:F, fontSize:14, bold:true, color:GOLD, charSpacing:3 });
+  s0.addText(X.pr.nombre, { x:0.9, y:2.45, w:11.5, h:1.1, fontFace:F, fontSize:44, bold:true, color:"FFFFFF" });
+  s0.addText(`${rango} · presupuesto base «${X.base.p.nombre}» ${X.base.p.anio}`, { x:0.9, y:3.55, w:11.5, h:0.6, fontFace:F, fontSize:20, color:"D6E2EA" });
+  s0.addShape(px.ShapeType.line, { x:0.9, y:4.4, w:3.2, h:0, line:{ color:GOLD, width:1.5 } });
+  s0.addText(secs.map((sc, k) => ({ text:SECC.find(x => x[0] === sc)[1], options:{ bullet:true, breakLine:k < secs.length - 1 } })), { x:0.9, y:4.6, w:8, h:1.4, fontFace:F, fontSize:14, color:"D6E2EA" });
+  s0.addText(`B10 · ${mensual ? "Comparativo por años y desglose mensual" : "Comparativo por años"} · Emitido el ${new Date().toLocaleDateString("es-ES")}`, { x:0.9, y:6.6, w:11.5, h:0.35, fontFace:F, fontSize:12, color:"9FB3C2" });
+  let anioSep = null;
+  for (const { p, T } of datos){
+    if (p.anio != null && p.anio !== anioSep){ anioSep = p.anio;   // separador del desglose mensual de cada año
+      const sp = px.addSlide(); sp.background = { color:NAVY }; sp.addText(`Desglose mensual ${p.anio}`, { x:0.9, y:3.0, w:11.5, h:1.0, fontFace:F, fontSize:36, bold:true, color:"FFFFFF" }); }
+    const n = T.ncol, pequeno = n > 9, fs = n > 13 ? 7 : pequeno ? 8 : 10, w0 = n > 13 ? 2.6 : 3.4, wr = n > 1 ? (12.3 - w0) / (n - 1) : 12.3 - w0;
+    const borde = [{ type:"none" }, { type:"none" }, { type:"solid", pt:0.5, color:"D9DEE2" }, { type:"none" }];   // solo la línea de abajo (pesa menos)
+    const cab = T.head.map(r => r.map((h, i) => ({ text:h.text, options:{ colspan:h.cs > 1 ? h.cs : undefined, rowspan:h.rs > 1 ? h.rs : undefined, fontFace:F, fontSize:fs, bold:true, color:"FFFFFF", fill:{ color:NAVY }, align:i ? "right" : "left", valign:"middle", margin:[1, 4, 1, 4], border:{ type:"solid", pt:0.5, color:"FFFFFF" } } })));
+    const filas = T.rows.map(r => r.c.map((v, i) => { const o = { fontFace:F, fontSize:fs, align:i ? "right" : "left", valign:"middle", margin:[1, 4, 1, 4], border:borde, color:"1E1D1B", fill:{ color:"FFFFFF" } };
+      if (r.t === "wk") Object.assign(o, { bold:true, fill:{ color:"E3EDF3" }, color:NAVY }); else if (r.t === "calc") Object.assign(o, { bold:true, fill:{ color:"F2F4F6" } }); else if (r.t === "pct") Object.assign(o, { italic:true, color:GRIS });
+      return { text: i ? v : "   ".repeat(r.niv) + v, options:o }; }));
+    // Paginar: como mucho 20 filas por diapositiva (repitiendo la cabecera)
+    const porPag = 20, pags = Math.max(1, Math.ceil(filas.length / porPag));
+    for (let k = 0; k < pags; k++){
+      const sl = px.addSlide();
+      sl.addText("PROYECCIONES FINANCIERAS · " + X.pr.nombre.toUpperCase(), { x:0.5, y:0.3, w:12, h:0.3, fontFace:F, fontSize:10, bold:true, color:GOLD, charSpacing:2 });
+      sl.addText(p.titulo + (pags > 1 ? ` (${k + 1}/${pags})` : ""), { x:0.5, y:0.62, w:12.3, h:0.6, fontFace:F, fontSize:24, bold:true, color:NAVY });
+      const trozo = filas.slice(k * porPag, (k + 1) * porPag);
+      sl.addTable([...cab, ...trozo], { x:0.5, y:1.4, w:12.3, colW:[w0, ...Array(Math.max(0, n - 1)).fill(wr)], rowH:0.24 });
+    }
+  }
+  await px.writeFile({ compression:true, fileName:`Proyeccion_${X.pr.nombre.replace(/[^\w\-]+/g, "_")}.pptx` });
 }
 
 // ---------- Comparar escenarios (por grupos de la cuenta analítica, en un año) ----------
