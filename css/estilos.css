@@ -2221,3 +2221,6 @@ body:has(.cie-full){overflow:hidden}
 .tbl.pto-otras th:nth-child(2){width:11%}
 .tbl.pto-otras td.pto-otras-cta input.pin-t{width:100%}
 .tbl.pto-otras td.pto-otras-cta small{white-space:normal;line-height:1.2}
+/* Cierres internos › Real vs presupuesto */
+.cie .tbl.pto-bal td.pto-rojo{color:var(--red);font-weight:600}
+.cie-tbl.cie-rvp td:first-child{min-width:220px;max-width:300px}
