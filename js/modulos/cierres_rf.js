@@ -14,7 +14,7 @@ import { el, toast } from "../util.js";
 import { calcColumna, PYG_GRUPOS, suma, MESES, MESES_L } from "./cierres_calc.js";
 import { pygDePresupuesto, listaPresupuestos } from "./presupuestos.js";
 import { cuadroConIntereses } from "./financiacion.js";
-import { tabBalanceRF, motorRF } from "./pto_balance.js";
+import { tabBalanceRF, motorRF, olvidarBase } from "./pto_balance.js";
 
 const R = { ver:(() => { try { return localStorage.getItem("rfVer") || "pyg"; } catch(e){ return "pyg"; } })(), snap:new Map(), hipOculta:(() => { try { return !!localStorage.getItem("rfHipOculta"); } catch(e){ return false; } })(), abH:new Set(), fin:null, modo:"ppto", sel:new Map(), lista:null, listaErr:null, listaCargando:false, ppto:new Map(), dat:new Map(), datCargado:new Set(), datCargando:new Set(), datErr:false };
 const fz = () => sb.schema("finanzas");
@@ -283,7 +283,7 @@ export function tabRF(box, Y, H, ctx){
     b.title = !ed ? "Necesitas permiso de edición en Cierres" : "Fija este rolling forecast (su balance previsto a 31/12) para que Presupuestos y Proyecciones lo usen como balance de partida";
     b.addEventListener("click", async () => {
       const p = ptos.find(x => x.id === id); R.guardando31 = true; render();
-      try { await guardar(Y, id, { ...d, cierre31:{ H:MB.i0, modo:R.modo, presupuesto: p ? p.nombre : null, saldos:sal, pyg:pygRF, calculado:new Date().toISOString() } }); }
+      try { await guardar(Y, id, { ...d, cierre31:{ H:MB.i0, modo:R.modo, presupuesto: p ? p.nombre : null, saldos:sal, pyg:pygRF, calculado:new Date().toISOString() } }); olvidarBase(Y); }   // olvidarBase: Presupuestos y Proyecciones vuelven a leer los rolling forecast guardados
       finally { R.guardando31 = false; render(); }
       if (!R.datErr) toast("Rolling forecast guardado: Presupuestos y Proyecciones ya lo pueden usar como balance de partida.");
     });
