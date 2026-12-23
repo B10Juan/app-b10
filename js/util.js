@@ -75,6 +75,8 @@ export const XL_EST = {
   h2:  { fill:{ patternType:"solid", fgColor:{ rgb:"8DB3E2" } }, font:{ name:"Calibri", sz:10, bold:true, color:{ rgb:"FFFFFF" } } },
   tot: { fill:{ patternType:"solid", fgColor:{ rgb:"D9D9D9" } }, font:{ name:"Calibri", sz:10, bold:true, color:{ rgb:"000000" } } },
   chk: { font:{ name:"Calibri", sz:10, color:{ rgb:"FF0000" } } },
+  grp: { font:{ name:"Calibri", sz:10, bold:true, color:{ rgb:"000000" } } },   // grupo de un árbol (A. Importe de la cifra de negocio…): negrita sin fondo
+  pct: { font:{ name:"Calibri", sz:9, italic:true, color:{ rgb:"595959" } } },  // filas de % de un árbol
   normal: { font:{ name:"Calibri", sz:10 } },
 };
 const ES_CHK = /^(control|comprobaci|diferencia|descuadre|cuadre)/i, ES_TOT = /^(total|subtotal|=\s|suma )/i;
@@ -126,7 +128,8 @@ export function exportarVista(box, nombre, opts = {}){
     const sel = td.querySelector("select"); if (sel) return sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text.replace(/^—$/, "") : "";
     if (td.dataset.xv != null) return td.dataset.xv === "" ? "" : { n:+td.dataset.xv };   // valor numérico explícito para exportar
     // Fuera: botones de acción, casillas, iconos y lo marcado .noexp; se quedan los botones que son enlaces de texto (importes, nombres)
-    const c = td.cloneNode(true); c.querySelectorAll("button:not([class*='lnk']):not([class*='link']),input,svg,.chev,.noexp").forEach(x => x.remove());
+    // En la columna de nombres, fuera también las notas de pantalla («calculado», «sin datos», descripciones): la etiqueta va sola
+    const c = td.cloneNode(true); c.querySelectorAll("button:not([class*='lnk']):not([class*='link']),input,svg,.chev,.noexp" + (td.cellIndex === 0 && td.tagName === "TD" ? ",small.cie-nota,small.pto-desc" : "")).forEach(x => x.remove());
     const t = c.textContent.replace(/\s+/g, " ").trim();
     let m;
     if ((m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t))) return { n:(Date.UTC(+m[3], +m[2] - 1, +m[1]) - Date.UTC(1899, 11, 30)) / 86400000, z:"dd/mm/yyyy" };
@@ -137,7 +140,9 @@ export function exportarVista(box, nombre, opts = {}){
   };
   const wb = opts.wb || XLSX.utils.book_new(), usados = opts.usados || new Set();
   tablas.forEach((t, i) => {
-    const filas = [], tipos = [];
+    const filas = [], tipos = [], sangria = [];
+    // Árbol (filas con ▸/▾): el nivel de cada fila sale de su sangría; en Excel van agrupadas por niveles (esquema)
+    const arbol = !!t.querySelector("tbody button.pto-tog");
     const ocup = [];   // celdas que ocupan filas de abajo (rowSpan): [fila relativa] → Set de columnas
     for (const tr of t.rows){ if (tr.offsetParent === null || tr.classList.contains("filtros")) continue; const f = [], oc = ocup.shift() || new Set(); let col = 0;
       for (const c of tr.cells){ while (oc.has(col)){ f.push(""); col++; } const cs = c.colSpan || 1, rs = c.rowSpan || 1;
@@ -147,15 +152,30 @@ export function exportarVista(box, nombre, opts = {}){
       if (!f.some(v => v !== "")) continue;
       // tipo de fila para el formato: cabecera (th), título de apartado (una celda que ocupa toda la fila), total (fila «wk»), comprobación (control / diferencia o en rojo)
       const t0 = String(f[0] && typeof f[0] === "object" ? "" : f[0] || "").trim(), rojo = /var\(--red\)|rgb\(2[0-9]{2}, ?[0-9]{1,2}, ?[0-9]{1,2}\)/.test(tr.getAttribute("style") || "");
-      const tipo = tr.parentElement && tr.parentElement.tagName === "THEAD" || [...tr.cells].every(c => c.tagName === "TH") ? "h1"
-        : ES_CHK.test(t0) || rojo ? "chk" : tr.classList.contains("wk") || ES_TOT.test(t0) ? "tot"
+      const cab = tr.parentElement && tr.parentElement.tagName === "THEAD" || [...tr.cells].every(c => c.tagName === "TH");
+      // En un árbol: subtotales calculados (márgenes, EBITDA, resultado) en gris; grupos en negrita; filas de % en cursiva
+      const tipo = cab ? "h1"
+        : ES_CHK.test(t0) || rojo ? "chk"
+        : arbol && tr.classList.contains("cie-pct") ? "pct"
+        : arbol && tr.classList.contains("cie-calc") ? "tot"
+        : arbol && tr.classList.contains("wk") ? "grp"
+        : tr.classList.contains("wk") || ES_TOT.test(t0) ? "tot"
         : tr.cells.length === 1 && (tr.cells[0].colSpan || 1) > 1 || tr.dataset.k === "tit" ? "h2" : null;
-      filas.push(f); tipos.push(tipo); }
+      let sg = null;
+      if (arbol && !cab && tr.cells[0]){ const c0 = tr.cells[0], pl = parseFloat(c0.style.paddingLeft); if (isFinite(pl)) sg = Math.round(pl - (c0.querySelector("button.pto-tog") ? 0 : 24)); }
+      filas.push(f); tipos.push(tipo); sangria.push(sg); }
     const aoa = filas.map(f => f.map(v => v && typeof v === "object" && "n" in v ? v.n : v));
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     filas.forEach((f, r) => f.forEach((v, c) => { if (v && typeof v === "object" && "n" in v){ const cell = ws[XLSX.utils.encode_cell({ r, c })]; if (cell) cell.z = v.z || (Number.isInteger(v.n) && !v.dec ? "#,##0" : "#,##0.00"); } }));
     tipos.forEach((tp, r) => { if (tp) estiloFila(ws, r, tp); else for (let c = 0; c < filas[r].length; c++){ const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x && !x.s) x.s = XL_EST.normal; } });
     ws["!estilado"] = true;
+    // Esquema por niveles: cada sangría distinta es un nivel (0 = primer nivel). Se ven los niveles hasta data-xniv de la
+    // tabla (por defecto 1: grupos y su primer desglose); el detalle (cuentas contables…) queda agrupado para desplegarlo en Excel.
+    if (arbol){
+      const ns = [...new Set(sangria.filter(x => x != null))].sort((a, b) => a - b), nivel = x => x == null ? 0 : Math.min(7, ns.indexOf(x));
+      const ver = +(t.dataset.xniv ?? 1);
+      if (ns.length > 1){ ws["!rows"] = sangria.map(x => { const n = nivel(x); return n ? { level:n, hidden:n > ver } : {}; }); ws["!outline"] = { above:true }; }
+    }
     const anchos = []; for (const f of aoa) f.forEach((v, c) => { const l = String(v ?? "").length; anchos[c] = Math.min(45, Math.max(anchos[c] || 6, l + 2)); }); ws["!cols"] = anchos.map(w => ({ wch:w }));
     // nombre de hoja: el título que tenga encima la tabla
     let tit = ""; let n = t.closest(".tblwrap") || t; while (n && n !== box && !tit){ let p = n.previousElementSibling; while (p && !tit){ if (/^H[1-4]$/.test(p.tagName)) tit = p.textContent; p = p.previousElementSibling; } n = n.parentElement; }
