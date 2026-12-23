@@ -103,7 +103,7 @@ function drawPantalla(){
   const md = (ctx.session.user.user_metadata || {});
   if (md.debe_cambiar_password) return drawPassword(app, true);
   if (r === "contrasena") return drawPassword(app, false);
-  const esPlan = r === "planificador" || r === "proveedores" || r === "stock" || /^prov-\d+(-pedidos)?$/.test(r);
+  const esPlan = r === "planificador" || r === "proveedores" || r === "stock" || /^prov-\d+(-pedidos|-ventas)?$/.test(r);
   // Menú lateral en todas las pantallas; las antiguas carpetas (#tesoreria, #personas…) abren la portada con su grupo desplegado
   const RUTA_ANTIGUA = { tesoreria:"finanzas" };   // carpetas que han cambiado de nombre
   const carpeta = INICIO.find(x => x.tipo === "carpeta" && x.id === (RUTA_ANTIGUA[r] || r));

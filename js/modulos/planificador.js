@@ -230,7 +230,9 @@ function renderArticles(app,sid){
   const mk2=(cl,n,l,t)=>{const x=mk(cl,n,l); x.title=t; return x;};
   sm.append(mk2("r",st.brk,"rotura","Artículos con rotura"),mk2("a",st.und,"bajo seguridad","Artículos bajo stock de seguridad"),mk2("p",st.pend,"sin pedido","Entradas sin pedido"),mk2("m",st.mods,"por validar","Modificaciones pendientes de validar por el proveedor"),mk2("",st.launch,"a lanzar (4 sem)","Pedidos a lanzar en las próximas 4 semanas"));
   sm.classList.add("sum1");
-  tb.classList.add("tb1"); tb.append(q,l1,l2,nb,exportBtn(()=>exportArticles(sid)),sm); app.append(tb);
+  const iv=el("button","btn","Informe ventas"); iv.type="button"; iv.title="Abre en otra pestaña las ventas por mes y año de los artículos de este proveedor (datos de demanda)";
+  iv.addEventListener("click",()=>window.open(`${location.pathname}${location.search}#${sid}-ventas`,"_blank"));
+  tb.classList.add("tb1"); tb.append(q,l1,l2,nb,exportBtn(()=>exportArticles(sid)),iv,sm); app.append(tb);
   const lg=el("div","legend pad");
   for(const [v,t] of [["--arrive-soft","Entrada con pedido confirmado"],["--steel-soft","Otra entrada (devolución, otro proveedor…)"],["--pend-soft","Entrada pendiente de confirmar pedido"],["--mod-soft","Modificación pendiente de validar por el proveedor"],["--promo-soft","Venta modificada a mano"],["--amber-soft","Bajo stock de seguridad"],["--red-soft","Rotura"]]){const s=el("span"); const i=el("i"); i.style.background=`var(${v})`; s.append(i,t); lg.append(s);}
   app.append(lg);
@@ -280,7 +282,7 @@ function productBody(p,r,W,sid,c){
   inn.append(tg); hc.append(inn); h.append(hc); tb.append(h);
   for(const [k,label,opt,note] of rowsFor(c)){
     const tr=el("tr",(collapsed||hide.has(k))?"hidden":(k==="real"?"rowA":""));
-    const lc=el("td","lab",label); if(note){lc.append(el("small",null,note)); lc.title="La mercancía entra en almacén una semana después de llegar a puerto, por el despacho del contenedor.";} tr.append(lc);
+    const lc=el("td","lab"); if(k==="dem"){ const vb=el("button","lab-link",label); vb.type="button"; vb.title="Ver la evolución de las ventas de este artículo y los promedios del último trimestre y semestre"; vb.addEventListener("click",()=>openVentas(p)); lc.append(vb); } else lc.append(label); if(note){lc.append(el("small",null,note)); lc.title="La mercancía entra en almacén una semana después de llegar a puerto, por el despacho del contenedor.";} tr.append(lc);
     for(let i=0;i<W.length;i++){
       const td=el("td","v"+(i===0?" now":"")), ks=key(W[i]);
       if(k==="dem"||k==="entry"){
@@ -1022,6 +1024,113 @@ function buscarArticulo(app){
   app.append(box);
 }
 
+/* ===== Evolución de las ventas de un artículo (datos de demanda: QTYORDERED del Diario de pedidos de venta) ===== */
+const MES3=["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const VT={ filas:new Map(), corte:null };
+async function corteDemanda(){
+  if(VT.corte) return VT.corte;
+  const r=await sb.schema("core").from("cargas").select("fecha_datos,cargado_en,fichero").eq("tipo","pedidos_venta").order("fecha_datos",{ascending:false}).limit(1);
+  const x=r.data&&r.data[0]; VT.corte=x?{ fecha:new Date(x.fecha_datos||x.cargado_en), fichero:x.fichero }:{ fecha:new Date(), fichero:null }; return VT.corte;
+}
+// Lee las líneas de venta de los códigos que falten (se guardan por código para no repetir la consulta)
+async function cargarVentas(codes){
+  const falta=[...new Set(codes.filter(Boolean))].filter(c=>!VT.filas.has(c)); if(!falta.length) return;
+  const por=Object.fromEntries(falta.map(c=>[c,[]]));
+  for(let j=0;j<falta.length;j+=50){ const g=falta.slice(j,j+50);
+    for(let i=0;;i+=1000){
+      const r=chk(await sb.schema("ax").from("pedidos_venta_diario").select("articulo_id,config_id,fecha,anio,mes,cantidad").in("articulo_id",g).order("id").range(i,i+999));
+      for(const x of r.data) (por[x.articulo_id]||(por[x.articulo_id]=[])).push(x);
+      if(r.data.length<1000) break;
+    }
+  }
+  for(const c of falta) VT.filas.set(c, por[c]||[]);
+}
+// Serie de ventas de un artículo del planificador: por acabado si las ventas lo distinguen (la Saona 1500 suma CAL y CRM)
+function serieVentas(p, corte){
+  const todas=VT.filas.get(p.codigo_ax)||[];
+  const acab=(p.stockSuma&&p.stockSuma.length?p.stockSuma:[p.clave]).filter(c=>c&&p.codigo_ax&&c.startsWith(p.codigo_ax)&&c.length>p.codigo_ax.length).map(c=>c.slice(p.codigo_ax.length));
+  let filas=todas, nota="";
+  if(acab.length){ const f=todas.filter(x=>acab.includes(x.config_id||"")); if(f.length) filas=f; else if(todas.length) nota=`Las ventas de ${p.codigo_ax} no indican el acabado ${acab.join(" / ")}: se muestran todas las del código.`; }
+  if(acab.length>1&&filas!==todas) nota=`Suma de los acabados ${acab.join(" + ")}, igual que el stock.`;
+  const anios=new Map(); for(const x of filas){ const a=+x.anio, m=+x.mes; if(!anios.has(a)) anios.set(a,Array(12).fill(0)); anios.get(a)[m-1]+=(+x.cantidad||0); }
+  const fin=corte.fecha.getTime(), sum=d=>filas.reduce((s,x)=>{ const tt=new Date(x.fecha).getTime(); return tt>fin-d*864e5&&tt<=fin?s+(+x.cantidad||0):s; },0);
+  return { anios:[...anios.entries()].sort((a,b)=>a[0]-b[0]), trim:sum(91)/13, sem:sum(182)/26, uT:sum(91), uS:sum(182), hay:filas.length>0, nota };
+}
+const r2v=v=>Math.round(v*100)/100;
+function tablaVentas(S){
+  const tw=el("div","tblwrap vtwrap"), t=el("table","tbl vtbl"); const hr=el("tr"); hr.append(el("th",null,"Año")); MES3.forEach(m=>hr.append(el("th","n",m))); hr.append(el("th","n","Total")); const th=el("thead"); th.append(hr); t.append(th);
+  const tb=el("tbody"), tot=Array(12).fill(0);
+  for(const [a,ms] of S.anios){ const tr=el("tr"); tr.append(el("td",null,String(a))); ms.forEach((v,i)=>{ tot[i]+=v; tr.append(el("td","n"+(v<0?" neg":""),v?fmtN(v,2):"")); }); tr.append(el("td","n b",fmtN(ms.reduce((x,y)=>x+y,0),2))); tb.append(tr); }
+  t.append(tb);
+  if(S.anios.length>1){ const tf=el("tfoot"), fr=el("tr","tot"); fr.append(el("td",null,"Total")); tot.forEach(v=>fr.append(el("td","n",v?fmtN(v,2):""))); fr.append(el("td","n",fmtN(tot.reduce((x,y)=>x+y,0),2))); tf.append(fr); t.append(tf); }
+  tw.append(t); return tw;
+}
+async function openVentas(p){
+  let d=$("#dlgVentas"); if(d) d.remove();
+  d=el("dialog","dlgventas"); d.id="dlgVentas"; const f=el("form"); f.method="dialog"; d.append(f);
+  f.append(el("h2",null,`Ventas de ${p.name}`)); const sub=el("p","sub",`${dispCode(p)}${p.clave&&p.codigo_ax&&p.clave!==p.codigo_ax?" · "+p.clave.slice(p.codigo_ax.length):""} · unidades pedidas por los clientes, por mes (fichero de demanda).`); f.append(sub);
+  const cuerpo=el("div",null,"Cargando las ventas…"); f.append(cuerpo);
+  const act=el("div","actions"), cc=el("button","btn","Cerrar"); cc.type="button"; cc.addEventListener("click",()=>d.close()); act.append(cc); f.append(act);
+  document.body.append(d); d.addEventListener("close",()=>d.remove()); d.showModal();
+  if(!nivel("demanda")){ cuerpo.textContent="No tienes acceso a los datos de demanda (módulo Comercial › Análisis de la demanda). Pide permiso al administrador."; return; }
+  if(!p.codigo_ax){ cuerpo.textContent="Este artículo no tiene código de AX, así que no puede tener ventas en los datos de demanda."; return; }
+  try{
+    const corte=await corteDemanda(); await cargarVentas([p.codigo_ax]); const S=serieVentas(p,corte); cuerpo.textContent="";
+    sub.textContent+=` Datos hasta el ${dLong(corte.fecha)}${corte.fichero?` (${corte.fichero})`:""}.`;
+    if(!S.hay){ cuerpo.append(el("div","card empty",`No hay ventas de ${p.codigo_ax} en los datos de demanda. Puede que se venda dentro de otra referencia o serie de producto: en ese caso la venta prevista se mantiene a mano.`)); return; }
+    const k=el("div","kpis vtkpis");
+    const kp=(t1,v,det,val)=>{ const x=el("div","kpi"); x.append(el("small",null,t1), el("b",null,v)); const s2=el("small",null,det);
+      if(val!=null&&state.canWrite){ const u=el("button","btn small","Usar este valor"); u.type="button"; u.title="Poner este promedio como venta media semanal del artículo"; u.addEventListener("click",()=>{ const np=clone(p); np.avg=r2v(val); saveProduct(np); toast(`Venta media de ${p.name}: ${fmtN(np.avg,2)}/sem`); d.close(); }); s2.append(" ",u); }
+      x.append(s2); return x; };
+    k.append(kp("Venta media del planificador",`${fmtN(p.avg||0,2)} /sem`,"La que se usa ahora para la venta prevista",null),
+      kp("Promedio último trimestre",`${fmtN(r2v(S.trim),2)} /sem`,`13 semanas: ${fmtN(S.uT,2)} uds hasta el ${dLong(corte.fecha)}.`,S.trim),
+      kp("Promedio último semestre",`${fmtN(r2v(S.sem),2)} /sem`,`26 semanas: ${fmtN(S.uS,2)} uds hasta el ${dLong(corte.fecha)}.`,S.sem));
+    cuerpo.append(k, tablaVentas(S));
+    if(S.nota) cuerpo.append(el("p","hint",S.nota));
+    if(hermanos(p).length) cuerpo.append(el("p","hint",`Referencia compartida con ${hermanos(p).map(h=>(sup(h.supplier)||{}).name).join(", ")}: al usar un promedio se cambia la venta media en todos.`));
+  }catch(e){ console.error(e); cuerpo.textContent="No se han podido leer las ventas: "+msgErr(e); }
+}
+// Informe de ventas de todos los artículos de un proveedor (se abre en otra pestaña: #prov-N-ventas)
+const IV={ abiertos:null, sid:null, cargando:false, error:"" };
+function renderInformeVentas(app, sid){
+  const s=sup(sid); document.title=`Informe de ventas · ${s.name}`;
+  const h=el("header","top pad"); const b=el("div","brand"); const bk=el("a","back",`‹ ${s.name}`); bk.href="#"+sid;
+  b.append(bk, el("h1",null,`Informe de ventas · ${s.name}`), el("p",null,"Unidades pedidas por los clientes por mes y año de los artículos de este proveedor (fichero de demanda), con los promedios del último trimestre y semestre frente a la venta media del planificador.")); h.append(b); app.append(h);
+  const box=el("section","pad"); app.append(box);
+  if(!nivel("demanda")){ box.append(el("div","card empty","No tienes acceso a los datos de demanda (módulo Comercial › Análisis de la demanda). Pide permiso al administrador.")); return; }
+  const ps=prodsOf(sid);
+  if(!ps.length){ box.append(el("div","card empty","Este proveedor no tiene artículos en el planificador.")); return; }
+  const codes=ps.map(p=>p.codigo_ax).filter(Boolean);
+  if(!VT.corte||codes.some(c=>!VT.filas.has(c))){
+    if(IV.error){ box.append(el("div","card empty","No se han podido leer las ventas: "+IV.error)); return; }
+    if(!IV.cargando){ IV.cargando=true; (async()=>{ try{ await corteDemanda(); await cargarVentas(codes); }catch(e){ console.error(e); IV.error=msgErr(e); } IV.cargando=false; render(); })(); }
+    box.append(el("div","card empty",`Cargando las ventas de ${codes.length} artículos…`)); return;
+  }
+  const corte=VT.corte;
+  if(IV.sid!==sid||!IV.abiertos){ IV.sid=sid; IV.abiertos=new Set(ps.map(p=>p._id)); }
+  const ctl=el("div","toolbar"); ctl.style.padding="0 0 12px";
+  const todos=ps.every(p=>IV.abiertos.has(p._id)); const ag=el("button","btn",todos?"Agrupar todo":"Desplegar todo"); ag.type="button";
+  ag.addEventListener("click",()=>{ if(todos) IV.abiertos.clear(); else ps.forEach(p=>IV.abiertos.add(p._id)); render(); });
+  ctl.append(ag, el("span","hint",`Datos de demanda hasta el ${dLong(corte.fecha)}${corte.fichero?` (${corte.fichero})`:""}. Promedios en uds/semana: trimestre = últimas 13 semanas, semestre = últimas 26. En ámbar, la venta media del planificador que se aparta más de un 25 % del promedio del trimestre.`)); box.append(ctl);
+  const tw=el("div","tblwrap vtwrap"), t=el("table","tbl vtbl vtinf"); const th=el("thead"), hr=el("tr");
+  hr.append(el("th",null,"Artículo / año")); MES3.forEach(m=>hr.append(el("th","n",m))); for(const x of ["Total","Media planif.","Prom. trim.","Prom. sem."]) hr.append(el("th","n",x)); th.append(hr); t.append(th);
+  const tb=el("tbody");
+  for(const p of ps){
+    const S=p.codigo_ax?serieVentas(p,corte):{anios:[],hay:false,trim:0,sem:0,nota:""}; const open=IV.abiertos.has(p._id);
+    const tot=Array(12).fill(0); S.anios.forEach(([,ms])=>ms.forEach((v,i)=>tot[i]+=v));
+    const g=el("tr","grp"+(p.extinguir?" ext":"")); const c0=el("td"); c0.append(`${S.anios.length?(open?"▾ ":"▸ "):"  "}${dispCode(p)}${p.clave&&p.codigo_ax&&p.clave!==p.codigo_ax?" · "+p.clave.slice(p.codigo_ax.length):""}`, el("small",null,p.name+(p.extinguir?" · a extinguir":"")+(S.hay?"":" · sin ventas en los datos de demanda")));
+    c0.title=S.nota||""; g.append(c0);
+    tot.forEach(v=>g.append(el("td","n",v?fmtN(v,2):""))); g.append(el("td","n",S.hay?fmtN(tot.reduce((x,y)=>x+y,0),2):""));
+    const dif=S.hay&&S.trim>0&&Math.abs((p.avg||0)-S.trim)/S.trim>0.25;
+    const ca=el("td","n"+(dif?" vtdif":""),fmtN(p.avg||0,2)); if(dif) ca.title="Se aparta más de un 25 % del promedio del último trimestre"; g.append(ca);
+    g.append(el("td","n",S.hay?fmtN(r2v(S.trim),2):""), el("td","n",S.hay?fmtN(r2v(S.sem),2):""));
+    if(S.anios.length){ g.addEventListener("click",()=>{ open?IV.abiertos.delete(p._id):IV.abiertos.add(p._id); render(); }); g.title=(open?"Agrupar":"Ver los años")+(S.nota?". "+S.nota:""); }
+    tb.append(g);
+    if(open) for(const [a,ms] of S.anios){ const tr=el("tr","vtyr"); tr.append(el("td",null,String(a))); ms.forEach(v=>tr.append(el("td","n"+(v<0?" neg":""),v?fmtN(v,2):""))); tr.append(el("td","n",fmtN(ms.reduce((x,y)=>x+y,0),2)), el("td"), el("td"), el("td")); tb.append(tr); }
+  }
+  t.append(tb); tw.append(t); box.append(tw);
+}
+
 /* ===== Añadir un artículo que ya está en el planificador a otro proveedor ===== */
 function openAddProv(sel){
   // artículos posibles: los seleccionados en la búsqueda; si no hay ninguno, todos (uno por artículo y acabado)
@@ -1445,10 +1554,11 @@ export function renderPlanificador(app, r){
   if (r === "pagos"){ state.canWrite = puedeEditar("pagos"); renderPagos(app); return soloVer(app); }
   state.canWrite = puedeEditar("planificador");
   if (r === "proveedores"){ renderHome(app); return soloVer(app); }
-  const m = r.match(/^(prov-\d+)(-pedidos)?$/);
+  const m = r.match(/^(prov-\d+)(-pedidos|-ventas)?$/);
   if (!m || !sup(m[1])){ renderHome(app); return; }
   const sid = m[1]; CUR.mon = cfg(sid).moneda || "EUR";
-  const rr = { view: m[2] ? "ped" : "art", sid };
+  if (m[2] === "-ventas"){ renderInformeVentas(app, sid); return soloVer(app); }
+  const rr = { view: m[2] === "-pedidos" ? "ped" : "art", sid };
   renderSupHeader(app, rr); if (rr.view === "ped") renderOrders(app, sid); else renderArticles(app, sid);
   soloVer(app);
 }

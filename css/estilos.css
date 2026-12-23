@@ -2228,3 +2228,24 @@ body:has(.cie-full){overflow:hidden}
 .tbl tr.pto-hgr td{background:var(--surface-2);font-weight:700;color:var(--ink);font-size:12.5px;padding-top:7px;padding-bottom:5px;border-top:1px solid var(--line-strong);text-align:left}
 .tbl.pto-otras td.pto-otras-cta{white-space:normal;font-size:12.5px;line-height:1.25}
 .tbl.pto-otras th:nth-child(3),.tbl.pto-otras th:nth-child(4),.tbl.pto-otras th:nth-child(17){width:7%}
+
+/* Planificador: evolución de las ventas («Venta prevista» pulsable) e informe de ventas por proveedor */
+.grid .lab .lab-link{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.grid .lab .lab-link:hover{color:var(--steel)}
+dialog.dlgventas{max-width:min(1000px,96vw);width:1000px}
+.vtkpis{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.vtkpis .btn.small{margin-top:6px}
+.vtwrap{max-height:70vh;overflow:auto}
+.vtbl{width:auto;border-collapse:collapse}
+.vtbl th,.vtbl td{white-space:nowrap}
+.vtbl th.n,.vtbl td.n{min-width:56px}
+.vtbl td.neg{color:var(--red)}
+.vtbl td.b{font-weight:700}
+.vtbl tfoot tr.tot td{background:var(--surface-2);font-weight:700;border-top:2px solid var(--line-strong)}
+.vtinf th:first-child,.vtinf td:first-child{position:sticky;left:0;z-index:1;background:var(--surface);min-width:260px;max-width:340px;overflow:hidden;text-overflow:ellipsis}
+.vtinf thead th:first-child{z-index:3;background:var(--surface-2)}
+.vtinf tr.grp td{background:var(--surface-2);font-weight:700;border-top:2px solid var(--line-strong);cursor:pointer}
+.vtinf tr.grp td small{display:block;font-weight:500;font-size:12px;color:var(--ink-2)}
+.vtinf tr.grp.ext td{color:var(--ink-3)}
+.vtinf tr.vtyr td:first-child{padding-left:30px;color:var(--ink-2)}
+.vtinf td.vtdif{background:var(--amber-soft)!important;color:var(--amber)}
