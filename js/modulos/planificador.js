@@ -1059,10 +1059,9 @@ function serieVentas(p, corte){
 const r2v=v=>Math.round(v*100)/100;
 function tablaVentas(S){
   const tw=el("div","tblwrap vtwrap"), t=el("table","tbl vtbl"); const hr=el("tr"); hr.append(el("th",null,"Año")); MES3.forEach(m=>hr.append(el("th","n",m))); hr.append(el("th","n","Total")); const th=el("thead"); th.append(hr); t.append(th);
-  const tb=el("tbody"), tot=Array(12).fill(0);
-  for(const [a,ms] of S.anios){ const tr=el("tr"); tr.append(el("td",null,String(a))); ms.forEach((v,i)=>{ tot[i]+=v; tr.append(el("td","n"+(v<0?" neg":""),v?fmtN(v,2):"")); }); tr.append(el("td","n b",fmtN(ms.reduce((x,y)=>x+y,0),2))); tb.append(tr); }
+  const tb=el("tbody");
+  for(const [a,ms] of S.anios){ const tr=el("tr"); tr.append(el("td",null,String(a))); ms.forEach((v,i)=>{ tr.append(el("td","n"+(v<0?" neg":""),v?fmtN(v,2):"")); }); tr.append(el("td","n b",fmtN(ms.reduce((x,y)=>x+y,0),2))); tb.append(tr); }
   t.append(tb);
-  if(S.anios.length>1){ const tf=el("tfoot"), fr=el("tr","tot"); fr.append(el("td",null,"Total")); tot.forEach(v=>fr.append(el("td","n",v?fmtN(v,2):""))); fr.append(el("td","n",fmtN(tot.reduce((x,y)=>x+y,0),2))); tf.append(fr); t.append(tf); }
   tw.append(t); return tw;
 }
 async function openVentas(p){
@@ -1117,10 +1116,10 @@ function renderInformeVentas(app, sid){
   const tb=el("tbody");
   for(const p of ps){
     const S=p.codigo_ax?serieVentas(p,corte):{anios:[],hay:false,trim:0,sem:0,nota:""}; const open=IV.abiertos.has(p._id);
-    const tot=Array(12).fill(0); S.anios.forEach(([,ms])=>ms.forEach((v,i)=>tot[i]+=v));
-    const g=el("tr","grp"+(p.extinguir?" ext":"")); const c0=el("td"); c0.append(`${S.anios.length?(open?"▾ ":"▸ "):"  "}${dispCode(p)}${p.clave&&p.codigo_ax&&p.clave!==p.codigo_ax?" · "+p.clave.slice(p.codigo_ax.length):""}`, el("small",null,p.name+(p.extinguir?" · a extinguir":"")+(S.hay?"":" · sin ventas en los datos de demanda")));
+    // fila del artículo: nombre destacado y código debajo; sin totales de todos los años (no tienen sentido)
+    const g=el("tr","grp"+(p.extinguir?" ext":"")); const c0=el("td"); c0.append(`${S.anios.length?(open?"▾ ":"▸ "):"  "}${p.name}`, el("small",null,`${dispCode(p)}${p.clave&&p.codigo_ax&&p.clave!==p.codigo_ax?" · "+p.clave.slice(p.codigo_ax.length):""}${p.extinguir?" · a extinguir":""}${S.hay?"":" · sin ventas en los datos de demanda"}`));
     c0.title=S.nota||""; g.append(c0);
-    tot.forEach(v=>g.append(el("td","n",v?fmtN(v,2):""))); g.append(el("td","n",S.hay?fmtN(tot.reduce((x,y)=>x+y,0),2):""));
+    for(let i=0;i<13;i++) g.append(el("td"));
     const dif=S.hay&&S.trim>0&&Math.abs((p.avg||0)-S.trim)/S.trim>0.25;
     const ca=el("td","n"+(dif?" vtdif":""),fmtN(p.avg||0,2)); if(dif) ca.title="Se aparta más de un 25 % del promedio del último trimestre"; g.append(ca);
     g.append(el("td","n",S.hay?fmtN(r2v(S.trim),2):""), el("td","n",S.hay?fmtN(r2v(S.sem),2):""));
