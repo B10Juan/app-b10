@@ -9,7 +9,7 @@
 // e Incidencias (expedientes del SAT de comercial.incidencias, que se cargan en Comercial › Incidencias SAT: migración 58).
 import { sb, ctx, render, cabecera, nivel, isAdmin } from "../app.js";
 import { el, toast, ddMulti, sheet, saveXlsx, stamp } from "../util.js";
-import { subirAcuerdo, abrirAcuerdo, descargarAcuerdo, estadoDoc, txtVigencia, claseEstado } from "./crm.js";
+import { subirAcuerdo, abrirAcuerdo, descargarAcuerdo, botonesDoc, estadoDoc, txtVigencia, claseEstado } from "./crm.js";
 import { leerIncidencias, ultimaCargaInc, expedientes, agrupar, nuevo as nuevoInc, suma as sumaInc, ordDep, deltaInc, listaExpedientes, abrirConCliente } from "./incidencias.js";
 
 const MOD = "crm";
@@ -1037,7 +1037,7 @@ async function acuerdosCliente(r, box){
     box.append(el("p","hint","Cargando…"));
     D = await datosDe(r.cliente_cod, "acuerdos", async () => {
       let q = sb.schema("comercial").from("crm_documentos").select("*");
-      q = r.grupo ? q.or(`and(ambito.eq.cliente,cliente_cod.eq."${r.cliente_cod}"),and(ambito.eq.grupo,grupo.eq."${r.grupo}")`) : q.eq("ambito","cliente").eq("cliente_cod", r.cliente_cod);
+      q = q.or(`and(ambito.eq.cliente,cliente_cod.eq."${r.cliente_cod}"),ambito.eq.general` + (r.grupo ? `,and(ambito.eq.grupo,grupo.eq."${r.grupo}")` : ""));
       const res = await q.order("creado_en",{ ascending:false }); if (res.error) throw res.error; return res.data; });
     box.textContent = "";
   } catch(e){ return errorPestana(box, e); }
@@ -1049,22 +1049,21 @@ async function acuerdosCliente(r, box){
       b2.addEventListener("click", () => subirAcuerdo({ ambito:"grupo", grupo:r.grupo }, recargarAcu)); bar.append(b2); }
     box.append(bar);
   }
-  if (!D.length){ box.append(el("div","card empty", "No hay acuerdos de este cliente" + (r.grupo ? " ni de su grupo " + r.grupo : "") + ".")); }
+  if (!D.length){ box.append(el("div","card empty", "No hay acuerdos de este cliente" + (r.grupo ? " ni de su grupo " + r.grupo : "") + " ni documentos para todos los clientes.")); }
   else {
     const t = el("table","tbl crmc-ftbl"); const h = el("tr"); for (const [x, c] of [["Firmado con","l"],["Documento","l"],["Tipo","l"],["Firma","l"],["Vigencia","l"],["Estado","l"],["",""]]) h.append(el("th", c, x));
     const hd = el("thead"); hd.append(h); t.append(hd); const b = el("tbody");
     for (const d of D){
       const e = estadoDoc(d), tr = el("tr","crmc-flin");
-      const tit = el("td","l"); const lk = el("button","lnk", d.titulo); lk.type = "button"; lk.title = "Abrir el PDF"; lk.addEventListener("click", () => abrirAcuerdo(d)); tit.append(lk); if (d.notas){ tit.append(el("br")); tit.append(el("small",null,d.notas)); }
+      const tit = el("td","l"); const lk = el("button","lnk", d.titulo); lk.type = "button"; lk.title = d.enlace ? "Abrir el enlace" : "Abrir el PDF"; lk.addEventListener("click", () => abrirAcuerdo(d)); tit.append(lk); if (d.enlace) tit.append(" ", el("span","tag neutral","enlace")); if (d.notas){ tit.append(el("br")); tit.append(el("small",null,d.notas)); }
       const te = el("td","l"); te.append(el("span","tag " + claseEstado(e), e));
-      const acc = el("td","r"); const v = el("button","btn small","Ver"), dsc = el("button","btn small","Descargar"); v.type = dsc.type = "button";
-      v.addEventListener("click", () => abrirAcuerdo(d)); dsc.addEventListener("click", () => descargarAcuerdo(d)); acc.append(v, " ", dsc);
-      const quien = el("td","l"); if (d.ambito === "grupo"){ quien.append(el("span","tag mod","grupo"), " " + d.grupo); } else quien.textContent = "Cliente";
+      const acc = el("td","r crm-acc"); acc.append(...botonesDoc(d));
+      const quien = el("td","l"); if (d.ambito === "grupo"){ quien.append(el("span","tag mod","grupo"), " " + d.grupo); } else if (d.ambito === "general"){ quien.append(el("span","tag mod","general"), " Todos los clientes"); } else quien.textContent = "Cliente";
       tr.append(quien, tit, el("td","l", d.tipo || ""), el("td","l", fec(d.fecha_firma)), el("td","l", txtVigencia(d)), te, acc); b.append(tr);
     }
     t.append(b); box.append(t);
   }
-  const p = el("p","hint", "Son los mismos documentos de Comercial › CRM › Plantillas comerciales" + (r.grupo ? ": los del cliente y los firmados con su grupo " + r.grupo + ", que también le aplican" : "") + ". Para editarlos o eliminarlos, ve a ");
+  const p = el("p","hint", "Son los mismos documentos de Comercial › CRM › Plantillas comerciales" + (r.grupo ? ": los del cliente, los firmados con su grupo " + r.grupo + " y los que aplican a todos los clientes" : ": los del cliente y los que aplican a todos los clientes") + ". Para editarlos o eliminarlos, ve a ");
   const a = el("a",null,"Plantillas comerciales"); a.href = "#crm-plantillas"; p.append(a, "."); box.append(p);
 }
 
