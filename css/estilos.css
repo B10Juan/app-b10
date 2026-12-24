@@ -2361,3 +2361,11 @@ dialog.mz-dlg .pv-com + textarea,dialog.mz-dlg .sub + textarea{margin-top:10px}
 .crm-infotbl td{white-space:pre-line}
 .crm-grid + .hint,.crm-vacio + .hint{margin-top:18px}
 .crm-infotbl{width:100%}
+/* CRM › Plantillas comerciales: apartados configurables (v0.88.4) */
+.crm-tabsbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px}
+.crm-tabsbar .crm-tabs{margin:0}
+.crm-aptlista{display:flex;flex-direction:column;gap:8px;margin:4px 0 10px;min-width:min(520px,80vw)}
+.crm-aptrow{display:flex;align-items:center;gap:6px}
+.crm-aptrow input{flex:1;min-width:0}
+.crm-aptrow small{color:var(--ink-3);width:56px;text-align:right}
+.crm-aptrow input{padding:6px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface-2);color:var(--ink);font:inherit}

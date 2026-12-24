@@ -19,7 +19,7 @@ const fec = k => k ? `${k.slice(8,10)}/${k.slice(5,7)}/${k.slice(0,4)}` : "";
 const mb = b => b == null ? "" : b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1).replace(".", ",") + " MB";
 const SIN = "(sin grupo)";
 
-const C = { docs:null, clientes:null, grupos:null, loading:false, q:"", tab:"todos", tog:new Map(), todo:null, f:{ tipo:[], estado:[], grupo:[] } };
+const C = { docs:null, clientes:null, grupos:null, apartados:null, loading:false, q:"", tab:"todos", tog:new Map(), todo:null, f:{ tipo:[], estado:[], grupo:[] } };
 
 // ---------------- Vigencia ----------------
 const sumaDias = (k, n) => { const d = new Date(Date.UTC(+k.slice(0,4), +k.slice(5,7) - 1, +k.slice(8,10) + n)); return d.toISOString().slice(0,10); };
@@ -53,11 +53,14 @@ function txtVigencia(d){
 async function cargar(){
   C.loading = true;
   try{
-    const [d, c] = await Promise.all([
+    const [d, c, a] = await Promise.all([
       cm().from("crm_documentos").select("*").order("creado_en", { ascending:false }),
       cm().rpc("crm_clientes"),
+      cm().from("crm_apartados").select("*").order("orden").order("nombre"),
     ]);
     if (d.error) throw d.error;
+    // Apartados configurables (migración 100); sin ella, los apartados fijos por tipo de documento
+    if (a.error){ console.warn("Apartados no disponibles:", a.error.message); C.apartados = null; } else C.apartados = a.data || [];
     if (c.error){ console.error(c.error); toast("No se ha podido leer la lista de clientes de AX."); }
     C.docs = d.data || [];
     C.clientes = new Map((c.data || []).map(x => [x.cliente_cod, x]));
@@ -94,9 +97,11 @@ export function renderCrmPlantillas(app){
   const D = C.docs, ap = apartadoActual();
   const cuenta = k => k === "todos" ? D.length : D.filter(d => apartadoDe(d) === k).length;
   const tabs = el("div","seg crm-tabs");
-  for (const a of APARTADOS){ const n = cuenta(a.k); const b = el("button",null, a.t + (n ? ` (${n})` : "")); b.type = "button"; b.setAttribute("aria-pressed", String(a.k === ap.k)); if (!n && a.k !== "todos") b.classList.add("crm-tab0");
+  for (const a of listaApartados(true)){ const n = cuenta(a.k); const b = el("button",null, a.t + (n ? ` (${n})` : "")); b.type = "button"; b.setAttribute("aria-pressed", String(a.k === ap.k)); if (!n && a.k !== "todos") b.classList.add("crm-tab0");
     b.addEventListener("click", () => { C.tab = a.k; rr(); }); tabs.append(b); }
-  box.append(tabs);
+  const fila = el("div","crm-tabsbar"); fila.append(tabs);
+  if (ed() && C.apartados){ const ga = el("button","btn small crm-apt","＋ Apartado"); ga.type = "button"; ga.title = "Crear, renombrar, ordenar o eliminar apartados"; ga.addEventListener("click", () => dlgApartados()); fila.append(ga); }
+  box.append(fila);
 
   // Controles: buscar, a quién aplica, avisos y añadir
   const ctl = el("div","ctrl crm-ctl");
@@ -108,7 +113,7 @@ export function renderCrmPlantillas(app){
   if (n30){ const s = el("button","tag warn crm-aviso", n30 === 1 ? "1 documento caduca o vence el preaviso en 30 días" : `${n30} documentos caducan o vence el preaviso en 30 días`); s.type = "button"; s.title = "Ver solo estos documentos";
     s.addEventListener("click", () => { F.estado = F.estado.length ? [] : ["Caduca en 30 días","Preaviso en 30 días"]; C.tab = "todos"; rr(); }); if (F.estado.length) s.classList.add("act"); ctl.append(s); }
   if (F.grupo.length || F.estado.length || C.q){ const cl = el("button","btn small","Quitar filtros"); cl.type = "button"; cl.addEventListener("click", () => { Object.assign(F, { tipo:[], estado:[], grupo:[] }); C.q = ""; rr(); }); ctl.append(cl); }
-  if (ed()){ const up = el("button","btn primary crm-add","＋ Añadir documento"); up.type = "button"; up.addEventListener("click", () => dlgSubir(null)); ctl.append(up); }
+  if (ed()){ const up = el("button","btn primary crm-add","＋ Añadir documento"); up.type = "button"; up.addEventListener("click", () => dlgSubir(null, null, ap.k)); ctl.append(up); }
   box.append(ctl);
 
   if (!D.length){
@@ -134,21 +139,34 @@ export function renderCrmPlantillas(app){
   };
   seccion(ap.k === "todos" ? "Vigentes" : ap.t + " vigentes", vig, "sec|vig|" + ap.k, true);
   if (cad.length) seccion("No vigentes", cad, "sec|cad|" + ap.k, true, "caducados; se guardan como histórico");
-  box.append(el("p","hint","Cada documento está en el apartado de su tipo (las condiciones de los agentes, en «Agentes»). Arriba, los vigentes; abajo, los caducados. Los PDF y los enlaces de SharePoint se pueden ver, descargar o enviar por correo o WhatsApp (con un PDF guardado, desde el móvil o con Chrome / Edge se envía el propio fichero; con un enlace, se envía el enlace); la «i» muestra a quién aplica, la vigencia, quién lo subió y cuándo. Los documentos con renovación tácita no caducan: se avisa 30 días antes de que acabe el plazo de preaviso."));
+  box.append(el("p","hint", (C.apartados ? "Cada documento está en un apartado; con permiso de edición, «＋ Apartado» crea, renombra, ordena o elimina apartados y «Editar» cambia el apartado de un documento." : "Cada documento está en el apartado de su tipo (las condiciones de los agentes, en «Agentes»).") + " Arriba, los vigentes; abajo, los caducados. Los PDF y los enlaces de SharePoint se pueden ver, descargar o enviar por correo o WhatsApp (con un PDF guardado, desde el móvil o con Chrome / Edge se envía el propio fichero; con un enlace, se envía el enlace); la «i» muestra a quién aplica, la vigencia, quién lo subió y cuándo. Los documentos con renovación tácita no caducan: se avisa 30 días antes de que acabe el plazo de preaviso."));
 }
 
 // ---------------- Tarjeta de un documento ----------------
-const APARTADOS = [
-  { k:"todos", t:"Todos" }, { k:"tarifas", t:"Tarifas" }, { k:"condiciones", t:"Condiciones comerciales" }, { k:"rappels", t:"Rappels" },
-  { k:"contratos", t:"Contratos" }, { k:"agentes", t:"Agentes" }, { k:"otros", t:"Otros" },
-];
-const apartadoDe = d => esAgentes(d) ? "agentes" : d.tipo === "Tarifa" ? "tarifas" : /^Condiciones/.test(d.tipo || "") ? "condiciones" : d.tipo === "Rappel" ? "rappels" : d.tipo === "Contrato" ? "contratos" : "otros";
-const apartadoActual = () => APARTADOS.find(a => a.k === C.tab) || APARTADOS[0];
-const COLOR = { tarifas:"#1D3B57", condiciones:"#0F4F49", rappels:"#4A2C73", contratos:"#7A3510", agentes:"#1F4A85", otros:"#33424C" };
+// Apartados: los de comercial.crm_apartados (configurables) o, sin la migración 100, los fijos por tipo de documento
+const FIJOS = [{ k:"tarifas", t:"Tarifas" }, { k:"condiciones", t:"Condiciones comerciales" }, { k:"rappels", t:"Rappels" }, { k:"contratos", t:"Contratos" }, { k:"agentes", t:"Agentes" }, { k:"otros", t:"Otros" }];
+const fijoDe = d => esAgentes(d) ? "agentes" : d.tipo === "Tarifa" ? "tarifas" : /^Condiciones/.test(d.tipo || "") ? "condiciones" : d.tipo === "Rappel" ? "rappels" : d.tipo === "Contrato" ? "contratos" : "otros";
+const aptExiste = id => !!(C.apartados && C.apartados.some(a => a.id === id));
+const apartadoDe = d => C.apartados ? (aptExiste(d.apartado_id) ? String(d.apartado_id) : "sin") : fijoDe(d);
+function listaApartados(conTodos){
+  const L = C.apartados ? C.apartados.map(a => ({ k:String(a.id), t:a.nombre })) : [...FIJOS];
+  if (C.apartados && (C.docs || []).some(d => !aptExiste(d.apartado_id))) L.push({ k:"sin", t:"Sin apartado" });
+  return conTodos ? [{ k:"todos", t:"Todos" }, ...L] : L;
+}
+const apartadoActual = () => listaApartados(true).find(a => a.k === C.tab) || { k:"todos", t:"Todos" };
+// Apartado que se propone para un documento nuevo: el que se está viendo o, si no, el que corresponde a su tipo (por nombre)
+function aptPropuesto(tipo, ambito, tabActual){
+  if (!C.apartados || !C.apartados.length) return null;
+  if (tabActual && aptExiste(+tabActual)) return +tabActual;
+  const nom = (FIJOS.find(x => x.k === fijoDe({ tipo, ambito })) || {}).t;
+  const a = C.apartados.find(x => x.nombre.toLowerCase() === (nom || "").toLowerCase()); return a ? a.id : null;
+}
+const PALETA = ["#1D3B57","#0F4F49","#4A2C73","#7A3510","#1F4A85","#5B4A12","#6B1E3A","#1E5A3A","#33424C"];
+const colorDe = k => { const i = listaApartados(false).findIndex(a => a.k === k); return k === "sin" || i < 0 ? "#33424C" : PALETA[i % PALETA.length]; };
 function tarjeta(d){
   const e = estadoDoc(d), k = apartadoDe(d);
   const c = el("article","crm-card" + (e === "Caducado" ? " cad" : ""));
-  const cov = el("button","crm-cover"); cov.type = "button"; cov.style.setProperty("--c", COLOR[k]); cov.title = esEnlace(d) ? "Abrir el enlace" : "Ver el PDF"; cov.addEventListener("click", () => abrir(d));
+  const cov = el("button","crm-cover"); cov.type = "button"; cov.style.setProperty("--c", colorDe(k)); cov.title = esEnlace(d) ? "Abrir el enlace" : "Ver el PDF"; cov.addEventListener("click", () => abrir(d));
   cov.append(el("span","crm-badge " + (esEnlace(d) ? "lnk" : "pdf"), esEnlace(d) ? "ENLACE" : "PDF"), el("span","crm-cov-tipo", (d.tipo || "Documento").toUpperCase()),
     el("span","crm-cov-tit", d.titulo), el("span","crm-cov-pie", titular(d)));
   const b = el("div","crm-card-body");
@@ -159,13 +177,62 @@ function tarjeta(d){
   const acc = el("div","crm-card-acc"); const bs = botonesDoc(d, true); bs[0].classList.add("primary"); acc.append(...bs);
   b.append(cab, sub, acc); c.append(cov, b); return c;
 }
+// Gestión de apartados: crear, renombrar, ordenar y eliminar (los documentos de un apartado eliminado quedan «Sin apartado»)
+function dlgApartados(){
+  const { dlg, f } = dialogo("dlgCrmApt", "Apartados", "Pestañas de Plantillas comerciales. Cambia el nombre, el orden con las flechas o elimina los que no uses; sus documentos quedan «Sin apartado».");
+  const n = id => (C.docs || []).filter(d => d.apartado_id === id).length;
+  let filas = C.apartados.map(a => ({ id:a.id, nombre:a.nombre, orig:a.nombre, ordenOrig:a.orden }));
+  const borrados = [];
+  const lista = el("div","crm-aptlista"); f.append(lista);
+  const pinta = enfocar => {
+    lista.textContent = "";
+    filas.forEach((r, i) => {
+      const row = el("div","crm-aptrow");
+      const inp = el("input"); inp.value = r.nombre; inp.placeholder = "Nombre del apartado"; inp.maxLength = 60; inp.addEventListener("input", () => { r.nombre = inp.value; });
+      const up = el("button","btn small","↑"), dn = el("button","btn small","↓"), del = el("button","btn small danger","Eliminar"); up.type = dn.type = del.type = "button";
+      up.title = "Subir"; dn.title = "Bajar"; up.disabled = i === 0; dn.disabled = i === filas.length - 1;
+      up.addEventListener("click", () => { [filas[i - 1], filas[i]] = [filas[i], filas[i - 1]]; pinta(); });
+      dn.addEventListener("click", () => { [filas[i + 1], filas[i]] = [filas[i], filas[i + 1]]; pinta(); });
+      del.addEventListener("click", () => { const k = r.id ? n(r.id) : 0;
+        if (k && !confirm(`«${r.orig}» tiene ${k} documento${k === 1 ? "" : "s"}: quedarán «Sin apartado» (no se borran). ¿Eliminar el apartado?`)) return;
+        if (r.id) borrados.push(r); filas.splice(i, 1); pinta(); });
+      row.append(inp, el("small",null, r.id ? `${n(r.id)} doc.` : "nuevo"), up, dn, del); lista.append(row);
+      if (enfocar && i === filas.length - 1) setTimeout(() => inp.focus(), 0);
+    });
+  };
+  const add = el("button","btn small","＋ Añadir apartado"); add.type = "button"; add.addEventListener("click", () => { filas.push({ id:null, nombre:"", orig:"" }); pinta(true); });
+  f.append(add);
+  const err = el("span","err"); f.append(err);
+  const ok = botones(f, dlg, "Guardar");
+  f.addEventListener("submit", async ev => {
+    ev.preventDefault(); err.textContent = "";
+    const noms = filas.map(r => r.nombre.trim());
+    if (noms.some(x => !x)){ err.textContent = "Todos los apartados necesitan un nombre."; return; }
+    const rep = noms.find((x, i) => noms.findIndex(y => y.toLowerCase() === x.toLowerCase()) !== i); if (rep){ err.textContent = `El apartado «${rep}» está repetido.`; return; }
+    ok.disabled = true;
+    try{
+      for (const r of borrados){ const q = await cm().from("crm_apartados").delete().eq("id", r.id); if (q.error) throw q.error; }
+      // Primero se quitan los nombres para que renombrar A↔B no choque con el índice único
+      const cambian = filas.filter((r, i) => r.id && (r.nombre.trim() !== r.orig || r.ordenOrig !== (i + 1) * 10));
+      for (const r of cambian.filter(r => r.nombre.trim() !== r.orig)){ const q = await cm().from("crm_apartados").update({ nombre:`__${r.id}__` }).eq("id", r.id); if (q.error) throw q.error; }
+      for (const [i, r] of filas.entries()){
+        if (r.id && cambian.includes(r)){ const q = await cm().from("crm_apartados").update({ nombre:r.nombre.trim(), orden:(i + 1) * 10 }).eq("id", r.id); if (q.error) throw q.error; }
+        if (!r.id){ const q = await cm().from("crm_apartados").insert({ nombre:r.nombre.trim(), orden:(i + 1) * 10 }); if (q.error) throw q.error; }
+      }
+    } catch(e2){ console.error(e2); ok.disabled = false; err.textContent = "No se ha podido guardar: " + (e2.message || e2); recargar(); return; }
+    dlg.close(); toast("Apartados guardados"); recargar();
+  });
+  pinta(!filas.length); if (!filas.length) add.click();
+  dlg.showModal();
+}
+
 // Información adicional: a quién aplica, vigencia, alta, quién lo subió… (y Editar con permiso)
 function dlgInfo(d){
   const { dlg, f } = dialogo("dlgCrmInfo", d.titulo, null);
   const e = estadoDoc(d), info = d.ambito === "cliente" ? (cli(d.cliente_cod) || {}) : {};
   const filas = [
     ["Aplica a", esTodos(d) ? "Todos los clientes" : esAgentes(d) ? (d.agente ? "Agente " + d.agente : "Todos los agentes") : esGrupo(d) ? `Grupo ${d.grupo}${C.grupos && C.grupos.get(d.grupo) ? " (" + C.grupos.get(d.grupo) + " clientes en AX)" : ""}` : `${nombreCli(d)} · ${d.cliente_cod}${info.grupo ? " · grupo " + info.grupo : ""}`],
-    ["Tipo", d.tipo], ["Estado", e], ["Vigencia", txtVigencia(d) || "Sin fechas"], ["Fecha de firma", fec(d.fecha_firma) || "—"],
+    ...(C.apartados ? [["Apartado", (listaApartados(false).find(a => a.k === apartadoDe(d)) || {}).t || "Sin apartado"]] : []), ["Tipo", d.tipo], ["Estado", e], ["Vigencia", txtVigencia(d) || "Sin fechas"], ["Fecha de firma", fec(d.fecha_firma) || "—"],
     ["Renovación", d.renovacion_tacita ? `Tácita cada año${d.preaviso_dias ? ", preaviso de " + d.preaviso_dias + " días" : ""}` : "No"],
     ["Documento", esEnlace(d) ? "Enlace de SharePoint / OneDrive" : `PDF · ${d.archivo_nombre || ""} · ${mb(d.tamano)}`],
     ["Alta", `${fec((d.creado_en || "").slice(0,10))}${d.subido_por_nombre ? " · " + d.subido_por_nombre : ""}`],
@@ -275,16 +342,27 @@ function camposDoc(f, d){
   const pre = el("input"); pre.type = "number"; pre.min = "0"; pre.max = "365"; pre.step = "1"; pre.id = "crmPre"; pre.value = d.preaviso_dias ?? ""; pre.placeholder = "p. ej. 30";
   const preW = campo("Preaviso para no renovar (días)", pre, "Se avisa 30 días antes de que acabe el plazo.");
   const notas = el("textarea"); notas.id = "crmNotas"; notas.rows = 2; notas.value = d.notas || ""; notas.placeholder = "Opcional: resumen de condiciones, quién lo firmó…";
+  // Apartado (si existen los apartados configurables): se propone según el tipo hasta que se elige a mano
+  let apt = null, aptTocado = !!d.apartado_id;
+  if (C.apartados){ apt = el("select"); apt.id = "crmApt"; apt.append(new Option("Sin apartado", "")); for (const a of C.apartados) apt.append(new Option(a.nombre, String(a.id)));
+    const ini = aptExiste(d.apartado_id) ? d.apartado_id : aptPropuesto(d.tipo || "Condiciones pactadas", d.ambito, d._tab); apt.value = ini ? String(ini) : "";
+    if (d._tab && aptExiste(+d._tab)) aptTocado = true;
+    apt.addEventListener("change", () => { aptTocado = true; }); }
+  let ambActual = d.ambito;
+  const sincApt = ambito => { if (ambito) ambActual = ambito; if (apt && !aptTocado){ const p2 = aptPropuesto(tipo.value, ambActual, null); apt.value = p2 ? String(p2) : ""; } };
+  tipo.addEventListener("change", () => sincApt());
+  if (apt) f.append(campo("Apartado", apt, "Pestaña de Plantillas comerciales donde se verá el documento."));
   const f2a = el("div","f2"); f2a.append(campo("Tipo de documento", tipo), campo("Fecha de firma", firma));
   const f2b = el("div","f2"); f2b.append(campo("Vigente desde", desde), campo("Vigente hasta", hasta, "Vacío = no caduca."));
   const sinc = () => { preW.hidden = !tac.checked; };
   tac.addEventListener("change", sinc); sinc();
   f.append(f2a, campo("Título", tit), f2b, lt, preW, campo("Notas", notas));
-  return { tipo, tit, firma, desde, hasta, tac, pre, notas };
+  return { tipo, tit, firma, desde, hasta, tac, pre, notas, apt, sincApt };
 }
 function datosDoc(c){
   return { tipo:c.tipo.value, fecha_firma:c.firma.value || null, vigente_desde:c.desde.value || null, vigente_hasta:c.hasta.value || null,
-    renovacion_tacita:c.tac.checked, preaviso_dias:c.tac.checked && c.pre.value !== "" ? Math.round(+c.pre.value) : null, notas:c.notas.value.trim() || null };
+    renovacion_tacita:c.tac.checked, preaviso_dias:c.tac.checked && c.pre.value !== "" ? Math.round(+c.pre.value) : null, notas:c.notas.value.trim() || null,
+    ...(c.apt ? { apartado_id:c.apt.value ? +c.apt.value : null } : {}) };
 }
 function validarDoc(c, err){
   if (c.desde.value && c.hasta.value && c.hasta.value < c.desde.value){ err.textContent = "La fecha de fin no puede ser anterior a la de inicio."; c.hasta.focus(); return false; }
@@ -302,7 +380,7 @@ async function subirFichero(path, fi){
 
 // fijo: { ambito:"grupo", grupo }, { ambito:"cliente", cod }, { ambito:"general" } o { ambito:"agentes", agente } cuando se sube desde la fila de un grupo, cliente, todos o agentes
 // alTerminar: función a la que llamar al subir (desde la ficha del cliente); si no, se recarga esta pantalla
-function dlgSubir(fijo, alTerminar){
+function dlgSubir(fijo, alTerminar, tabActual){
   const { dlg, f } = dialogo("dlgCrmSubir", "Añadir documento", fijo ? null : "Indica a quién aplica y sube uno o varios PDF (máximo " + MAX_MB + " MB cada uno) o pega el enlace de SharePoint / OneDrive.");
   let ambito = fijo ? fijo.ambito : "grupo";
   // Con quién está firmado: grupo (central de compras), cliente o condiciones generales de agentes
@@ -344,9 +422,9 @@ function dlgSubir(fijo, alTerminar){
   const aW = campo("Agente (opcional)", aIn); aW.append(dlA, aInfo);
   const pintaAmb = () => { bG.setAttribute("aria-pressed", String(ambito === "grupo")); bC.setAttribute("aria-pressed", String(ambito === "cliente")); bA.setAttribute("aria-pressed", String(ambito === "agentes")); bT.setAttribute("aria-pressed", String(ambito === "general"));
     gW.hidden = ambito !== "grupo"; cW.hidden = ambito !== "cliente"; aW.hidden = ambito !== "agentes"; };
-  bG.addEventListener("click", () => { ambito = "grupo"; pintaAmb(); gIn.focus(); }); bC.addEventListener("click", () => { ambito = "cliente"; pintaAmb(); cIn.focus(); });
-  bA.addEventListener("click", () => { ambito = "agentes"; pintaAmb(); if (c.tipo.value === "Condiciones pactadas") c.tipo.value = "Condiciones generales"; aIn.focus(); });
-  bT.addEventListener("click", () => { ambito = "general"; pintaAmb(); });
+  bG.addEventListener("click", () => { ambito = "grupo"; pintaAmb(); c.sincApt(ambito); gIn.focus(); }); bC.addEventListener("click", () => { ambito = "cliente"; pintaAmb(); c.sincApt(ambito); cIn.focus(); });
+  bA.addEventListener("click", () => { ambito = "agentes"; pintaAmb(); if (c.tipo.value === "Condiciones pactadas") c.tipo.value = "Condiciones generales"; c.sincApt(ambito); aIn.focus(); });
+  bT.addEventListener("click", () => { ambito = "general"; pintaAmb(); c.sincApt(ambito); });
   f.append(segW, gW, cW, aW); pintaAmb(); pintaA();
   // Origen: fichero PDF o enlace de SharePoint / OneDrive
   let origen = "pdf";
@@ -360,7 +438,7 @@ function dlgSubir(fijo, alTerminar){
   const pintaOr = () => { bP.setAttribute("aria-pressed", String(origen === "pdf")); bL.setAttribute("aria-pressed", String(origen === "enlace")); fiW.hidden = origen !== "pdf"; urlW.hidden = origen !== "enlace"; };
   bP.addEventListener("click", () => { origen = "pdf"; pintaOr(); fi.focus(); }); bL.addEventListener("click", () => { origen = "enlace"; pintaOr(); c.tit.disabled = false; url.focus(); });
   f.append(soW, fiW, urlW); pintaOr();
-  const c = camposDoc(f, fijo && fijo.ambito === "agentes" ? { tipo:"Condiciones generales" } : {});
+  const c = camposDoc(f, { ...(fijo && fijo.ambito === "agentes" ? { tipo:"Condiciones generales" } : {}), ambito:fijo ? fijo.ambito : "grupo", _tab:tabActual && tabActual !== "todos" ? tabActual : null });
   fi.addEventListener("change", () => { const n = fi.files.length; c.tit.disabled = n > 1; if (n === 1 && !c.tit.value) c.tit.value = sinExt(fi.files[0].name); if (n > 1) c.tit.value = ""; c.tit.placeholder = n > 1 ? `${n} ficheros: se usa el nombre de cada uno` : "Ej.: Acuerdo comercial 2026"; });
   const err = el("span","err"); f.append(err);
   const ok = botones(f, dlg, "Subir");
