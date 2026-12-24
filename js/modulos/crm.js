@@ -19,7 +19,7 @@ const fec = k => k ? `${k.slice(8,10)}/${k.slice(5,7)}/${k.slice(0,4)}` : "";
 const mb = b => b == null ? "" : b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1).replace(".", ",") + " MB";
 const SIN = "(sin grupo)";
 
-const C = { docs:null, clientes:null, grupos:null, loading:false, q:"", tog:new Map(), todo:null, f:{ tipo:[], estado:[], grupo:[] } };
+const C = { docs:null, clientes:null, grupos:null, loading:false, q:"", tab:"todos", tog:new Map(), todo:null, f:{ tipo:[], estado:[], grupo:[] } };
 
 // ---------------- Vigencia ----------------
 const sumaDias = (k, n) => { const d = new Date(Date.UTC(+k.slice(0,4), +k.slice(5,7) - 1, +k.slice(8,10) + n)); return d.toISOString().slice(0,10); };
@@ -90,112 +90,151 @@ export function renderCrmPlantillas(app){
   if (!C.docs){ if (!C.loading) cargar(); box.append(el("div","card empty","Cargando documentos…")); return; }
   const rr = () => render(), F = C.f;
 
-  // KPIs (sobre todos los documentos)
-  const D = C.docs, est = D.map(estadoDoc);
-  const nCad = est.filter(e => e === "Caducado").length, n30 = est.filter(e => e === "Caduca en 30 días" || e === "Preaviso en 30 días").length;
-  const nG = new Set(D.filter(esGrupo).map(clave)).size, nC = new Set(D.filter(d => d.ambito === "cliente").map(clave)).size, nA = D.filter(esAgentes).length, nT = D.filter(esTodos).length;
-  const k = el("div","kpis"); const kp = (t, v, s, cl, filtro) => { const d = el("div","kpi"+(cl ? " "+cl : "")); d.append(el("small",null,t), el("b",null,v)); if (s) d.append(el("span","delta",s));
-    if (filtro){ d.classList.add("kclick"); d.title = "Ver solo estos documentos"; d.addEventListener("click", () => { const igual = F.estado.length === filtro.length && filtro.every(x => F.estado.includes(x)); F.estado = igual ? [] : [...filtro]; C.todo = true; rr(); }); } return d; };
-  k.append(kp("Documentos", String(D.length), mb(D.reduce((s, x) => s + (+x.tamano || 0), 0)) + ((n) => n ? ` · ${n} enlaces` : "")(D.filter(esEnlace).length)),
-    kp("Grupos y clientes con acuerdos", String(nG + nC), `${nG} grupos · ${nC} clientes` + (nT ? ` · ${nT} para todos` : "") + (nA ? ` · ${nA} de agentes` : "")),
-    kp("Avisos en 30 días", String(n30), n30 ? "caducan o vence el preaviso · pulsa para verlos" : "ninguno", n30 ? "warn" : "", n30 ? ["Caduca en 30 días","Preaviso en 30 días"] : null),
-    kp("Caducados", String(nCad), nCad ? "pulsa para verlos" : "ninguno", nCad ? "bad" : "", nCad ? ["Caducado"] : null));
-  box.append(k);
+  // Apartados por tipo de documento (cada documento va a uno; «Todos» los muestra todos)
+  const D = C.docs, ap = apartadoActual();
+  const cuenta = k => k === "todos" ? D.length : D.filter(d => apartadoDe(d) === k).length;
+  const tabs = el("div","seg crm-tabs");
+  for (const a of APARTADOS){ const n = cuenta(a.k); const b = el("button",null, a.t + (n ? ` (${n})` : "")); b.type = "button"; b.setAttribute("aria-pressed", String(a.k === ap.k)); if (!n && a.k !== "todos") b.classList.add("crm-tab0");
+    b.addEventListener("click", () => { C.tab = a.k; rr(); }); tabs.append(b); }
+  box.append(tabs);
 
-  // Controles
-  const ctl = el("div","ctrl");
-  if (ed()){ const up = el("button","btn primary","＋ Añadir documento"); up.type = "button"; up.addEventListener("click", () => dlgSubir(null)); ctl.append(up); }
-  const qd = el("div","fld"); const q = el("input"); q.type = "search"; q.placeholder = "Grupo, cliente, agente, código, título o fichero"; q.value = C.q; q.dataset.k = "crm-q";
-  q.addEventListener("input", () => { C.q = q.value; C.todo = C.q ? true : C.todo; rr(); }); qd.append(el("span",null,"Buscar"), q); ctl.append(qd);
-  const opts = vals => vals.map(v => ({ v, l:v }));
-  const tiposUsados = [...new Set([...TIPOS_DOC, ...D.map(x => x.tipo)])];
-  const grupos = [...new Set(D.map(grupoDoc))].sort((a, b) => a === TODOS ? -1 : b === TODOS ? 1 : a === AGENTES ? -1 : b === AGENTES ? 1 : a === SIN ? 1 : b === SIN ? -1 : a.localeCompare(b, "es"));
-  ctl.append(ddMulti(ctx.ui, "crm-tipo", "Tipo", opts(tiposUsados), F.tipo, v => { F.tipo = v; rr(); }, rr),
-    ddMulti(ctx.ui, "crm-est", "Vigencia", opts(ESTADOS), F.estado, v => { F.estado = v; rr(); }, rr),
-    ddMulti(ctx.ui, "crm-grp", "Grupo", opts(grupos), F.grupo, v => { F.grupo = v; rr(); }, rr));
-  if (F.tipo.length || F.estado.length || F.grupo.length || C.q){ const cl = el("button","btn small","Quitar filtros"); cl.type = "button"; cl.addEventListener("click", () => { Object.assign(F, { tipo:[], estado:[], grupo:[] }); C.q = ""; C.todo = null; rr(); }); ctl.append(cl); }
+  // Controles: buscar, a quién aplica, avisos y añadir
+  const ctl = el("div","ctrl crm-ctl");
+  const qd = el("div","fld"); const q = el("input"); q.type = "search"; q.placeholder = "Título, cliente, grupo, agente o código"; q.value = C.q; q.dataset.k = "crm-q";
+  q.addEventListener("input", () => { C.q = q.value; rr(); }); qd.append(el("span",null,"Buscar"), q); ctl.append(qd);
+  const aplica = [...new Set(D.map(grupoDoc))].sort((a, b) => a === TODOS ? -1 : b === TODOS ? 1 : a === AGENTES ? -1 : b === AGENTES ? 1 : a === SIN ? 1 : b === SIN ? -1 : a.localeCompare(b, "es"));
+  ctl.append(ddMulti(ctx.ui, "crm-grp", "Aplica a", aplica.map(v => ({ v, l:v })), F.grupo, v => { F.grupo = v; rr(); }, rr));
+  const est = D.map(estadoDoc), n30 = est.filter(e => e === "Caduca en 30 días" || e === "Preaviso en 30 días").length;
+  if (n30){ const s = el("button","tag warn crm-aviso", n30 === 1 ? "1 documento caduca o vence el preaviso en 30 días" : `${n30} documentos caducan o vence el preaviso en 30 días`); s.type = "button"; s.title = "Ver solo estos documentos";
+    s.addEventListener("click", () => { F.estado = F.estado.length ? [] : ["Caduca en 30 días","Preaviso en 30 días"]; C.tab = "todos"; rr(); }); if (F.estado.length) s.classList.add("act"); ctl.append(s); }
+  if (F.grupo.length || F.estado.length || C.q){ const cl = el("button","btn small","Quitar filtros"); cl.type = "button"; cl.addEventListener("click", () => { Object.assign(F, { tipo:[], estado:[], grupo:[] }); C.q = ""; rr(); }); ctl.append(cl); }
+  if (ed()){ const up = el("button","btn primary crm-add","＋ Añadir documento"); up.type = "button"; up.addEventListener("click", () => dlgSubir(null)); ctl.append(up); }
   box.append(ctl);
-
-  // Filtrado (el filtro Grupo incluye los acuerdos del grupo y los de sus clientes)
-  const qq = C.q.trim().toLowerCase();
-  const L = D.filter(d => (!F.tipo.length || F.tipo.includes(d.tipo)) && (!F.estado.length || F.estado.includes(estadoDoc(d))) && (!F.grupo.length || F.grupo.includes(grupoDoc(d)))
-    && (!qq || [d.cliente_cod, d.grupo, d.agente, esTodos(d) ? "todos general" : esAgentes(d) ? "agentes " + titular(d) : esGrupo(d) ? "" : nombreCli(d), grupoDoc(d), d.titulo, d.archivo_nombre, d.notas].join(" ").toLowerCase().includes(qq)));
-  const porT = new Map(); for (const d of L){ const kk = clave(d); if (!porT.has(kk)) porT.set(kk, []); porT.get(kk).push(d); }
-  // primero las condiciones de agentes (las generales antes), después los grupos y por último los clientes, cada uno por orden alfabético
-  const ORD = { T:0, A:1, G:2, C:3 };
-  const claves = [...porT.keys()].sort((a, b) => ORD[a[0]] - ORD[b[0]] || (a === "A|" ? -1 : b === "A|" ? 1 : 0) || titular(porT.get(a)[0]).localeCompare(titular(porT.get(b)[0]), "es"));
-  const gruposConDoc = new Set(D.filter(esGrupo).map(d => d.grupo));
 
   if (!D.length){
     const c = el("div","card empty"); c.append(el("p",null,"Todavía no hay documentos."));
     if (ed()) c.append(el("p","hint","Pulsa «＋ Añadir documento», indica a quién aplica (un grupo, un cliente, todos los clientes o los agentes) y elige el PDF o pega el enlace de SharePoint."));
     box.append(c); return;
   }
-  // Plegar / desplegar todo
-  const bar = el("div","crm-bar"); bar.append(el("span","hint",`${L.length} documentos de ${claves.length} grupos, clientes y agentes`));
-  const ab = el("button","btn small","Desplegar todo"), pl = el("button","btn small","Agrupar todo"); ab.type = pl.type = "button";
-  ab.addEventListener("click", () => { C.todo = true; C.tog.clear(); rr(); }); pl.addEventListener("click", () => { C.todo = false; C.tog.clear(); rr(); });
-  bar.append(ab, pl); box.append(bar);
+  // Filtrado y orden: primero los de todos los clientes, después agentes, grupos y clientes; dentro, por título
+  const qq = C.q.trim().toLowerCase();
+  const ORD = { T:0, A:1, G:2, C:3 };
+  const L = D.filter(d => (ap.k === "todos" || apartadoDe(d) === ap.k) && (!F.estado.length || F.estado.includes(estadoDoc(d))) && (!F.grupo.length || F.grupo.includes(grupoDoc(d)))
+    && (!qq || [d.cliente_cod, d.grupo, d.agente, titular(d), grupoDoc(d), d.titulo, d.tipo, d.archivo_nombre, d.notas].join(" ").toLowerCase().includes(qq)))
+    .sort((a, b) => ORD[clave(a)[0]] - ORD[clave(b)[0]] || titular(a).localeCompare(titular(b), "es") || a.titulo.localeCompare(b.titulo, "es"));
+  const vig = L.filter(d => estadoDoc(d) !== "Caducado"), cad = L.filter(d => estadoDoc(d) === "Caducado");
+  const seccion = (titulo, docs, clave, abiertoDef, nota) => {
+    const open = C.tog.has(clave) ? C.tog.get(clave) : abiertoDef;
+    const h = el("button","crm-sec" + (open ? " open" : "")); h.type = "button"; h.title = open ? "Plegar" : "Desplegar";
+    h.append(el("span","chev", open ? "▾" : "▸"), el("b",null,titulo), el("small",null, ` ${docs.length} documento${docs.length === 1 ? "" : "s"}${nota ? " · " + nota : ""}`));
+    h.addEventListener("click", () => { C.tog.set(clave, !open); rr(); }); box.append(h);
+    if (!open) return;
+    if (!docs.length){ box.append(el("p","hint crm-vacio","Ninguno.")); return; }
+    const g = el("div","crm-grid"); for (const d of docs) g.append(tarjeta(d)); box.append(g);
+  };
+  seccion(ap.k === "todos" ? "Vigentes" : ap.t + " vigentes", vig, "sec|vig|" + ap.k, true);
+  if (cad.length) seccion("No vigentes", cad, "sec|cad|" + ap.k, true, "caducados; se guardan como histórico");
+  box.append(el("p","hint","Cada documento está en el apartado de su tipo (las condiciones de los agentes, en «Agentes»). Arriba, los vigentes; abajo, los caducados. Los PDF y los enlaces de SharePoint se pueden ver, descargar o enviar por correo o WhatsApp (con un PDF guardado, desde el móvil o con Chrome / Edge se envía el propio fichero; con un enlace, se envía el enlace); la «i» muestra a quién aplica, la vigencia, quién lo subió y cuándo. Los documentos con renovación tácita no caducan: se avisa 30 días antes de que acabe el plazo de preaviso."));
+}
 
-  const w = el("div","tblwrap"); const t = el("table","tbl crm-tbl");
-  const th = el("thead"), hr = el("tr");
-  for (const [h, c] of [["Grupo, cliente o agentes / documento","l"],["Tipo","l"],["Vigencia","l"],["Estado","l"],["Subido","l"],["Tamaño","n"],["",""]]) hr.append(el("th", c, h));
-  th.append(hr); t.append(th);
-  const tb = el("tbody");
-  const abierto = kk => C.tog.has(kk) ? C.tog.get(kk) : (C.todo != null ? C.todo : claves.length <= 8);
-  for (const kk of claves){
-    const ds = porT.get(kk), d0 = ds[0], open = abierto(kk), g = esGrupo(d0), ag = esAgentes(d0), tt = esTodos(d0), info = g || ag || tt ? {} : (cli(d0.cliente_cod) || {});
-    const avisos = ds.map(estadoDoc);
-    const tr = el("tr","crm-cli" + (g || ag || tt ? " crm-grp" : "") + (open ? " open" : "")); tr.title = open ? "Agrupar" : "Ver sus documentos";
-    tr.addEventListener("click", () => { C.tog.set(kk, !open); rr(); });
-    const td = el("td","l"); td.colSpan = 6;
-    td.append(el("span","chev", open ? "▾" : "▸"));
-    if (tt){ td.append(el("span","tag mod","general"), " ", el("b",null, TODOS), el("small",null, ` · tarifas y condiciones que aplican a todos · ${ds.length} doc.`)); }
-    else if (ag){ td.append(el("span","tag mod","agentes"), " ", el("b",null, titular(d0)), el("small",null, ` · ${d0.agente ? "solo este agente" : "aplican a todos los agentes"} · ${ds.length} doc.`)); }
-    else if (g){ td.append(el("span","tag mod","grupo"), " ", el("b",null, d0.grupo), el("small",null, ` · ${((n) => n ? n + (n === 1 ? " cliente" : " clientes") + " en AX" : "sin clientes en AX")(C.grupos.get(d0.grupo))} · ${ds.length} doc.`)); }
-    else { td.append(el("b",null, nombreCli(d0)), el("small",null, ` ${d0.cliente_cod}${info.grupo ? " · grupo " + info.grupo : ""}${info.agente ? " · " + info.agente : ""} · ${ds.length} doc.`));
-      if (info.grupo && gruposConDoc.has(info.grupo)){ const s = el("span","tag neutral","＋ acuerdo del grupo"); s.title = `El grupo ${info.grupo} tiene acuerdos firmados que también aplican a este cliente`; td.append(" ", s); } }
-    if (avisos.includes("Caducado")){ td.append(" "); td.append(el("span","tag bad","caducado")); }
-    else if (avisos.includes("Caduca en 30 días") || avisos.includes("Preaviso en 30 días")){ td.append(" "); td.append(el("span","tag warn", avisos.includes("Preaviso en 30 días") ? "preaviso próximo" : "caduca pronto")); }
-    const ta = el("td","r");
-    if (ed()){ const b = el("button","btn small","＋ Documento"); b.type = "button"; b.title = tt ? "Añadir otro documento para todos los clientes" : ag ? "Subir otro documento de estas condiciones" : g ? "Subir otro documento de este grupo" : "Subir otro documento de este cliente";
-      b.addEventListener("click", e => { e.stopPropagation(); dlgSubir(tt ? { ambito:"general" } : ag ? { ambito:"agentes", agente:d0.agente || "" } : g ? { ambito:"grupo", grupo:d0.grupo } : { ambito:"cliente", cod:d0.cliente_cod }); }); ta.append(b); }
-    tr.append(td, ta); tb.append(tr);
-    if (!open) continue;
-    for (const d of ds){
-      const e = estadoDoc(d), r = el("tr","crm-doc");
-      const t1 = el("td","l"); const lk = el("button","lnk", d.titulo); lk.type = "button"; lk.title = esEnlace(d) ? "Abrir el enlace" : "Abrir el PDF"; lk.addEventListener("click", () => abrir(d)); t1.append(lk);
-      if (esEnlace(d)) t1.append(" ", el("span","tag neutral","enlace"));
-      const extra = [d.fecha_firma && "firmado el " + fec(d.fecha_firma), d.notas].filter(Boolean).join(" · ");
-      if (extra){ t1.append(el("br")); t1.append(el("small",null,extra)); }
-      const tE = el("td","l"); tE.append(el("span","tag " + claseEstado(e), e));
-      const sub = el("td","l", fec(d.creado_en.slice(0,10))); if (d.subido_por_nombre){ sub.append(el("br")); sub.append(el("small",null,d.subido_por_nombre)); }
-      const acc = el("td","r crm-acc");
-      acc.append(...botonesDoc(d));
-      if (ed()){ const edb = el("button","btn small","Editar"); edb.type = "button"; edb.addEventListener("click", () => dlgEditar(d)); acc.append(edb); }
-      r.append(t1, el("td","l", d.tipo), el("td","l crm-vig", txtVigencia(d)), tE, sub, el("td","n", esEnlace(d) ? "enlace" : mb(d.tamano)), acc);
-      tb.append(r);
-    }
-  }
-  if (!claves.length){ const r = el("tr"); const c = el("td","empty","No hay documentos con estos filtros."); c.colSpan = 7; r.append(c); tb.append(r); }
-  t.append(tb); w.append(t); box.append(w);
-  box.append(el("p","hint","Arriba, los documentos que aplican a todos los clientes (como la tarifa general) y las condiciones generales de los agentes (para todos o para un agente concreto). Después, los acuerdos firmados con un grupo (central de compras, SHOPGROUPID de AX), que aplican a todos sus clientes, y por último los firmados con un cliente concreto. Pulsa una fila para ver o agrupar sus documentos. Con renovación tácita el acuerdo no caduca: se avisa 30 días antes de que acabe el plazo de preaviso para no renovarlo o renegociarlo."));
+// ---------------- Tarjeta de un documento ----------------
+const APARTADOS = [
+  { k:"todos", t:"Todos" }, { k:"tarifas", t:"Tarifas" }, { k:"condiciones", t:"Condiciones comerciales" }, { k:"rappels", t:"Rappels" },
+  { k:"contratos", t:"Contratos" }, { k:"agentes", t:"Agentes" }, { k:"otros", t:"Otros" },
+];
+const apartadoDe = d => esAgentes(d) ? "agentes" : d.tipo === "Tarifa" ? "tarifas" : /^Condiciones/.test(d.tipo || "") ? "condiciones" : d.tipo === "Rappel" ? "rappels" : d.tipo === "Contrato" ? "contratos" : "otros";
+const apartadoActual = () => APARTADOS.find(a => a.k === C.tab) || APARTADOS[0];
+const COLOR = { tarifas:"#1D3B57", condiciones:"#0F4F49", rappels:"#4A2C73", contratos:"#7A3510", agentes:"#1F4A85", otros:"#33424C" };
+function tarjeta(d){
+  const e = estadoDoc(d), k = apartadoDe(d);
+  const c = el("article","crm-card" + (e === "Caducado" ? " cad" : ""));
+  const cov = el("button","crm-cover"); cov.type = "button"; cov.style.setProperty("--c", COLOR[k]); cov.title = esEnlace(d) ? "Abrir el enlace" : "Ver el PDF"; cov.addEventListener("click", () => abrir(d));
+  cov.append(el("span","crm-badge " + (esEnlace(d) ? "lnk" : "pdf"), esEnlace(d) ? "ENLACE" : "PDF"), el("span","crm-cov-tipo", (d.tipo || "Documento").toUpperCase()),
+    el("span","crm-cov-tit", d.titulo), el("span","crm-cov-pie", titular(d)));
+  const b = el("div","crm-card-body");
+  const cab = el("div","crm-card-cab"); cab.append(el("b",null,d.titulo));
+  const inf = el("button","crm-info","i"); inf.type = "button"; inf.title = "Información del documento"; inf.setAttribute("aria-label","Información del documento"); inf.addEventListener("click", () => dlgInfo(d)); cab.append(inf);
+  const sub = el("div","crm-card-sub"); const vg = txtVigencia(d); if (vg) sub.append(el("span",null, vg));
+  if (["Caducado","Caduca en 30 días","Preaviso en 30 días"].includes(e)) sub.append(el("span","tag " + claseEstado(e), e));
+  const acc = el("div","crm-card-acc"); const bs = botonesDoc(d, true); bs[0].classList.add("primary"); acc.append(...bs);
+  b.append(cab, sub, acc); c.append(cov, b); return c;
+}
+// Información adicional: a quién aplica, vigencia, alta, quién lo subió… (y Editar con permiso)
+function dlgInfo(d){
+  const { dlg, f } = dialogo("dlgCrmInfo", d.titulo, null);
+  const e = estadoDoc(d), info = d.ambito === "cliente" ? (cli(d.cliente_cod) || {}) : {};
+  const filas = [
+    ["Aplica a", esTodos(d) ? "Todos los clientes" : esAgentes(d) ? (d.agente ? "Agente " + d.agente : "Todos los agentes") : esGrupo(d) ? `Grupo ${d.grupo}${C.grupos && C.grupos.get(d.grupo) ? " (" + C.grupos.get(d.grupo) + " clientes en AX)" : ""}` : `${nombreCli(d)} · ${d.cliente_cod}${info.grupo ? " · grupo " + info.grupo : ""}`],
+    ["Tipo", d.tipo], ["Estado", e], ["Vigencia", txtVigencia(d) || "Sin fechas"], ["Fecha de firma", fec(d.fecha_firma) || "—"],
+    ["Renovación", d.renovacion_tacita ? `Tácita cada año${d.preaviso_dias ? ", preaviso de " + d.preaviso_dias + " días" : ""}` : "No"],
+    ["Documento", esEnlace(d) ? "Enlace de SharePoint / OneDrive" : `PDF · ${d.archivo_nombre || ""} · ${mb(d.tamano)}`],
+    ["Alta", `${fec((d.creado_en || "").slice(0,10))}${d.subido_por_nombre ? " · " + d.subido_por_nombre : ""}`],
+    ["Última modificación", fec((d.actualizado_en || "").slice(0,10)) || "—"],
+    ["Notas", d.notas || "—"],
+  ];
+  const t = el("table","tbl crm-infotbl"); const tb = el("tbody");
+  for (const [k, v] of filas){ const tr = el("tr"); tr.append(el("th","l",k), el("td","l", v || "—")); tb.append(tr); }
+  t.append(tb); f.append(t);
+  const a = el("div","actions");
+  if (esEnlace(d)){ const cp = el("button","btn","Copiar enlace"); cp.type = "button"; cp.addEventListener("click", () => copiarEnlace(d)); a.append(cp); }
+  if (ed()){ const edb = el("button","btn","Editar"); edb.type = "button"; edb.addEventListener("click", () => { dlg.close(); dlgEditar(d); }); a.append(edb); }
+  const cn = el("button","btn primary","Cerrar"); cn.type = "button"; cn.addEventListener("click", () => dlg.close()); a.append(cn); f.append(a);
+  dlg.showModal(); cn.focus();
 }
 
 // ---------------- Ver, descargar y enviar ----------------
-// PDF subidos: enlace temporal de 5 minutos. Enlaces de SharePoint / OneDrive: se abren tal cual y se pueden copiar o enviar por correo.
-function botonesDoc(d){
-  const b = (t, fn, tip) => { const x = el("button","btn small",t); x.type = "button"; if (tip) x.title = tip; x.addEventListener("click", ev => { ev.stopPropagation(); fn(); }); return x; };
-  if (!esEnlace(d)) return [b("Ver", () => abrir(d)), b("Descargar", () => descargar(d))];
-  return [b("Abrir", () => abrir(d), "Abrir en SharePoint / OneDrive"), b("Copiar enlace", () => copiarEnlace(d), "Copiar el enlace para pegarlo en un correo o mensaje"), b("Enviar", () => enviarEnlace(d), "Preparar un correo con el enlace")];
+// PDF subidos: se abren y descargan con un enlace temporal de 5 minutos; para enviarlos se genera un enlace de 7 días.
+// Enlaces de SharePoint / OneDrive: se abren y se envían tal cual (siempre la última versión del fichero).
+const DIAS_ENVIO = 7;
+function botonesDoc(d, grande){
+  const b = (t, fn, tip) => { const x = el("button","btn" + (grande ? "" : " small"), t); x.type = "button"; if (tip) x.title = tip; x.addEventListener("click", ev => { ev.stopPropagation(); fn(); }); return x; };
+  return [b(esEnlace(d) ? "Abrir" : "Ver", () => abrir(d), esEnlace(d) ? "Abrir en SharePoint / OneDrive" : "Ver el PDF"),
+    b("Descargar", () => descargar(d), esEnlace(d) ? "Se abre en SharePoint / OneDrive, desde donde se descarga" : "Descargar el PDF"),
+    b("Email", () => enviar(d, "mail"), esEnlace(d) ? "Preparar un correo con el enlace" : puedeCompartirFicheros ? "Enviar el PDF (elige el correo en la ventana de compartir)" : "Preparar un correo con un enlace al PDF"),
+    b("WhatsApp", () => enviar(d, "wa"), esEnlace(d) ? "Enviar el enlace por WhatsApp" : puedeCompartirFicheros ? "Enviar el PDF (elige WhatsApp en la ventana de compartir)" : "Enviar un enlace al PDF por WhatsApp")];
 }
 async function copiarEnlace(d){
   try{ await navigator.clipboard.writeText(d.enlace); toast("Enlace copiado"); }
   catch(e){ prompt("Copia el enlace:", d.enlace); }
 }
-function enviarEnlace(d){
-  const cuerpo = `Hola,\n\nTe envío ${d.titulo}${d.vigente_desde ? " (vigente desde el " + fec(d.vigente_desde) + ")" : ""}:\n${d.enlace}\n\nUn saludo.`;
-  location.href = `mailto:?subject=${encodeURIComponent(d.titulo)}&body=${encodeURIComponent(cuerpo)}`;
+// Con un PDF guardado, si el dispositivo lo permite (móvil, Windows con Chrome o Edge) se comparte el FICHERO:
+// se abre la ventana de compartir del sistema y se elige WhatsApp, Outlook, Gmail… Si no, se envía un enlace.
+const FICHEROS = new Map();
+const nombrePdf = d => d.archivo_nombre || (d.titulo.replace(/[\\/:*?"<>|]+/g, " ").trim() + ".pdf");
+const puedeCompartirFicheros = (() => { try{ return !!(navigator.canShare && navigator.canShare({ files:[new File(["x"], "x.pdf", { type:"application/pdf" })] })); } catch(e){ return false; } })();
+async function ficheroDoc(d){
+  if (FICHEROS.has(d.id)) return FICHEROS.get(d.id);
+  const { data, error } = await sb.storage.from(BUCKET).download(d.archivo_path); if (error) throw error;
+  const fi = new File([data], nombrePdf(d), { type:"application/pdf" }); FICHEROS.set(d.id, fi); return fi;
+}
+async function enviar(d, via){
+  if (!esEnlace(d) && puedeCompartirFicheros){
+    try{
+      const fi = await ficheroDoc(d);
+      await navigator.share({ files:[fi], title:d.titulo, text:d.titulo });
+      return;
+    } catch(e){
+      if (e.name === "AbortError") return;   // cerró la ventana de compartir
+      if (e.name === "NotAllowedError"){ toast("Documento preparado: pulsa otra vez " + (via === "wa" ? "«WhatsApp»" : "«Email»") + " para enviarlo"); return; }
+      console.error(e);   // si falla, se envía el enlace
+    }
+  }
+  const win = via === "wa" ? window.open("", "_blank") : null;
+  let u = d.enlace;
+  if (!esEnlace(d)){
+    const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(d.archivo_path, DIAS_ENVIO * 86400);
+    if (error){ console.error(error); if (win) win.close(); toast("No se ha podido preparar el enlace del PDF."); return; }
+    u = data.signedUrl;
+  }
+  const vig = d.vigente_desde ? ` (vigente desde el ${fec(d.vigente_desde)})` : "";
+  const cad = esEnlace(d) ? "" : `\n(El enlace caduca en ${DIAS_ENVIO} días.)`;
+  if (via === "wa"){
+    const txt = `${d.titulo}${vig}: ${u}${cad}`, url = `https://wa.me/?text=${encodeURIComponent(txt)}`;
+    if (win) win.location.href = url; else location.href = url;
+  } else {
+    const cuerpo = `Hola,\n\nTe envío ${d.titulo}${vig}:\n${u}${cad}\n\nUn saludo.`;
+    location.href = `mailto:?subject=${encodeURIComponent(d.titulo)}&body=${encodeURIComponent(cuerpo)}`;
+  }
 }
 async function urlFirmada(d, descarga){
   const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(d.archivo_path, 300, descarga ? { download: d.archivo_nombre || (d.titulo + ".pdf") } : undefined);
@@ -382,7 +421,7 @@ function dlgEditar(d){
   const c = camposDoc(f, d);
   const fi = el("input"); fi.type = "file"; fi.id = "crmSust"; fi.accept = "application/pdf,.pdf";
   const url = el("input"); url.type = "url"; url.id = "crmUrlEd"; url.autocomplete = "off"; url.value = d.enlace || "";
-  if (esEnlace(d)) f.append(campo("Enlace", url, "Enlace de compartir de SharePoint / OneDrive."));
+  if (esEnlace(d)) f.append(campo("Enlace", url, "Enlace de compartir de SharePoint / OneDrive."), campo("Guardar el PDF en lugar del enlace (opcional)", fi, "Descarga el PDF de SharePoint y elígelo aquí: se guarda en la app y al enviarlo por correo o WhatsApp se manda el documento, no el enlace."));
   else f.append(campo("Sustituir el PDF (opcional)", fi, "El fichero anterior se elimina."));
   const err = el("span","err"); f.append(err);
   const del = el("button","btn danger","Eliminar"); del.type = "button"; del.style.marginRight = "auto";
@@ -400,13 +439,13 @@ function dlgEditar(d){
     ev.preventDefault(); err.textContent = "";
     if (!c.tit.value.trim()){ err.textContent = "Ponle un título."; return c.tit.focus(); }
     if (!validarDoc(c, err)) return;
-    if (esEnlace(d) && !/^https:\/\/\S+$/i.test(url.value.trim())){ err.textContent = "Pega un enlace que empiece por https://"; return url.focus(); }
-    const z = esEnlace(d) ? null : fi.files[0];
+    const z = fi.files[0];
+    if (esEnlace(d) && !z && !/^https:\/\/\S+$/i.test(url.value.trim())){ err.textContent = "Pega un enlace que empiece por https://"; return url.focus(); }
     if (z && !esPdf(z)){ err.textContent = "Solo se admiten PDF."; return fi.focus(); }
     if (z && z.size > MAX_MB * 1048576){ err.textContent = `El fichero supera ${MAX_MB} MB.`; return fi.focus(); }
     ok.disabled = true;
     const cambios = { ...datosDoc(c), titulo:c.tit.value.trim() };
-    if (esEnlace(d)) cambios.enlace = url.value.trim();
+    if (esEnlace(d)) cambios.enlace = z ? null : url.value.trim();
     let viejo = null;
     if (z){
       const path = ruta(d);
