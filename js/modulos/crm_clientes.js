@@ -9,6 +9,7 @@
 // e Incidencias (expedientes del SAT de comercial.incidencias, que se cargan en Comercial › Incidencias SAT: migración 58).
 import { sb, ctx, render, cabecera, nivel, isAdmin } from "../app.js";
 import { el, toast, ddMulti, sheet, saveXlsx, stamp } from "../util.js";
+import { accionesTitular, actividadTitular } from "./crm_gestion.js";
 import { subirAcuerdo, abrirAcuerdo, descargarAcuerdo, botonesDoc, estadoDoc, txtVigencia, claseEstado } from "./crm.js";
 import { leerIncidencias, ultimaCargaInc, expedientes, agrupar, nuevo as nuevoInc, suma as sumaInc, ordDep, deltaInc, listaExpedientes, abrirConCliente } from "./incidencias.js";
 
@@ -218,7 +219,9 @@ function pintaRes(){
 // ---------------- Ficha del cliente: página propia (#crm-cliente/<código>), se abre en otra pestaña del navegador ----------------
 const urlFicha = cod => location.pathname + location.search + "#crm-cliente/" + encodeURIComponent(cod);
 const abrirFicha = cod => { const w = window.open(urlFicha(cod), "_blank"); if (!w) location.hash = "crm-cliente/" + encodeURIComponent(cod); };
+// Pestañas de la ficha en dos grupos: Análisis (datos de AX y de la app) y Gestión (actividad comercial: gestiones, acciones y oportunidades)
 const PESTANAS = [["datos","Datos cliente"],["consumos","Análisis de consumos"],["facturas","Facturas"],["cobro","Pendiente de cobro"],["cartera","Cartera"],["acuerdos","Acuerdos"],["incidencias","Incidencias"]];
+const PESTANAS_GESTION = [["actividad","Actividad"]];
 const FP = { cod:null, r:null, error:null, cargando:false, tab:"datos" };
 async function cargarFicha(cod){
   FP.cargando = true;
@@ -238,12 +241,18 @@ export function renderCrmFicha(app, cod){
   document.title = (r.nombre || r.cliente_cod) + " · ficha";
   cabecera(app, r.nombre || r.cliente_cod, `Cliente ${r.cliente_cod}${r.grupo ? " · grupo " + r.grupo : ""} · ${estado(r)}${r.municipio ? " · " + r.municipio : ""}${r.provincia ? " (" + r.provincia + ")" : ""}`, { txt:"Comercial › CRM › Ficha de cliente" }, MOD, { subVisible:true });
   const box = el("div","pad crmc-pag"); box.style.paddingBottom = "32px"; app.append(box);
-  const tabs = el("div","seg crmc-tabs"), cuerpo = el("div","crmc-cuerpo");
-  const ir = t => { FP.tab = t; for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.t === t)); cuerpo.textContent = "";
+  // Acciones de gestión (Preparar visita, Enviar documentación, Registrar gestión…)
+  const tit = { cliente_cod:r.cliente_cod, nombre:r.nombre || r.cliente_cod, movil:r.movil, telefono:r.telefono, email:r.email, grupo:r.grupo || null };
+  box.append(accionesTitular(tit));
+  const tabs = el("div","seg crmc-tabs"), tabsG = el("div","seg crmc-tabs"), cuerpo = el("div","crmc-cuerpo");
+  const ir = t => { FP.tab = t; for (const b of [...tabs.children, ...tabsG.children]) b.setAttribute("aria-pressed", String(b.dataset.t === t)); cuerpo.textContent = "";
+    if (t === "actividad") return actividadTitular(tit, cuerpo);
     ({ datos:datosCliente, consumos:consumosCliente, facturas:facturasCliente, cobro:cobroCliente, cartera:carteraCliente, acuerdos:acuerdosCliente, incidencias:incidenciasCliente })[t](r, cuerpo); };
   for (const [t, txt] of PESTANAS){ const b = el("button",null,txt); b.type = "button"; b.dataset.t = t; b.addEventListener("click", () => ir(t)); tabs.append(b); }
+  for (const [t, txt] of PESTANAS_GESTION){ const b = el("button",null,txt); b.type = "button"; b.dataset.t = t; b.addEventListener("click", () => ir(t)); tabsG.append(b); }
   const vt = el("a","btn small crmc-volver","← Maestro de clientes"); vt.href = "#crm-clientes";
-  const top = el("div","crmc-pagtop"); top.append(tabs, vt);
+  const grupo = (txt, s) => { const g = el("div","crmc-tgrupo"); g.append(el("span","crmc-tlab",txt), s); return g; };
+  const top = el("div","crmc-pagtop"); top.append(grupo("Análisis", tabs), grupo("Gestión", tabsG), vt);
   box.append(top, cuerpo); ir(FP.tab);
 }
 async function datosCliente(r, box){

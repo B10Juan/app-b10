@@ -298,10 +298,32 @@ async function enviar(d, via){
   if (via === "wa"){
     const txt = `${d.titulo}${vig}: ${u}${cad}`, url = `https://wa.me/?text=${encodeURIComponent(txt)}`;
     if (win) win.location.href = url; else location.href = url;
-  } else {
-    const cuerpo = `Hola,\n\nTe envío ${d.titulo}${vig}:\n${u}${cad}\n\nUn saludo.`;
-    location.href = `mailto:?subject=${encodeURIComponent(d.titulo)}&body=${encodeURIComponent(cuerpo)}`;
-  }
+  } else dlgCorreo(d, u, vig, cad);
+}
+// Correo con el enlace escondido detrás del título: mailto solo admite texto, así que el mensaje (con el enlace como
+// etiqueta) se copia al portapapeles y se abre el correo con el asunto; en el cuerpo se pega con Ctrl+V.
+const escH = t => String(t).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+function dlgCorreo(d, u, vig, cad){
+  const plano = `Hola,\n\nTe envío ${d.titulo}${vig}:\n${u}${cad}\n\nUn saludo.`;
+  const html = `<p>Hola,</p><p>Te envío <a href="${escH(u)}">${escH(d.titulo)}</a>${escH(vig)}.</p>${cad ? `<p style="color:#666">El enlace caduca en ${DIAS_ENVIO} días.</p>` : ""}<p>Un saludo.</p>`;
+  const mailto = cuerpo => `mailto:?subject=${encodeURIComponent(d.titulo)}` + (cuerpo ? `&body=${encodeURIComponent(cuerpo)}` : "");
+  const { dlg, f } = dialogo("dlgCrmCorreo", "Enviar por correo", "El mensaje se copia con el enlace detrás del título. Al abrirse el correo, haz clic en el cuerpo y pulsa Ctrl+V (en Mac, Cmd+V).");
+  const pre = el("div","crm-mailpre"); pre.innerHTML = html; pre.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; }); f.append(pre);
+  const err = el("span","err"); f.append(err);
+  const a = el("div","actions");
+  const txt = el("button","btn","Enviar con la dirección completa"); txt.type = "button"; txt.title = "Abre el correo con el texto ya puesto y la dirección del enlace a la vista";
+  txt.addEventListener("click", () => { dlg.close(); location.href = mailto(plano); });
+  const cn = el("button","btn","Cancelar"); cn.type = "button"; cn.addEventListener("click", () => dlg.close());
+  const ok = el("button","btn primary","Copiar y abrir correo"); ok.type = "button";
+  ok.addEventListener("click", async () => {
+    try{
+      if (!window.ClipboardItem || !navigator.clipboard?.write) throw new Error("sin portapapeles");
+      await navigator.clipboard.write([new ClipboardItem({ "text/html":new Blob([html], { type:"text/html" }), "text/plain":new Blob([plano], { type:"text/plain" }) })]);
+    } catch(e){ console.warn(e); err.textContent = "Este navegador no deja copiar el mensaje con formato: usa «Enviar con la dirección completa»."; return; }
+    dlg.close(); toast("Mensaje copiado: en el correo, pulsa Ctrl+V en el cuerpo"); location.href = mailto("");
+  });
+  a.append(txt, cn, ok); f.append(a);
+  dlg.showModal(); ok.focus();
 }
 async function urlFirmada(d, descarga){
   const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(d.archivo_path, 300, descarga ? { download: d.archivo_nombre || (d.titulo + ".pdf") } : undefined);

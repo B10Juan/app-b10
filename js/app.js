@@ -21,6 +21,7 @@ import { renderInventario } from "./modulos/inventario.js";
 import { renderRappels } from "./modulos/rappels.js";
 import { renderCrmPlantillas } from "./modulos/crm.js";
 import { renderCrmClientes, renderCrmFicha } from "./modulos/crm_clientes.js";
+import { renderCrmAgenda, renderCrmOportunidades, renderCrmPotenciales, renderCrmPotencial, contadorPendientes } from "./modulos/crm_gestion.js";
 import { renderIncidencias } from "./modulos/incidencias.js";
 import { renderMaestro } from "./modulos/maestro.js";
 import { renderPresupuestoVentas } from "./modulos/presupuesto_ventas.js";
@@ -61,7 +62,7 @@ const MODULOS = [
   { codigo:"incidencias",  ruta:"incidencias", titulo:"Incidencias SAT", texto:"Expedientes de incidencia de clientes: evolución semanal y mensual frente al año anterior, departamento responsable, motivos, producto, equipo del SAT, abiertos por antigüedad y clientes.", clase:"buy", listo:true },
   { codigo:"maestro_comercial", ruta:"maestro-comercial", titulo:"Maestro datos", texto:"Tablas maestras comerciales que completa el equipo: estructura comercial (delegado de cada grupo, agente y cliente), zonas comerciales que agrupan las provincias de cada país (filtro «Zona comercial» de la demanda), agrupación de los códigos de agente de una misma persona y cuentas agrupadas de un mismo cliente.", clase:"buy", listo:true },
   { codigo:"presupuesto_ventas", ruta:"objetivos-ventas", titulo:"Presupuesto de ventas", texto:"Objetivos de demanda del año por delegado, grupo o agente y cliente, a partir de la demanda del año anterior, con notas, versiones y vistas por mercado y por grupo.", clase:"pay", listo:true },
-  { codigo:"crm",          ruta:"crm-plantillas", titulo:"CRM de clientes", texto:"CRM de clientes: tabla de clientes de AX, plantillas comerciales y acuerdos en PDF de cada grupo, cliente o agentes; más adelante, Vista Cliente y Vista Oportunidad.", clase:"buy", listo:true },
+  { codigo:"crm",          ruta:"crm-plantillas", titulo:"CRM de clientes", texto:"CRM de clientes: maestro y ficha de clientes de AX con su gestión comercial (gestiones, envío de documentación), clientes potenciales, embudo de oportunidades, agenda con recordatorios y plantillas comerciales.", clase:"buy", listo:true },
 ];
 
 // Primer nivel de la pantalla inicial: módulos sueltos y carpetas que agrupan módulos
@@ -131,6 +132,10 @@ function drawPantalla(){
   else if (r === "crm-plantillas" && nivel("crm")) renderCrmPlantillas(app);
   else if (r === "crm-clientes" && nivel("crm")) renderCrmClientes(app);
   else if (r.startsWith("crm-cliente/") && nivel("crm")) renderCrmFicha(app, r.slice("crm-cliente/".length));
+  else if (r === "crm-agenda" && nivel("crm")) renderCrmAgenda(app);
+  else if (r === "crm-oportunidades" && nivel("crm")) renderCrmOportunidades(app);
+  else if (r === "crm-potenciales" && nivel("crm")) renderCrmPotenciales(app);
+  else if (r.startsWith("crm-potencial/") && nivel("crm")) renderCrmPotencial(app, r.slice("crm-potencial/".length));
   else if (r === "tesoreria-proveedores" && nivel("tesoreria_prov")) renderTesoreria(app);
   else if (r === "tesoreria-clientes" && nivel("tesoreria_cli")) renderTesoreriaClientes(app);
   else if (r.startsWith("proyecci") && nivel("presupuestos")) renderProyecciones(app, r);
@@ -238,9 +243,10 @@ function estructuraMenu(r){
       m("Incidencias SAT", "#incidencias", nivel("incidencias"), r === "incidencias"),
       // CRM: sección propia dentro de Comercial, con sus submódulos
       m("Maestro de clientes", "#crm-clientes", nivel("crm"), r === "crm-clientes" || r.startsWith("crm-cliente/"), { sec:"CRM de clientes" }),
+      m("Clientes potenciales", "#crm-potenciales", nivel("crm"), r === "crm-potenciales" || r.startsWith("crm-potencial/"), { sec:"CRM de clientes" }),
+      m("Oportunidades", "#crm-oportunidades", nivel("crm"), r === "crm-oportunidades", { sec:"CRM de clientes" }),
+      m("Agenda", "#crm-agenda", nivel("crm"), r === "crm-agenda", { sec:"CRM de clientes", cuenta:nivel("crm") ? contadorPendientes() : null }),
       m("Plantillas comerciales", "#crm-plantillas", nivel("crm"), r === "crm-plantillas", { sec:"CRM de clientes" }),
-      m("Vista Cliente", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
-      m("Vista Oportunidad", null, isAdmin(), false, { sec:"CRM de clientes", pronto:true }),
       m("Rappels de clientes", "#rappels", nivel("rappels"), r === "rappels"),
     ]},
     { grupo:"admin", ic:"ajustes", txt:"Administración", items:[
@@ -315,7 +321,10 @@ function lateral(r){
       }
       const sl = el("li");
       if (h.pronto){ const s = el("span","lat-subitem pronto", h.txt); s.append(el("small",null,"próximamente")); sl.append(s); }
-      else { const x = el("a","lat-subitem" + (h.on ? " on" : ""), h.txt); x.href = h.href; if (h.on) x.setAttribute("aria-current","page"); sl.append(x); }
+      else { const x = el("a","lat-subitem" + (h.on ? " on" : ""), h.txt); x.href = h.href; if (h.on) x.setAttribute("aria-current","page");
+        // Contador de pendientes (Agenda): acciones de hoy y vencidas del usuario
+        if (h.cuenta && (h.cuenta.hoy + h.cuenta.vencidas)){ const n = el("span","lat-cuenta" + (h.cuenta.vencidas ? " venc" : ""), String(h.cuenta.hoy + h.cuenta.vencidas)); n.title = `${h.cuenta.hoy} para hoy · ${h.cuenta.vencidas} vencidas`; x.append(n); }
+        sl.append(x); }
       destino.append(sl);
     }
     li.append(b, sub); ul.append(li);
@@ -366,6 +375,10 @@ function drawInicio(app){
   let hoy = new Date().toLocaleDateString("es-ES", { weekday:"long", day:"numeric", month:"long", year:"numeric" }); hoy = hoy[0].toUpperCase() + hoy.slice(1);
   t.append(lema, el("h1",null, saludo + (nombre ? ", " + nombre : "")), el("p",null,"Gestión interna de B10. Elige un módulo en el menú lateral."), el("p","portada-fecha", hoy));
   if (!MODULOS.some(visible) && !isAdmin()) t.append(el("p","portada-aviso","Todavía no tienes acceso a ningún módulo. Pide a un administrador que te dé permisos."));
+  // Recordatorios del CRM: acciones de hoy y vencidas asignadas al usuario
+  const pc = nivel("crm") ? contadorPendientes() : null;
+  if (pc && (pc.hoy || pc.vencidas)){ const a = el("a","portada-pend" + (pc.vencidas ? " venc" : "")); a.href = "#crm-agenda";
+    a.append(el("b",null, [pc.hoy && `${pc.hoy} ${pc.hoy === 1 ? "acción" : "acciones"} para hoy`, pc.vencidas && `${pc.vencidas} ${pc.vencidas === 1 ? "vencida" : "vencidas"}`].filter(Boolean).join(" · ")), el("span",null," · ver la agenda →")); t.append(a); }
   s.append(t); app.append(s);
 }
 

@@ -2369,3 +2369,117 @@ dialog.mz-dlg .pv-com + textarea,dialog.mz-dlg .sub + textarea{margin-top:10px}
 .crm-aptrow input{flex:1;min-width:0}
 .crm-aptrow small{color:var(--ink-3);width:56px;text-align:right}
 .crm-aptrow input{padding:6px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface-2);color:var(--ink);font:inherit}
+/* CRM › Plantillas comerciales: vista previa del correo (v0.88.5) */
+.crm-mailpre{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:4px 0 10px;background:var(--surface-2);font-size:14px}
+.crm-mailpre p{margin:6px 0}
+.crm-mailpre a{color:var(--steel);font-weight:600}
+/* ================= CRM › Gestión comercial (v0.89.0) ================= */
+dialog.crm-dlg.ancho{max-width:760px}
+dialog.crm-dlg fieldset.crmg-sig{border:1px solid var(--line);border-radius:8px;padding:8px 12px 4px;margin:10px 0 4px}
+dialog.crm-dlg fieldset.crmg-sig legend{font-size:13px;font-weight:600;color:var(--ink-2);padding:0 4px}
+/* Ficha: acciones y grupos de pestañas */
+.crmg-acc{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.crmg-acc .btn{font-weight:600}
+.crmg-acc .crmg-ia{border-color:var(--promo);color:var(--promo)}
+.crmg-acc .crmg-wa{border-color:#1F8F4E;color:#1F8F4E;text-decoration:none}
+.crmg-acc .btn.primary{margin-left:auto}
+.crmg-acc .btn:disabled{opacity:.55;cursor:not-allowed}
+.crmc-pagtop{flex-wrap:wrap;gap:10px 16px}
+.crmc-tgrupo{display:flex;align-items:center;gap:8px}
+.crmc-tlab{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+/* Listas de acciones */
+.crmg-tareas{list-style:none;margin:0 0 8px;padding:0;max-width:900px}
+.crmg-tar{display:flex;align-items:flex-start;gap:12px;border:1px solid var(--line);border-left:4px solid var(--steel);border-radius:8px;background:var(--surface);padding:8px 12px;margin-bottom:6px}
+.crmg-tar.hoy{border-left-color:var(--amber)}
+.crmg-tar.venc{border-left-color:var(--red)}
+.crmg-tar.venc .crmg-tfec{color:var(--red)}
+.crmg-tar.hecha{opacity:.6}
+.crmg-tar.hecha .crmg-link{text-decoration:line-through}
+.crmg-tfec{flex:none;width:110px;font-size:13px;font-weight:700;color:var(--ink-2)}
+.crmg-ttxt{flex:1;min-width:0}
+.crmg-ttxt small{display:block;color:var(--ink-3);font-size:12.5px}
+.crmg-tacc{display:flex;gap:6px;flex:none}
+.crmg-link{background:none;border:0;padding:0;color:var(--steel);font:inherit;font-weight:600;cursor:pointer;text-align:left}
+.crmg-link:hover{text-decoration:underline}
+.crmg-ir{font-size:12.5px}
+.crmg-mut{color:var(--ink-3);font-size:12.5px}
+.crmg-atr,td.crmg-atr{color:var(--red);font-weight:600}
+.crmg-click{cursor:pointer}
+.crmg-click:hover td{background:var(--surface-2)}
+/* Historial */
+.crmg-tl{list-style:none;margin:0;padding:0;max-width:900px}
+.crmg-tl li{border:1px solid var(--line);border-left:4px solid var(--line-strong);border-radius:8px;background:var(--surface);padding:8px 12px;margin-bottom:8px}
+.crmg-tl li.crmg-tl-whatsapp{border-left-color:#1F8F4E}
+.crmg-tl li.crmg-tl-llamada{border-left-color:var(--steel)}
+.crmg-tl li.crmg-tl-email{border-left-color:var(--amber)}
+.crmg-tl li.crmg-tl-visita,.crmg-tl li.crmg-tl-reunion{border-left-color:var(--arrive)}
+.crmg-tl li.crmg-tl-documentacion{border-left-color:var(--promo)}
+.crmg-tl-cab{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.crmg-tl-cab .btn{margin-left:auto}
+.crmg-tl li p{margin:6px 0 0;font-size:14px;white-space:pre-wrap}
+.crmg-tl p.crmg-asunto{font-weight:600}
+/* Buscador de clientes */
+.crmg-bcli input{width:100%;box-sizing:border-box}
+.crmg-bres{display:flex;flex-direction:column;max-height:220px;overflow:auto;margin-top:4px}
+.crmg-bopt{border:0;border-bottom:1px solid var(--line);background:var(--surface);padding:6px 8px;text-align:left;font:inherit;cursor:pointer;color:var(--ink)}
+.crmg-bopt:hover{background:var(--surface-2)}
+.crmg-bopt small{color:var(--ink-3)}
+/* Enviar documentación */
+.crmg-docs{display:flex;flex-direction:column;gap:4px;max-height:42vh;overflow:auto;margin:4px 0 10px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--surface-2)}
+.crmg-doc{display:flex;align-items:baseline;gap:8px;font-size:14px;padding:3px 0;cursor:pointer}
+.crmg-doc small{color:var(--ink-3)}
+.crmg-todos{margin-top:6px !important;font-size:13px !important;color:var(--ink-2)}
+/* Pantallas */
+.crmg-ctl{align-items:flex-end}
+.crmg-ctl .chk{display:flex;align-items:center;gap:6px;font-size:14px;align-self:center}
+.crmg-ctl .crmg-der{margin-left:auto}
+.crmg h3{margin:18px 0 8px}
+.crmg-h2{font-size:18px;margin:20px 0 8px}
+.crmg-calbar{display:flex;align-items:center;gap:8px;margin:14px 0 10px}
+.crmg-calbar strong{font-size:17px;min-width:150px;text-align:center}
+.crmg-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--line);gap:1px}
+.crmg-cal-dh{background:var(--surface-2);font-size:12.5px;font-weight:600;color:var(--ink-2);padding:5px 8px;text-transform:capitalize}
+.crmg-cal-d{background:var(--surface);min-height:96px;padding:4px 5px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.crmg-cal-d.vacio{background:var(--surface-2)}
+.crmg-cal-d.hoy{box-shadow:inset 0 0 0 2px var(--steel)}
+.crmg-cal-n{font-size:12px;color:var(--ink-3);font-weight:600}
+.crmg-ev{border:0;border-radius:4px;padding:2px 5px;font:inherit;font-size:11.5px;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--steel-soft);color:var(--steel)}
+.crmg-ev.venc{background:var(--red-soft);color:var(--red);font-weight:700}
+.crmg-ev.hecha{text-decoration:line-through;opacity:.6}
+.crmg-ev.ges{background:var(--arrive-soft);color:var(--arrive)}
+/* Embudo */
+.crmg-kanban{display:grid;grid-template-columns:repeat(7,minmax(170px,1fr));gap:10px;overflow-x:auto;padding-bottom:8px}
+.crmg-col{background:var(--surface-2);border:1px solid var(--line);border-top:3px solid var(--line-strong);border-radius:8px;padding:8px;min-height:180px;display:flex;flex-direction:column;gap:8px}
+.crmg-col.drop{outline:2px dashed var(--steel);outline-offset:-4px}
+.crmg-col.crmg-f-contactado{border-top-color:var(--pend)}
+.crmg-col.crmg-f-visita{border-top-color:var(--steel)}
+.crmg-col.crmg-f-oferta{border-top-color:var(--amber)}
+.crmg-col.crmg-f-negociacion{border-top-color:var(--mod)}
+.crmg-col.crmg-f-ganado{border-top-color:var(--arrive)}
+.crmg-col.crmg-f-perdido{border-top-color:var(--red)}
+.crmg-colcab b{font-size:14px}
+.crmg-colcab small{color:var(--ink-3)}
+.crmg-opo{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;cursor:grab}
+.crmg-opo.arr{opacity:.5}
+.crmg-opo-cab{display:flex;align-items:center;gap:6px;font-size:13px}
+.crmg-opo-cab .tag{font-size:11px;padding:0 6px}
+.crmg-opo small{font-size:12px}
+.crmg-mv{display:flex;gap:4px;justify-content:flex-end}
+.crmg-mv .btn{padding:0 8px}
+.tag.crmg-f-ganado{background:var(--arrive-soft);color:var(--arrive)}
+.tag.crmg-f-perdido{background:var(--red-soft);color:var(--red)}
+.tag[class*="crmg-f-"]:not(.crmg-f-ganado):not(.crmg-f-perdido){background:var(--steel-soft);color:var(--steel)}
+.crmg-opoacc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 0}
+/* Clientes potenciales */
+.crmg-pottop{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.crmg-pottop .crmg-acc{flex:1}
+.crmg-potdatos{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px 18px;padding:14px 16px;margin:4px 0 8px}
+.crmg-potdatos small{display:block;font-size:12px;color:var(--ink-3)}
+.crmg-potdatos .crmg-potnotas{grid-column:1/-1;white-space:pre-wrap}
+.crmg-potdatos > .btn{justify-self:start}
+/* Menú y portada */
+.lat-cuenta{display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:9px;background:var(--amber);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.lat-cuenta.venc{background:var(--red)}
+.portada-pend{display:inline-block;margin-top:16px;background:rgba(255,255,255,.14);color:#fff;padding:10px 14px;border-radius:8px;text-decoration:none;font-size:15px}
+.portada-pend.venc{background:rgba(180,35,24,.55)}
+.portada-pend:hover{background:rgba(255,255,255,.22)}
