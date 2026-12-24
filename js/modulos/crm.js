@@ -125,7 +125,7 @@ export function renderCrmPlantillas(app){
   const vig = L.filter(d => estadoDoc(d) !== "Caducado"), cad = L.filter(d => estadoDoc(d) === "Caducado");
   const seccion = (titulo, docs, clave, abiertoDef, nota) => {
     const open = C.tog.has(clave) ? C.tog.get(clave) : abiertoDef;
-    const h = el("button","crm-sec" + (open ? " open" : "")); h.type = "button"; h.title = open ? "Plegar" : "Desplegar";
+    const h = el("button","crm-sec" + (open ? " open" : "")); h.type = "button"; h.title = open ? "Agrupar" : "Desplegar";
     h.append(el("span","chev", open ? "▾" : "▸"), el("b",null,titulo), el("small",null, ` ${docs.length} documento${docs.length === 1 ? "" : "s"}${nota ? " · " + nota : ""}`));
     h.addEventListener("click", () => { C.tog.set(clave, !open); rr(); }); box.append(h);
     if (!open) return;
@@ -203,9 +203,9 @@ const FICHEROS = new Map();
 const nombrePdf = d => d.archivo_nombre || (d.titulo.replace(/[\\/:*?"<>|]+/g, " ").trim() + ".pdf");
 const puedeCompartirFicheros = (() => { try{ return !!(navigator.canShare && navigator.canShare({ files:[new File(["x"], "x.pdf", { type:"application/pdf" })] })); } catch(e){ return false; } })();
 async function ficheroDoc(d){
-  if (FICHEROS.has(d.id)) return FICHEROS.get(d.id);
+  if (FICHEROS.has(d.archivo_path)) return FICHEROS.get(d.archivo_path);
   const { data, error } = await sb.storage.from(BUCKET).download(d.archivo_path); if (error) throw error;
-  const fi = new File([data], nombrePdf(d), { type:"application/pdf" }); FICHEROS.set(d.id, fi); return fi;
+  const fi = new File([data], nombrePdf(d), { type:"application/pdf" }); FICHEROS.set(d.archivo_path, fi); return fi;
 }
 async function enviar(d, via){
   if (!esEnlace(d) && puedeCompartirFicheros){
