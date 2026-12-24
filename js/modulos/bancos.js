@@ -82,7 +82,10 @@ const recargar = () => { B.datos = null; render(); };
 
 // ---------- Utilidades de datos ----------
 const entDe = (D, id) => D.ent.find(e => e.id === id) || { nombre:"—" };
-const dispuesto = (D, p) => (p.cuentas || []).length && D.cierre ? p.cuentas.reduce((s, c) => s + (D.saldos.get(c) || 0), 0) : null;
+// En valor absoluto, como en Financiación: las cuentas de efectos descontados tienen saldo deudor
+const dispuesto = (D, p) => (p.cuentas || []).length && D.cierre ? Math.abs(p.cuentas.reduce((s, c) => s + (D.saldos.get(c) || 0), 0)) : null;
+// Dispuesto de una línea con lo de sus sublímites vigentes (multiproducto); null si ninguno tiene cuenta contable
+const dispuestoTot = (D, p) => { const v = [p, ...D.prod.filter(h => h.padre_id === p.id && h.estado === "vigente")].map(q => dispuesto(D, q)).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
 // Préstamos de Financiación de una entidad: su nombre o alguno de sus alias aparece en la entidad o el nombre de la operación
 function prestamosDe(D, e){
   const cl = [e.nombre, ...(e.alias || [])].map(nrm).filter(x => x.length >= 3);
@@ -161,7 +164,7 @@ export function renderBancos(app, ruta){
 function tabPanel(box, D){
   const P = pool(D), prods = D.prod.filter(p => p.estado === "vigente" && !p.padre_id && P.some(e => e.id === p.entidad_id) && !["Préstamo","Leasing"].includes(p.tipo));
   const lim = prods.reduce((s, p) => s + (p.limite || 0), 0);
-  const conD = prods.filter(p => dispuesto(D, p) != null), disp = conD.reduce((s, p) => s + dispuesto(D, p), 0);
+  const conD = prods.filter(p => dispuestoTot(D, p) != null), disp = conD.reduce((s, p) => s + dispuestoTot(D, p), 0);
   const v90 = prods.filter(p => p.vencimiento && dias(p.vencimiento) <= 90), lim90 = v90.reduce((s, p) => s + (p.limite || 0), 0);
   const tp = tareasPend(D), atr = tp.filter(t => t.fecha < hoyK()).length, hoyN = tp.filter(t => t.fecha === hoyK()).length;
   const prestP = D.prest.filter(o => P.some(e => prestamosDe(D, e).includes(o))).reduce((s, o) => s + (o.pendiente || 0), 0);
@@ -314,7 +317,7 @@ function ficha(box, D, e){
       const tn = el("td"); if (hijos.length){ const ch = el("span","chev", ab ? "▾" : "▸"); ch.style.cursor = "pointer"; ch.addEventListener("click", () => { ab ? B.abP.delete(p.id) : B.abP.add(p.id); render(); }); tn.append(ch); }
       const bn = el("button","bco-link", (p.nombre || p.tipo) + (p.nombre && p.nombre !== p.tipo ? ` (${p.tipo})` : "") + (p.moneda && p.moneda !== "EUR" ? " · " + p.moneda : "") + (p.estado === "cancelado" ? " · cancelado" : "")); bn.type = "button"; bn.disabled = !puedeEd(); bn.addEventListener("click", () => dlgProducto(p, e)); tn.append(bn); if (p.notas) tn.append(el("small","bco-pnota",p.notas));
       const lim = p.estado === "vigente" && LE.has(p.id) ? LE.get(p.id) : p.limite;
-      const di = dispuesto(D, p), tdD = el("td","n", di == null ? "" : eur(di)), tdP = el("td","n", di != null && lim ? pctf(di / lim * 100) : "");
+      const di = dispuestoTot(D, p), tdD = el("td","n", di == null ? "" : eur(di)), tdP = el("td","n", di != null && lim ? pctf(di / lim * 100) : "");
       if (di != null && lim && di > lim + 0.5){ tdD.classList.add("bco-exc"); tdP.classList.add("bco-exc"); tdD.title = `Supera el límite en ${eur(di - lim)} €`; }
       const tv = el("td"); if (p.vencimiento) tv.append(el("span","tag " + (p.estado === "vigente" ? semaforo(p.vencimiento) : "neutral"), fec(p.vencimiento)));
       else { const pa = PR.find(x => x.id === p.padre_id); if (pa && pa.vencimiento){ const tg = el("span","tag " + (p.estado === "vigente" ? semaforo(pa.vencimiento) : "neutral") + " bco-her", fec(pa.vencimiento)); tg.title = "Vence con el multiproducto"; tv.append(tg); } }
@@ -325,7 +328,7 @@ function ficha(box, D, e){
       if (ab) for (const hj of hijos) filaP(hj, true); };
     for (const p of raiz) filaP(p, false);
     if (!D.cierre) box.append(el("p","hint","Dispuesto: no hay cierres cargados (o no tienes acceso a Cierres)."));
-    else box.append(el("p","hint",`Dispuesto: saldo de las cuentas contables del producto en el cierre ${D.cierre.anio} hasta ${MESES[D.cierre.hasta - 1]}. En rojo si supera el límite.`));
+    else box.append(el("p","hint",`Dispuesto: saldo de las cuentas contables del producto en el cierre ${D.cierre.anio} hasta ${MESES[D.cierre.hasta - 1]}, en valor absoluto. El del multiproducto es la suma de sus sublímites. En rojo si supera el límite.`));
   }
 
   // Préstamos de Financiación

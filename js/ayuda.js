@@ -9,7 +9,7 @@
 //   pronto:true si todavía no está construido.
 // Explicación de la app avisa de los módulos del menú que no tienen ficha.
 
-export const AYUDA_FECHA = "20/12/2026";
+export const AYUDA_FECHA = "24/12/2026";
 
 export const AREAS = [
   { id:"plan", titulo:"Plan Estratégico",
@@ -90,7 +90,7 @@ export const AREAS = [
         origen:"Se introducen en la propia app (carga inicial: Maestro de Bancos y pool bancario a 30/09/2026). Lo dispuesto sale de los cierres (fichero «Cierre AAAA.xlsx») y los préstamos, de Financiación.",
         resumen:"Nos permite llevar la relación con los bancos: qué tenemos con cada uno, cuándo vence, con quién hablamos, qué acordamos y cuál es la siguiente actuación, además de las negociaciones con entidades nuevas.",
         apartados:[
-          { t:"Panel", d:"Límite de circulante del pool, dispuesto según Cierres, lo que vence en 90 días, préstamos pendientes y tareas atrasadas. Cuadro del pool por producto y entidad (el multiproducto se despliega en sus sublíneas) con el vencimiento de cada línea (rojo a menos de 30 días, ámbar a menos de 90) y el peso de cada banco. Vencimientos de los próximos 180 días y tareas de los próximos 14." },
+          { t:"Panel", d:"Límite de circulante del pool, dispuesto según Cierres (en valor absoluto y con las sublíneas de los multiproductos), lo que vence en 90 días, préstamos pendientes y tareas atrasadas. Cuadro del pool por producto y entidad (el multiproducto se despliega en sus sublíneas) con el vencimiento de cada línea (rojo a menos de 30 días, ámbar a menos de 90) y el peso de cada banco. Vencimientos de los próximos 180 días y tareas de los próximos 14." },
           { t:"Entidades", d:"Una tarjeta por banco (pool, en negociación o descartado) con su límite, próximo vencimiento, contacto principal, última conversación y próxima tarea." },
           { t:"Ficha de la entidad", d:"Contactos (con fecha de revisión y botones de WhatsApp, llamada y email), cuentas, productos con sus condiciones y vencimientos (los sublímites se despliegan; su límite puede ser fijo, igual a lo dispuesto o el resto del multiproducto; el dispuesto sale en rojo si supera el límite), préstamos y leasing de Financiación, oportunidades, tareas y conversaciones." },
           { t:"Seguimiento", d:"Todas las conversaciones con resumen y acuerdos, filtrables por entidad y canal. Al pulsar WhatsApp, Llamar o Email se apunta sola y se completa el resumen, que se puede dictar por voz. La siguiente actuación crea una tarea." },
