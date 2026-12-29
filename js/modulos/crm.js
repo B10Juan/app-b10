@@ -3,14 +3,15 @@
 // o con un cliente, para todos los clientes (tarifa general) y condiciones generales de agentes (todos o uno concreto).
 // Cada documento es un PDF subido a la app o un enlace a SharePoint / OneDrive (siempre la última versión, para enviarlo).
 // Datos en comercial.crm_documentos y ficheros en el bucket privado «crm-documentos» (migraciones 43, 44 y 95).
-import { sb, render, cabecera, nivel, ctx } from "../app.js";
+import { sb, render, cabecera, nivel, ctx, esAgente } from "../app.js";
 import { el, toast, ddMulti } from "../util.js";
 
 const MOD = "crm";
 const BUCKET = "crm-documentos";
 const MAX_MB = 20;
 export const TIPOS_DOC = ["Condiciones pactadas","Condiciones generales","Rappel","Tarifa","Contrato","Ficha de alta","Otro"];
-const ed = () => nivel(MOD) === "editar";
+// Los agentes solo consultan y comparten las plantillas (migración 102): no suben, editan ni borran
+const ed = () => nivel(MOD) === "editar" && !esAgente();
 const cm = () => sb.schema("comercial");
 const p2 = n => String(n).padStart(2, "0");
 const hoyD = new Date(), hoyKey = `${hoyD.getFullYear()}-${p2(hoyD.getMonth()+1)}-${p2(hoyD.getDate())}`;

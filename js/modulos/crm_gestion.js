@@ -5,7 +5,7 @@
 // · Clientes potenciales: ficha básica, actividad y oportunidades.
 // · Oportunidades: embudo de dos tipos (cliente activo / nuevo cliente): nuevo → contactado → visita → oferta → negociación → ganado / perdido.
 // Visibilidad (RLS): cada usuario ve lo que ha creado o tiene asignado; los administradores, todo.
-import { sb, render, cabecera, nivel, ctx, isAdmin } from "../app.js";
+import { sb, render, cabecera, nivel, ctx, isAdmin, soloSusClientes } from "../app.js";
 import { el, toast } from "../util.js";
 
 const MOD = "crm";
@@ -33,7 +33,7 @@ const MOTIVOS = ["Precio","Plazo de entrega","Producto","Competencia","Sin respu
 
 // ---------------- Datos compartidos ----------------
 // G.tareas: tareas pendientes visibles (para recordatorios y contador); se refresca al guardar cualquier cosa
-const G = { pend:null, cargandoPend:false, usuarios:null, agenda:{ resp:"", vista:"mes", verHechas:false, verGes:false, cal:null }, opo:{ tipo:"", resp:"", q:"" }, pot:{ q:"", estado:"activo" }, cache:new Map(), sinTablas:false };
+const G = { pend:null, cargandoPend:false, usuarios:null, agenda:{ resp:"", vista:window.matchMedia && window.matchMedia("(max-width:720px)").matches ? "lista" : "mes", verHechas:false, verGes:false, cal:null }, opo:{ tipo:"", resp:"", q:"" }, pot:{ q:"", estado:"activo" }, cache:new Map(), sinTablas:false };
 const errTabla = e => /crm_(gestiones|tareas|oportunidades|prospectos)|does not exist|schema cache/i.test((e && e.message) || "");
 function avisoMigracion(box, e){ console.error(e); box.append(el("p","err-msg", errTabla(e) ? "Falta ejecutar la migración 101 (gestión comercial) en Supabase." : "No se han podido leer los datos: " + ((e && e.message) || e))); }
 async function paginar(q){ const out = []; for (let i = 0; ; i += 1000){ const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
@@ -392,7 +392,7 @@ export async function dlgEnviarDoc(tit){
     const quien = d => d.ambito === "general" ? "Todos los clientes" : d.ambito === "grupo" ? "Grupo " + d.grupo : d.ambito === "cliente" ? (d.cliente_cod === tit.cliente_cod ? "Este cliente" : (d.cliente_nombre || d.cliente_cod)) : "";
     for (const d of L){ const l = el("label","crmg-doc"); const c = el("input"); c.type = "checkbox"; c.checked = marc.has(d.id); c.addEventListener("change", () => { c.checked ? marc.add(d.id) : marc.delete(d.id); });
       l.append(c, el("b",null,d.titulo), el("small",null, ` ${d.tipo || ""} · ${quien(d)}${d.enlace ? " · enlace" : " · PDF"}`)); caja.append(l); }
-    const t = el("label","chk crmg-todos"); const ct = el("input"); ct.type = "checkbox"; ct.checked = todos; ct.addEventListener("change", () => { todos = ct.checked; pinta(); }); t.append(ct, " Ver también los documentos de otros clientes y grupos"); caja.append(t);
+    if (!soloSusClientes()){ const t = el("label","chk crmg-todos"); const ct = el("input"); ct.type = "checkbox"; ct.checked = todos; ct.addEventListener("change", () => { todos = ct.checked; pinta(); }); t.append(ct, " Ver también los documentos de otros clientes y grupos"); caja.append(t); }
   };
   pinta();
   // Destinatario: correo del cliente o de sus contactos

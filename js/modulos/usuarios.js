@@ -2,7 +2,7 @@
 import { sb, ctx, render, cabecera, INICIO, MODULOS } from "../app.js";
 import { el, toast } from "../util.js";
 
-const st = { cargado:false, cargando:false, usuarios:[], permisos:[], modulos:[], form:null, aviso:null, vista:"usuario", uid:null, nodo:null, abiertos:new Set(), q:"", sel:new Set(), copiar:"" };
+const st = { cargado:false, cargando:false, usuarios:[], permisos:[], modulos:[], perfiles:null, agentes:[], delegados:[], perfilErr:null, pfForm:null, form:null, aviso:null, vista:"usuario", uid:null, nodo:null, abiertos:new Set(), q:"", sel:new Set(), copiar:"" };
 
 // Contraseña temporal legible (sin caracteres confusos)
 function generarPassword(){
@@ -33,6 +33,14 @@ async function cargar(){
   ]);
   if (u.error || p.error || m.error) toast("No se han podido cargar los usuarios.");
   st.usuarios = u.data || []; st.permisos = p.data || []; st.modulos = m.data || [];
+  // Perfil comercial (migración 102): agentes que solo ven sus clientes; delegados, todos o solo los suyos
+  const [pf, ag, de] = await Promise.all([
+    sb.schema("comercial").from("usuarios_perfil").select("*"),
+    sb.schema("comercial").rpc("perfil_agentes"),
+    sb.schema("comercial").from("delegados").select("nombre").order("nombre"),
+  ]);
+  st.perfilErr = pf.error ? pf.error.message : null;
+  st.perfiles = pf.error ? null : (pf.data || []); st.agentes = ag.error ? [] : (ag.data || []); st.delegados = de.error ? [] : (de.data || []).map(x => x.nombre);
   st.cargado = true; st.cargando = false; render();
 }
 
@@ -156,7 +164,8 @@ function vistaUsuario(box){
     const n = st.permisos.filter(p => p.usuario_id === u.id).length;
     const b = el("button","uitem" + (u.id === st.uid ? " on" : "") + (!u.activo ? " off" : "")); b.type = "button";
     const t = el("span","un"); t.append(el("b",null,nombreU(u)), el("small",null,u.email)); b.append(t);
-    const tg = tagUsuario(u); b.append(tg || el("span","cnt", n ? `${n} módulos` : "sin permisos"));
+    const tg = tagUsuario(u); const pfu = (st.perfiles || []).find(x => x.usuario_id === u.id);
+    b.append(tg || (pfu ? el("span","tag mod", pfu.tipo === "agente" ? "agente" : "delegado") : null) || el("span","cnt", n ? `${n} módulos` : "sin permisos"));
     b.addEventListener("click", () => { st.uid = u.id; st.copiar = ""; render(); }); izq.append(b);
   }
   lay.append(izq);
@@ -176,8 +185,44 @@ function vistaUsuario(box){
   const cb = el("button","btn small","Copiar"); cb.disabled = !st.copiar;
   cb.addEventListener("click", () => { const o = st.usuarios.find(x => x.id === st.copiar); if (o && confirm(`¿Sustituir los permisos de ${nombreU(u)} por los de ${nombreU(o)}?`)){ st.copiar = ""; copiarPermisos(o.id, u.id); } });
   cp.append(s2, cb); der.append(cp);
+  der.append(perfilComercial(u));
   der.append(arbolPermisos(codes => nivelNodo(u.id, codes), (codes, v) => setNiveles([u.id], codes, v), false));
   lay.append(der); box.append(lay);
+}
+// ---------- Perfil comercial: qué clientes ve (agente: solo los suyos; delegado: todos o solo los de sus agentes y grupos) ----------
+function perfilComercial(u){
+  const w = el("div","uperfil");
+  w.append(el("h3",null,"Perfil comercial: qué clientes ve"));
+  if (st.perfiles == null){ w.append(el("p","err-msg","Falta ejecutar la migración 102 (perfil comercial) en Supabase." + (st.perfilErr ? " (" + st.perfilErr + ")" : ""))); return w; }
+  const act = st.perfiles.find(x => x.usuario_id === u.id) || null;
+  if (!st.pfForm || st.pfForm.uid !== u.id) st.pfForm = { uid:u.id, tipo:act ? act.tipo : "", agente:act ? act.agente || "" : "", delegado:act ? act.delegado || "" : "", solo:act ? !!act.solo_sus_clientes : false };
+  const F = st.pfForm;
+  const fila = el("div","uperfil-f");
+  const tipo = el("select"); for (const [v, t] of [["","Todos los clientes (sin límite)"],["agente","Agente: solo sus clientes"],["delegado","Delegado"]]) tipo.append(new Option(t, v)); tipo.value = F.tipo;
+  tipo.addEventListener("change", () => { F.tipo = tipo.value; render(); }); fila.append(tipo);
+  if (F.tipo === "agente"){ const s = el("select"); s.append(new Option("— Elige el agente —", ""));
+    for (const a of st.agentes) s.append(new Option(`${a.nombre || a.agente} (${a.clientes} clientes)`, a.agente));
+    if (F.agente && !st.agentes.some(a => a.agente === F.agente)) s.append(new Option(F.agente + " (sin clientes ahora)", F.agente));
+    s.value = F.agente; s.addEventListener("change", () => { F.agente = s.value; }); fila.append(s); }
+  if (F.tipo === "delegado"){ const s = el("select"); s.append(new Option("— Elige el delegado —", "")); for (const d of st.delegados) s.append(new Option(d, d));
+    if (F.delegado && !st.delegados.includes(F.delegado)) s.append(new Option(F.delegado, F.delegado));
+    s.value = F.delegado; s.addEventListener("change", () => { F.delegado = s.value; }); fila.append(s);
+    const l = el("label","chk"); const c = el("input"); c.type = "checkbox"; c.checked = F.solo; c.addEventListener("change", () => { F.solo = c.checked; }); l.append(c, " Solo los clientes de sus agentes y grupos"); fila.append(l); }
+  const g = el("button","btn small primary","Guardar perfil"); g.type = "button"; g.addEventListener("click", () => guardarPerfil(u, F)); fila.append(g);
+  w.append(fila);
+  w.append(el("p","hint", F.tipo === "agente" ? "Solo verá los clientes que tiene asignados en Maestro datos (agentes agrupados y agentes puestos a mano) en el CRM y en el Análisis de la demanda, sin totales de empresa. Consulta y comparte las Plantillas comerciales, pero no las edita. Dale permiso solo a «CRM de clientes» y «Análisis de la demanda»."
+    : F.tipo === "delegado" ? (F.solo ? "Verá los clientes de los agentes que cuelgan de él (Maestro datos › Delegados) y los de los grupos que lleva (Estructura comercial)." : "Ve todos los clientes. Marca la casilla para que vea solo los de sus agentes y grupos.")
+    : "Sin límite: ve todos los clientes de los módulos a los que tiene permiso."));
+  return w;
+}
+async function guardarPerfil(u, F){
+  const q = sb.schema("comercial").from("usuarios_perfil");
+  if (F.tipo === "agente" && !F.agente){ toast("Elige el agente."); return; }
+  if (F.tipo === "delegado" && !F.delegado){ toast("Elige el delegado."); return; }
+  const r = !F.tipo ? await q.delete().eq("usuario_id", u.id)
+    : await q.upsert({ usuario_id:u.id, tipo:F.tipo, agente:F.tipo === "agente" ? F.agente : null, delegado:F.tipo === "delegado" ? F.delegado : null, solo_sus_clientes:F.tipo === "delegado" && F.solo, actualizado:new Date().toISOString() }, { onConflict:"usuario_id" });
+  if (r.error){ toast("No se ha podido guardar el perfil: " + r.error.message); return; }
+  toast("Perfil comercial guardado"); st.pfForm = null; await cargar();
 }
 function vistaModulo(box){
   const lay = el("div","usrlay");

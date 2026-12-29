@@ -7,7 +7,7 @@
 // por UEN › familia › producto), Contacto y condiciones, Facturas, Pendiente de cobro, Cartera
 // Acuerdos (lectura de las tablas de Rappels, Cobros de clientes y Análisis de la demanda: migración 54)
 // e Incidencias (expedientes del SAT de comercial.incidencias, que se cargan en Comercial › Incidencias SAT: migración 58).
-import { sb, ctx, render, cabecera, nivel, isAdmin } from "../app.js";
+import { sb, ctx, render, cabecera, nivel, isAdmin, esAgente } from "../app.js";
 import { el, toast, ddMulti, sheet, saveXlsx, stamp } from "../util.js";
 import { accionesTitular, actividadTitular } from "./crm_gestion.js";
 import { subirAcuerdo, abrirAcuerdo, descargarAcuerdo, botonesDoc, estadoDoc, txtVigencia, claseEstado } from "./crm.js";
@@ -1050,7 +1050,7 @@ async function acuerdosCliente(r, box){
       const res = await q.order("creado_en",{ ascending:false }); if (res.error) throw res.error; return res.data; });
     box.textContent = "";
   } catch(e){ return errorPestana(box, e); }
-  if (ed()){
+  if (ed() && !esAgente()){
     const bar = el("div","crmc-fctl crm-bar");
     const b1 = el("button","btn small primary","＋ Acuerdo del cliente"); b1.type = "button"; b1.title = "Subir un PDF firmado con este cliente";
     b1.addEventListener("click", () => subirAcuerdo({ ambito:"cliente", cod:r.cliente_cod, nombre:r.nombre }, recargarAcu)); bar.append(b1);
