@@ -2523,3 +2523,8 @@ dialog.crm-dlg fieldset.crmg-sig legend{font-size:13px;font-weight:600;color:var
 .uperfil-f .chk{display:flex;align-items:center;gap:6px;font-size:14px}
 .uperfil .hint{margin:8px 0 0}
 .perfil-aviso{display:inline-block;margin-top:6px}
+
+/* v0.90.1 · App instalada en el móvil (pantalla completa): respeta los bordes del teléfono (muesca, barra inferior) */
+@media (display-mode: standalone){
+  body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom)}
+}
