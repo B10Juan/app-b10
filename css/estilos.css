@@ -2483,3 +2483,43 @@ dialog.crm-dlg fieldset.crmg-sig legend{font-size:13px;font-weight:600;color:var
 .portada-pend{display:inline-block;margin-top:16px;background:rgba(255,255,255,.14);color:#fff;padding:10px 14px;border-radius:8px;text-decoration:none;font-size:15px}
 .portada-pend.venc{background:rgba(180,35,24,.55)}
 .portada-pend:hover{background:rgba(255,255,255,.22)}
+/* ================= Móvil: pantallas que se cortaban (v0.89.1) =================
+   · Pestañas y selectores (.seg): pasan a varias filas en lugar de cortarse por la derecha.
+   · Tablas con la primera columna fija (comparativos por meses, cierres, márgenes…): la columna fija se estrecha
+     (el texto pasa a dos líneas) para que quepan los meses, que se ven deslizando a la izquierda.
+   · Formularios a una columna y calendarios más compactos. */
+@media (max-width:720px){
+  .seg{display:flex;flex-wrap:wrap;width:fit-content;max-width:100%}
+  .seg button{flex:1 1 auto;border-bottom:1px solid var(--line);padding:8px 10px;font-size:13.5px}
+  .crmc-pagtop,.crmc-tgrupo{flex-wrap:wrap}
+  .crmc-tgrupo{width:100%}
+  .crmc-tgrupo .seg{width:100%}
+  .tbl.fija th:first-child,.tbl.fija td:first-child{min-width:36vw;width:36vw;max-width:36vw;white-space:normal;overflow-wrap:break-word;line-height:1.25}
+  .cie-tbl td:first-child{min-width:36vw;max-width:36vw;white-space:normal;overflow-wrap:break-word}
+  .cie-tbl{font-size:12.5px}
+  .cie-tbl th,.cie-tbl td{padding:4px 6px}
+  .cie-tbl th.n,.cie-tbl td.n{min-width:58px}
+  .cie-wrap{max-height:none}
+  .tblwrap{-webkit-overflow-scrolling:touch}
+  .f2,dialog.crm-dlg .f2{grid-template-columns:1fr}
+  dialog.crm-dlg{width:calc(100vw - 16px);max-width:none;margin:8px auto}
+  .crmg-cal-d{min-height:64px;padding:2px}
+  .crmg-ev{font-size:10.5px;padding:1px 3px}
+  .crmg-cal-dh{padding:4px 3px;font-size:11px}
+  .crmg-tar{flex-wrap:wrap}
+  .crmg-tfec{width:auto}
+  .crmg-tacc{width:100%;justify-content:flex-end}
+  .crmg-acc .btn.primary{margin-left:0}
+  .crmg-kanban{grid-template-columns:repeat(7,minmax(240px,82vw));scroll-snap-type:x mandatory}
+  .crmg-col{scroll-snap-align:start}
+  .crm-card-acc .btn{padding:8px 6px}
+  .crmc-pag .crmc-tabs button{padding:8px 10px;font-size:13.5px}
+}
+/* Usuarios y permisos › perfil comercial (v0.90.0) */
+.uperfil{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0 14px;background:var(--surface-2)}
+.uperfil h3{margin:0 0 8px;font-size:15px}
+.uperfil-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.uperfil-f select{padding:6px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);font:inherit}
+.uperfil-f .chk{display:flex;align-items:center;gap:6px;font-size:14px}
+.uperfil .hint{margin:8px 0 0}
+.perfil-aviso{display:inline-block;margin-top:6px}
