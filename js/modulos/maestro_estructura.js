@@ -62,8 +62,9 @@ function preparar(x){
 }
 const nomAg = k => { const a = E.d.ag.get(k); return a ? a.nombre : k || "(sin agente)"; };
 const delAg = k => { const a = E.d.ag.get(k); return a && a.delegado || null; };
-// Por grupo o en «Resto de grupos»: sus tiendas no van en los agentes
-const porGrupo = c => { const g = E.d.gr.get(c.g); return !!g && (g.modo === "grupo" || g.modo === "resto"); };
+// Por grupo, en «Resto de grupos» o pendiente de decidir: sus tiendas no van en los agentes
+const porGrupo = c => { const g = E.d.gr.get(c.g); return !!g && g.modo !== "agentes"; };
+const sinDefinir = c => { const g = E.d.gr.get(c.g); return !!g && !g.modo; };
 const MODO = { grupo:"Por grupo", agentes:"Por agentes", resto:"Resto de grupos" };
 // Cliente pendiente: va en el presupuesto de los agentes y no tiene agente, o el que tiene está de baja
 const motivo = c => { if (porGrupo(c)) return null; if (!c.ag || c.ag === SINAG) return "Sin agente"; const a = E.d.ag.get(c.ag); return a && a.baja ? "Agente de baja" : null; };
@@ -243,7 +244,7 @@ async function quitarAgente(a){
 // ---------- Clientes ----------
 function vClientes(box){
   const D = E.d, L = D.cl.filter(c => pasa(c.nom, c.c, c.g, nomAg(c.ag), delAg(c.ag)) &&
-    (E.fc === "todos" || (E.fc === "pend" ? motivo(c) : E.fc === "man" ? c.man : E.fc === "grupo" ? porGrupo(c) : !porGrupo(c)))).sort((a, b) => b.v - a.v || b.w - a.w);
+    (E.fc === "todos" || (E.fc === "pend" ? motivo(c) : E.fc === "man" ? c.man : E.fc === "grupo" ? porGrupo(c) && !sinDefinir(c) : !porGrupo(c)))).sort((a, b) => b.v - a.v || b.w - a.w);
   if (!L.length){ if (E.fc === "pend" && !E.q) box.append(el("div","card empty","Todos los clientes tienen agente activo.")); else vacio(box); return; }
   const g = new Map(); for (const c of L){ if (!g.has(c.ag)) g.set(c.ag, []); g.get(c.ag).push(c); }
   const GR = [...g].map(([a, xs]) => ({ a, xs, v:suma(xs, "v"), w:suma(xs, "w"), p:xs.some(motivo) })).sort((x, y) => y.p - x.p || y.v - x.v);
@@ -369,6 +370,6 @@ async function exportar(){
   const G = [...D.gr.values()].sort((a, b) => b.v - a.v), A = [...D.ag.values()].filter(a => a.xs.length || a.alta).sort((a, b) => (a.delegado || "~").localeCompare(b.delegado || "~", "es") || b.v - a.v), C = [...D.cl].sort((a, b) => b.v - a.v);
   hoja("Grupos", ["Grupo","Presupuesto","Delegado","Clientes","Agentes",a0,a1], G.map(g => [g.k, M[g.modo] || "", g.k === NOG ? "" : g.delegado || "", g.xs.length, g.ags.length, r2(g.w), r2(g.v)]), [26,16,22,10,10,18,18], [5,6]);
   hoja("Agentes", ["Agente","Códigos AX","Delegado","Estado","Clientes",a0,a1], A.map(a => [a.nombre, a.codigos.join(", "), a.delegado || "", a.baja ? "De baja" : "Activo", a.xs.length, r2(a.w), r2(a.v)]), [34,34,22,12,10,18,18], [5,6]);
-  hoja("Clientes", ["Código","Cliente","Grupo","Presupuesto","Agente","Delegado","Agente en AX",a0,a1], C.map(c => [c.c, c.nom || "", c.g, porGrupo(c) ? (D.gr.get(c.g).modo === "resto" ? "Resto de grupos" : "Su grupo") : "Agente", c.ag ? nomAg(c.ag) : "", (porGrupo(c) ? D.gr.get(c.g).delegado : delAg(c.ag)) || "", c.ax || "", r2(c.w), r2(c.v)]), [12,44,20,14,32,22,32,18,18], [7,8]);
+  hoja("Clientes", ["Código","Cliente","Grupo","Presupuesto","Agente","Delegado","Agente en AX",a0,a1], C.map(c => [c.c, c.nom || "", c.g, sinDefinir(c) ? "Grupo sin definir" : porGrupo(c) ? (D.gr.get(c.g).modo === "resto" ? "Resto de grupos" : "Su grupo") : "Agente", c.ag ? nomAg(c.ag) : "", (porGrupo(c) ? D.gr.get(c.g).delegado : delAg(c.ag)) || "", c.ax || "", r2(c.w), r2(c.v)]), [12,44,20,14,32,22,32,18,18], [7,8]);
   await saveXlsx(wb, `Estructura_comercial_${stamp()}.xlsx`);
 }

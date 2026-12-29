@@ -67,9 +67,9 @@ function calcular(){
   const ent = new Map();
   const cl = (B.clientes || []).map(c => ({ c:c.c, nom:c.nom || c.c, g:c.g || NOG, ag:c.ag || "", v:+c.v || 0, w:+c.w || 0, man:!!c.man, pais:(B.paises || {})[c.c] || "(sin país)" }));
   for (const c of cl){
-    const g = c.g === NOG ? null : cfg.get(c.g), porG = g && g.modo === "grupo", rg = g && g.modo === "resto"; if (c.g !== NOG && !(g && g.modo)) M.avisos.sinModo.add(c.g);
-    const k = rg ? kl("resto_grupos", g.delegado || "-") : porG ? kl("grupo", c.g) : kl("agente", c.ag);
-    if (!ent.has(k)){ const a = AG.get(c.ag); ent.set(k, rg ? { k, nivel:"resto_grupos", clave:g.delegado || "-", nom:"Resto de grupos", del:g.delegado || "", xs:[] } : porG ? { k, nivel:"grupo", clave:c.g, nom:c.g, del:g.delegado || "", xs:[] } : { k, nivel:"agente", clave:c.ag, nom:a ? a.nombre : c.ag || "(sin agente)", del:a && a.delegado || "", baja:!!(a && a.baja), xs:[] }); }
+    const g = c.g === NOG ? null : cfg.get(c.g), porG = g && g.modo === "grupo", rg = g && g.modo === "resto", pe = c.g !== NOG && !(g && g.modo); if (c.g !== NOG && !(g && g.modo)) M.avisos.sinModo.add(c.g);
+    const k = pe ? kl("pend", c.g) : rg ? kl("resto_grupos", g.delegado || "-") : porG ? kl("grupo", c.g) : kl("agente", c.ag);
+    if (!ent.has(k)){ const a = AG.get(c.ag); ent.set(k, pe ? { k, nivel:"pend", clave:c.g, nom:c.g, del:g && g.delegado || "", xs:[] } : rg ? { k, nivel:"resto_grupos", clave:g.delegado || "-", nom:"Resto de grupos", del:g.delegado || "", xs:[] } : porG ? { k, nivel:"grupo", clave:c.g, nom:c.g, del:g.delegado || "", xs:[] } : { k, nivel:"agente", clave:c.ag, nom:a ? a.nombre : c.ag || "(sin agente)", del:a && a.delegado || "", baja:!!(a && a.baja), xs:[] }); }
     ent.get(k).xs.push(c);
   }
   // agentes añadidos en el maestro que todavía no tienen clientes
@@ -96,12 +96,14 @@ function calcular(){
       reparte(e.rep, R.xs, R.imp);
     } else reparte(e.rep, e.xs, e.imp);
     if (e.nivel === "resto_grupos"){ const m = new Map(); for (const c of e.xs){ if (!m.has(c.g)) m.set(c.g, []); m.get(c.g).push(c); } e.grs = [...m].map(([g, xs]) => ({ g, xs, v:suma(xs, "v"), w:suma(xs, "w") })).sort((a, b) => b.v - a.v || b.w - a.w); }
-    if (!e.del){ M.avisos.sinDel++; } if (e.baja) M.avisos.baja++;
+    if (!e.del && e.nivel !== "pend"){ M.avisos.sinDel++; } if (e.baja) M.avisos.baja++;
   }
-  M.ent = [...ent.values()].filter(e => Math.abs(e.v) >= .5 || Math.abs(e.w) >= .5 || e.l || !e.xs.length || com.has(e.k)).sort((x, y) => y.v - x.v || y.w - x.w);
-  M.t = { v:suma(M.ent, "v"), w:suma(M.ent, "w"), imp:suma(M.ent, "imp") }; M.sf = M.ent.filter(e => !e.l && e.v > 0);
+  M.ent = [...ent.values()].filter(e => Math.abs(e.v) >= .5 || Math.abs(e.w) >= .5 || e.l || !e.xs.length || com.has(kl(nvNota(e), e.clave))).sort((x, y) => y.v - x.v || y.w - x.w);
+  M.t = { v:suma(M.ent, "v"), w:suma(M.ent, "w"), imp:suma(M.ent, "imp") }; M.sf = M.ent.filter(e => !e.l && e.v > 0 && e.nivel !== "pend"); M.pend = M.ent.filter(e => e.nivel === "pend");
   V.m = M;
 }
+// Las notas de un grupo pendiente de decidir se guardan como las del grupo: siguen ahí cuando se define
+const nvNota = e => e.nivel === "pend" ? "grupo" : e.nivel;
 const relevante = (c, tot, u) => tot > 0 && c.v > 0 && c.v / tot * 100 >= u;
 // Reparte un importe entre clientes según su demanda (solo para las vistas por mercado y por grupo)
 function reparte(rep, xs, imp){ const p = xs.reduce((s, c) => s + Math.max(0, c.v), 0); for (const c of xs) rep.push({ c, imp: p ? imp * Math.max(0, c.v) / p : 0 }); if (!p && Math.abs(imp) >= .5) rep.push({ esp:"(sin repartir)", imp }); }
@@ -174,15 +176,15 @@ function barraPresupuesto(box){
 }
 function kpis(box){
   const M = V.m, k = el("div","kpis"), kpi = (t, v, s, cl, sc) => { const d = el("div","kpi" + (cl ? " " + cl : "")); d.append(el("small",null,t), el("b",null,v)); if (s) d.append(el("span","delta" + (sc || ""), s)); return d; };
-  const h = M.hasta ? `${M.hasta.slice(8,10)}/${M.hasta.slice(5,7)}` : "", vp = vari(M.t.imp, M.t.v), va = vari(M.t.v, M.t.w), fij = M.t.v ? 1 - suma(M.sf, "v") / M.t.v : 1;
+  const h = M.hasta ? `${M.hasta.slice(8,10)}/${M.hasta.slice(5,7)}` : "", vp = vari(M.t.imp, M.t.v), va = vari(M.t.v, M.t.w), fij = M.t.v ? 1 - (suma(M.sf, "v") + suma(M.pend, "v")) / M.t.v : 1;
   k.append(kpi(`Demanda ${M.a}`, eur(M.t.w), "Año completo"), kpi(`Demanda ${M.b}`, eur(M.t.v), `${pct(va)} sobre ${M.a}${h && h !== "31/12" ? ` · pedidos hasta el ${h}` : ""}`, "", cls(va)),
     kpi(`Presupuesto ${M.anio}`, eur(M.t.imp), `${pct(vp) || "0 %"} · ${dif(M.t.imp - M.t.v) || "0 €"} sobre ${M.b}`, "", cls(vp)),
-    kpi("Sin fijar", String(M.sf.length), M.sf.length ? `Cuentan como en ${M.b} · fijado el ${dec(fij * 100, 0)} % de la demanda` : "Todos los grupos y agentes tienen cifra", M.sf.length ? "warn" : ""));
+    kpi("Sin fijar", String(M.sf.length), M.sf.length ? `Cuentan como en ${M.b} · fijado el ${dec(fij * 100, 0)} % de la demanda` : M.pend.length ? `Todo fijado, salvo ${plural(M.pend.length, "grupo pendiente", "grupos pendientes")} de decidir` : "Todos los grupos y agentes tienen cifra", M.sf.length ? "warn" : ""));
   box.append(k);
 }
 function avisos(box){
   const A = V.m.avisos, t = [], mal = V.m.ent.filter(e => e.aviso && e.aviso.mal);
-  if (A.sinModo.size) t.push(`${plural(A.sinModo.size, "grupo sin definir", "grupos sin definir")}: sus tiendas cuentan en los agentes`);
+  if (A.sinModo.size) t.push(`${plural(A.sinModo.size, "grupo pendiente de decidir", "grupos pendientes de decidir")}: ${A.sinModo.size === 1 ? "va" : "van"} aparte y ${A.sinModo.size === 1 ? "cuenta" : "cuentan"} como en ${V.m.b}`);
   if (A.sinDel) t.push(`${plural(A.sinDel, "grupo o agente", "grupos y agentes")} sin delegado`); if (A.baja) t.push(`${plural(A.baja, "agente de baja", "agentes de baja")} con clientes`);
   if (V.d.pres.estado === "aprobado") t.length = 0;
   if (t.length){ const c = el("p","pv-aviso"), a = el("a",null,"Completar en Maestro datos"); a.href = "#maestro-comercial"; c.append(document.createTextNode(t.join(" · ") + ". "), a, document.createTextNode(" "), boton("Volver a leer", cargar, "btn small")); box.append(c); }
@@ -218,7 +220,7 @@ function celdaNota(tr, nv, clave, nom){
 const enlace = (nom, fn) => { const b = boton(nom, e => { e.stopPropagation(); fn(); }, "pv-lnk"); b.title = "Ver la evolución mensual"; return b; };
 function arbol(box){
   const M = V.m, qq = norm(V.q.trim()), casa = e => !qq || norm(e.nom + " " + e.del).includes(qq) || e.xs.some(c => norm(c.nom + " " + c.c + (e.grs ? " " + c.g : "")).includes(qq));
-  const L = M.ent.filter(e => casa(e) && (!V.sinFijar || !e.l)); if (!L.length){ box.append(el("div","card empty","Nada con esos filtros.")); return; }
+  const L = M.ent.filter(e => casa(e) && (!V.sinFijar || (!e.l && e.nivel !== "pend"))); if (!L.length){ box.append(el("div","card empty","Nada con esos filtros.")); return; }
   const G = new Map(); for (const e of L){ if (!G.has(e.del)) G.set(e.del, []); G.get(e.del).push(e); }
   const GR = [...G].sort((x, y) => (x[0] === "") - (y[0] === "") || x[0].localeCompare(y[0], "es"));
   const bar = el("div","mc-bar"); const f = (a, b) => () => { for (const [d] of GR) V.tog.set("d|" + d, a); for (const e of L) V.tog.set(e.k, b); render(); };
@@ -229,22 +231,22 @@ function arbol(box){
     const kd = "d|" + d, open = V.tog.has(kd) ? V.tog.get(kd) : true, tr = el("tr","mz-gcab"), td = el("td","l"), nom = d || "Sin delegado";
     chev(td, kd, open); td.append(el("b",null, nom), el("span","mz-n", ` · ${plural(xs.length, "línea", "líneas")}`)); tr.append(td); cifras(tr, { v:suma(xs, "v"), w:suma(xs, "w"), imp:suma(xs, "imp") }); celdaNota(tr, "delegado", d || "-", nom);
     tr.addEventListener("click", e => { if (!e.target.closest("button")){ V.tog.set(kd, !open); render(); } }); b.append(tr);
-    if (open) for (const nv of ["grupo","agente"]){
-      const ys = xs.filter(e => (e.nivel === "agente") === (nv === "agente")).sort((a, b) => !!a.grs - !!b.grs); if (!ys.length) continue;
-      const ts = el("tr","pv-sub"), t0 = el("td","l pv-n1", nv === "grupo" ? "Grupos" : "Agentes"); ts.append(t0); cifras(ts, { v:suma(ys, "v"), w:suma(ys, "w"), imp:suma(ys, "imp") }); ts.append(el("td")); b.append(ts);
+    if (open) for (const nv of ["grupo","agente","pend"]){
+      const ys = xs.filter(e => (e.nivel === "resto_grupos" ? "grupo" : e.nivel) === nv).sort((a, b) => !!a.grs - !!b.grs); if (!ys.length) continue;
+      const ts = el("tr","pv-sub"), t0 = el("td","l pv-n1", { grupo:"Grupos", agente:"Agentes", pend:"Grupos pendientes de decidir" }[nv]); ts.append(t0); cifras(ts, { v:suma(ys, "v"), w:suma(ys, "w"), imp:suma(ys, "imp") }); ts.append(el("td")); b.append(ts);
       for (const e of ys) filaEnt(b, e, chev, qq);
     }
   }
   const tt = el("tr","wk"); tt.append(el("td","l", qq || V.sinFijar ? "Total de lo que se ve" : "Total")); cifras(tt, { v:suma(L, "v"), w:suma(L, "w"), imp:suma(L, "imp") }); celdaNota(tt, "total", "-", "Total"); b.append(tt);
-  box.append(w, el("p","hint", `Demanda = pedidos netos. Escribe el % o el importe: lo último que escribas manda (en negrita) y calcula lo otro; si lo borras, queda sin fijar. Un grupo o agente sin fijar cuenta como en ${M.b}; un cliente sin fijar crece como su agente. Pulsa un nombre para ver su evolución mensual.`));
+  box.append(w, el("p","hint", `Demanda = pedidos netos. Escribe el % o el importe: lo último que escribas manda (en negrita) y calcula lo otro; si lo borras, queda sin fijar. Un grupo o agente sin fijar cuenta como en ${M.b}; un cliente sin fijar crece como su agente. Los grupos pendientes de decidir no llevan objetivo hasta que se definen en Maestro datos. Pulsa un nombre para ver su evolución mensual.`));
 }
 function filaEnt(b, e, chev, qq){
-  const M = V.m, ag = e.nivel === "agente" || !!e.grs, open = ag && V.tog.has(e.k) ? V.tog.get(e.k) : false, tr = el("tr", e.l || !e.v ? "" : "mz-sin"), td = el("td","l pv-n2");
+  const M = V.m, ag = e.nivel === "agente" || !!e.grs, open = ag && V.tog.has(e.k) ? V.tog.get(e.k) : false, tr = el("tr", e.nivel === "pend" ? "mc-det" : e.l || !e.v ? "" : "mz-sin"), td = el("td","l pv-n2");
   if (ag) chev(td, e.k, open); else td.append(el("span","pv-hue")); td.append(enlace(e.nom, () => meses(e.nom, e.xs)));
   const nc = conDemanda(e.xs).length; if (e.grs) td.append(el("small","mz-n", ` · ${plural(e.grs.length, "grupo", "grupos")}`));
   if (nc){ const bc = boton(plural(nc, "cliente", "clientes"), () => dlgClientes(e), "pv-nota pv-mv"); bc.title = "Ver todos sus clientes, con su consumo y el código de agente que los trae"; td.append(bc); }
   if (e.baja) td.append(el("small","md-av"," · de baja")); if (e.aviso) { const s = el("small", e.aviso.mal ? "pv-rojo" : "md-av", e.aviso.mal ? " · no cuadra" : " · revisar el resto"); s.title = e.aviso.t; td.append(s); }
-  tr.append(td); cifras(tr, e); celdaNota(tr, e.nivel, e.clave, e.nom); b.append(tr); if (!open) return;
+  tr.append(td); cifras(tr, e.nivel === "pend" ? { v:e.v, w:e.w, imp:e.imp } : e); celdaNota(tr, nvNota(e), e.clave, e.nom); b.append(tr); if (!open) return;
   if (e.grs){ for (const g of e.grs){ const t = el("tr","mc-det"), n = el("td","l pv-n3"), va = vari(g.v, g.w), k = conDemanda(g.xs).length; n.append(enlace(g.g, () => meses(g.g, g.xs)), el("small","mz-n", ` · ${plural(k, "cliente", "clientes")} · ${e.v > 0 ? dec(g.v / e.v * 100) : 0} % del resto`));
       t.append(n, el("td","n", eur(g.w)), el("td","n", eur(g.v)), el("td","n" + cls(va), pct(va)), el("td"), el("td"), el("td"), el("td")); b.append(t); }
     const th = el("tr"), tq = el("td","l pv-n3 mz-n","Para presupuestar uno aparte, cámbialo a «Por grupo» en Maestro datos › Estructura comercial."); tq.colSpan = 8; th.append(tq); b.append(th); return; }
@@ -359,7 +361,7 @@ async function eliminar(){ const p = V.d.pres; if (!confirm(`¿Eliminar el presu
   const r = await cm().from("pv_presupuestos").delete().eq("id", p.id); if (r.error){ toast("No se ha podido eliminar: " + errTxt(r.error)); return; } toast("Eliminado"); V.id = null; V.d = null; cargarLista(); }
 async function aprobar(si){
   const M = V.m, p = V.d.pres, h = M.hasta || "", mal = M.ent.filter(e => e.aviso && e.aviso.mal).length;
-  const t = si ? `Al aprobar «${p.nombre}» se guardan la demanda de ${M.b} y la estructura comercial de hoy, y ya no se puede cambiar (se puede reabrir).` + (h.slice(5) < "12-31" ? `\n\n· ${M.b} no está cerrado: hay pedidos hasta el ${h.slice(8,10)}/${h.slice(5,7)}.` : "") + (M.sf.length ? `\n· ${plural(M.sf.length, "línea sin fijar", "líneas sin fijar")}: contarán como en ${M.b}.` : "") + (mal ? `\n· ${plural(mal, "agente no cuadra", "agentes no cuadran")} con sus clientes.` : "") + "\n\n¿Aprobar?" : `Al reabrir «${p.nombre}» se vuelve a calcular con la demanda y la estructura actuales. ¿Reabrir?`;
+  const t = si ? `Al aprobar «${p.nombre}» se guardan la demanda de ${M.b} y la estructura comercial de hoy, y ya no se puede cambiar (se puede reabrir).` + (h.slice(5) < "12-31" ? `\n\n· ${M.b} no está cerrado: hay pedidos hasta el ${h.slice(8,10)}/${h.slice(5,7)}.` : "") + (M.sf.length ? `\n· ${plural(M.sf.length, "línea sin fijar", "líneas sin fijar")}: contarán como en ${M.b}.` : "") + (M.pend.length ? `\n· ${plural(M.pend.length, "grupo pendiente", "grupos pendientes")} de decidir: contarán como en ${M.b}.` : "") + (mal ? `\n· ${plural(mal, "agente no cuadra", "agentes no cuadran")} con sus clientes.` : "") + "\n\n¿Aprobar?" : `Al reabrir «${p.nombre}» se vuelve a calcular con la demanda y la estructura actuales. ¿Reabrir?`;
   if (!confirm(t)) return; const r = await cm().rpc("pv_aprobar", { p_id:p.id, p_si:si }); if (r.error){ toast("No se ha podido guardar: " + errTxt(r.error)); return; } toast(si ? "Presupuesto aprobado" : "Presupuesto reabierto"); V.d = null; cargarLista();
 }
 function dlgNotas(nv, clave, nom){
@@ -374,6 +376,7 @@ function dlgNotas(nv, clave, nom){
   pinta(); dlg.showModal();
 }
 
+const ORD = { grupo:0, resto_grupos:1, agente:2, pend:3 };
 // ---------- Excel: detalle por niveles, con las variaciones en fórmula ----------
 async function exportar(){
   const M = V.m, p = V.d.pres, wb = XLSX.utils.book_new(), r2 = v => Math.round(v * 100) / 100;
@@ -386,8 +389,8 @@ async function exportar(){
   const F = [], G = new Map(); for (const e of M.ent){ if (!G.has(e.del)) G.set(e.del, []); G.get(e.del).push(e); }
   for (const [d, xs] of [...G].sort((x, y) => (x[0] === "") - (y[0] === "") || x[0].localeCompare(y[0], "es"))){
     F.push([d || "Sin delegado", suma(xs, "w"), suma(xs, "v"), suma(xs, "imp"), nota("delegado", d || "-"), 0, "tot"]);
-    for (const e of [...xs].sort((x, y) => (x.nivel === "agente") - (y.nivel === "agente") || !!x.grs - !!y.grs)){
-      F.push([e.nivel === "grupo" ? "Grupo " + e.nom : e.nom, e.w, e.v, e.imp, nota(e.nivel, e.clave), 1]);
+    for (const e of [...xs].sort((x, y) => ORD[x.nivel] - ORD[y.nivel])){
+      F.push([e.nivel === "grupo" ? "Grupo " + e.nom : e.nivel === "pend" ? `Grupo ${e.nom} (pendiente de decidir)` : e.nom, e.w, e.v, e.imp, nota(nvNota(e), e.clave), 1]);
       if (e.grs) for (const g of e.grs) F.push(["Grupo " + g.g, g.w, g.v, e.rep.reduce((s, r) => s + (r.c && r.c.g === g.g ? r.imp : 0), 0), "", 2]);
       if (e.nivel === "agente" && (e.rel.length || e.nuevos.imp)){ for (const c of e.rel) F.push([`${c.nom} (${c.c})`, c.w, c.v, c.imp, nota("cliente", c.c), 2]); if (e.nuevos.imp) F.push(["Clientes nuevos", 0, 0, e.nuevos.imp, nota("nuevos", e.clave), 2]); F.push(["Resto de clientes", e.resto.w, e.resto.v, e.resto.imp, nota("resto", e.clave), 2]); }
     }
