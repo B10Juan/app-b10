@@ -2278,7 +2278,7 @@ dialog.dlgventas{max-width:min(1000px,96vw);width:1000px}
 .mz .mc-tbl .mc-nom{cursor:pointer}
 .mz .mc-tbl td.mc-sang{padding-left:24px}
 .mz .mc-tbl .md-sel{min-width:0;width:146px}
-.mz .mc-tbl .md-sel.mc-modo{width:122px}
+.mz .mc-tbl .md-sel.mc-modo{width:142px}
 .mz .mc-tbl .md-sel.mc-falta{background:var(--amber-soft);border-color:color-mix(in srgb,var(--amber) 35%,transparent)}
 .mz .mc-tbl tr.mz-sin .md-sel:not(.mc-falta):has(option:checked:not([value=""])){background:var(--surface-2);border-color:var(--line-strong)}
 .mz .mc-tbl tr.mc-det td{color:var(--ink-2);font-size:13.5px}
@@ -2549,3 +2549,7 @@ dialog.pv-cldlg .pv-tbl th,dialog.pv-cldlg .pv-tbl td.n,dialog.pv-cldlg .pv-tbl 
 dialog.pv-cldlg .pv-tbl td.pv-n2{padding-left:30px}
 dialog.pv-cldlg .pv-tbl .pv-imp{min-width:108px}
 dialog.pv-cldlg .pv-tbl .up{color:var(--arrive)}dialog.pv-cldlg .pv-tbl .down{color:var(--red)}
+
+/* ---- Estructura comercial: marcar grupos pequeños ---- */
+.mz .mc-peq{display:inline-flex;align-items:center;gap:6px;align-self:center;font-size:14px;white-space:nowrap}
+.mz .mc-peq input{width:84px;box-sizing:border-box;text-align:right;border:1px solid var(--line-strong);border-radius:6px;padding:6px 8px;background:var(--surface);font:inherit;font-size:14px;color:var(--ink)}

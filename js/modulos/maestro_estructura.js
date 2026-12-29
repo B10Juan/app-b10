@@ -15,7 +15,7 @@ const cm = () => sb.schema("comercial");
 const NOG = "NOGRUPO", SINAG = "SIN AGENTE", SIN = "", MAX = 60;
 // Año de la demanda que se enseña: el que sirve de base al presupuesto (de octubre a diciembre, el año en curso; si no, el anterior)
 const anioBase = () => { const h = new Date(); return h.getMonth() >= 9 ? h.getFullYear() : h.getFullYear() - 1; };
-const E = { d:null, loading:false, error:null, guardando:false, sub:"grupos", q:"", sel:new Set(), tog:new Map(), todo:new Set(), qa:"",
+const E = { peq:"10.000", d:null, loading:false, error:null, guardando:false, sub:"grupos", q:"", sel:new Set(), tog:new Map(), todo:new Set(), qa:"",
             fg:"todos", fa:"todos", fc:"todos", conDem:true };
 
 const nf = v => String(Math.abs(Math.round(v))).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
@@ -62,7 +62,9 @@ function preparar(x){
 }
 const nomAg = k => { const a = E.d.ag.get(k); return a ? a.nombre : k || "(sin agente)"; };
 const delAg = k => { const a = E.d.ag.get(k); return a && a.delegado || null; };
-const porGrupo = c => { const g = E.d.gr.get(c.g); return !!g && g.modo === "grupo"; };
+// Por grupo o en «Resto de grupos»: sus tiendas no van en los agentes
+const porGrupo = c => { const g = E.d.gr.get(c.g); return !!g && (g.modo === "grupo" || g.modo === "resto"); };
+const MODO = { grupo:"Por grupo", agentes:"Por agentes", resto:"Resto de grupos" };
 // Cliente pendiente: va en el presupuesto de los agentes y no tiene agente, o el que tiene está de baja
 const motivo = c => { if (porGrupo(c)) return null; if (!c.ag || c.ag === SINAG) return "Sin agente"; const a = E.d.ag.get(c.ag); return a && a.baja ? "Agente de baja" : null; };
 // Agente que hace falta: lleva clientes que se presupuestan por agentes
@@ -93,19 +95,24 @@ export function tabEstructura(box){
   top.append(sv);
   const q = el("input"); q.type = "search"; q.placeholder = { grupos:"Grupo o delegado", agentes:"Agente, código o delegado", clientes:"Cliente, código, grupo o agente" }[E.sub]; q.value = E.q; q.dataset.k = "mc-eq"; q.className = "mz-q";
   q.addEventListener("input", () => { E.q = q.value; E.sel.clear(); render(); }); top.append(q);
-  const FIL = { grupos:["fg", [["todos","Todos los grupos"],["sinmodo","Sin definir"],["sindel","Sin delegado"],["grupo","Se presupuestan por grupo"],["agentes","Se presupuestan por agentes"]]],
+  const FIL = { grupos:["fg", [["todos","Todos los grupos"],["sinmodo","Sin definir"],["sindel","Sin delegado"],["grupo","Se presupuestan por grupo"],["agentes","Se presupuestan por agentes"],["resto","En «Resto de grupos»"]]],
                 agentes:["fa", [["todos","Todos los agentes"],["sindel","Sin delegado"],["baja","De baja"],["alta","Añadidos en la app"]]],
                 clientes:["fc", [["todos","Todos los clientes"],["pend","Sin agente activo"],["agentes","En el presupuesto de los agentes"],["grupo","En el presupuesto de su grupo"],["man","Agente cambiado aquí"]]] }[E.sub];
   const fs = el("select","md-sel"); fs.dataset.k = "mc-fil"; fs.title = "Filtrar"; for (const [v, t] of FIL[1]) fs.append(new Option(t, v)); fs.value = E[FIL[0]];
   fs.addEventListener("change", () => { E[FIL[0]] = fs.value; E.sel.clear(); render(); }); top.append(fs);
   if (E.sub === "agentes"){ const lb = el("label","chk"), cb = el("input"); cb.type = "checkbox"; cb.checked = E.conDem; cb.addEventListener("change", () => { E.conDem = cb.checked; E.sel.clear(); render(); }); lb.append(cb, document.createTextNode(` Solo con pedidos en ${D.anio - 1} o ${D.anio}`)); top.append(lb); }
+  if (ed() && E.sub === "grupos"){
+    const m = el("span","mc-peq"), ip = el("input"); ip.value = E.peq; ip.inputMode = "numeric"; ip.dataset.k = "mc-peq"; ip.setAttribute("aria-label","Demanda máxima en euros"); ip.addEventListener("input", () => { E.peq = ip.value; }); 
+    const marca = () => { const v = +String(E.peq).replace(/[^\d]/g, ""); if (!v){ toast("Escribe un importe en euros"); return; } const L = G.filter(g => g.k !== NOG && g.v < v); E.fg = "todos"; E.q = ""; E.sel = new Set(L.map(g => g.k)); render();
+      toast(L.length ? `${plural(L.length, "grupo marcado", "grupos marcados")}, ${eur(suma(L, "v"))} en ${D.anio}. Elige «Resto de grupos» a la derecha` : "Ningún grupo por debajo de ese importe"); };
+    ip.addEventListener("keydown", e => { if (e.key === "Enter") marca(); }); m.append(boton("Marcar los de menos de", marca), ip, document.createTextNode(" €")); top.append(m); }
   const acc = el("div","acc");
   if (ed() && E.sub === "grupos" && gSinModo.length) acc.append(boton(`Proponer los ${gSinModo.length} sin definir`, proponer));
   if (ed() && E.sub === "agentes") acc.append(boton("＋ Añadir agente", dlgAgente));
   acc.append(boton(ed() ? "Delegados…" : "Delegados", dlgDelegados), boton("Exportar a Excel", exportar)); top.append(acc); box.append(top);
 
   box.append(el("p","mz-metodo", {
-    grupos:"Cada grupo entra en el presupuesto como grupo (una cifra para todo el grupo) o por sus agentes (cada agente presupuesta sus tiendas). Despliega un grupo para ver qué agentes lo llevan. " +
+    grupos:"Cada grupo entra en el presupuesto como grupo (una cifra para todo el grupo), por sus agentes (cada agente presupuesta sus tiendas) o en «Resto de grupos» (los de poco volumen, juntos en una línea por delegado). Despliega un grupo para ver qué agentes lo llevan. " +
       "NOGRUPO son los clientes sin grupo: van siempre en el presupuesto de los agentes.",
     agentes:"Cada agente cuelga de un delegado. Es el mismo «Delegado APP» que usa el Análisis de la demanda, para toda su historia. Al dar de baja un agente, sus clientes quedan pendientes de pasar a otro.",
     clientes:"Agente de cada cliente: el que trae AX o el que pongas aquí, que manda y no se pierde al actualizar el Excel. Si lo lleva directamente un delegado, elige al delegado como agente. " +
@@ -155,10 +162,10 @@ function vGrupos(box){
     const tdM = el("td","l"), tdD = el("td","l");
     if (nog){ tdM.textContent = "Por agentes"; tdD.textContent = "El de cada agente"; }
     else if (ed()){
-      const s = el("select","md-sel mc-modo" + (g.modo ? "" : " mc-falta")); s.dataset.k = "mc-m-" + g.k; if (!g.modo) s.append(new Option("Sin definir","")); s.append(new Option("Por grupo","grupo"), new Option("Por agentes","agentes")); s.value = g.modo || "";
+      const s = el("select","md-sel mc-modo" + (g.modo ? "" : " mc-falta")); s.dataset.k = "mc-m-" + g.k; if (!g.modo) s.append(new Option("Sin definir","")); s.append(new Option("Por grupo","grupo"), new Option("Por agentes","agentes"), new Option("Resto de grupos","resto")); s.value = g.modo || "";
       s.addEventListener("change", () => guardarGrupos([g.k], { modo:s.value })); tdM.append(s);
       const sd = selDelegado(g.delegado, v => guardarGrupos([g.k], { delegado:v }), "mc-d-" + g.k); if (!g.delegado) sd.classList.add("mc-falta"); tdD.append(sd);
-    } else { tdM.textContent = g.modo === "grupo" ? "Por grupo" : g.modo ? "Por agentes" : "Sin definir"; tdD.textContent = g.delegado || "—"; }
+    } else { tdM.textContent = MODO[g.modo] || "Sin definir"; tdD.textContent = g.delegado || "—"; }
     tr.append(nog ? el("td","mc-ck") : casilla([g.k]), tdN, tdM, tdD, el("td","n", g.xs.length.toLocaleString("es-ES")), el("td","n", String(g.ags.length)), imp(g.w), imp(g.v), el("td","n", pct(g.v, tot))); b.append(tr);
     if (open) for (const a of g.ags){
       const t2 = el("tr","mc-det"), n = el("td","l mc-sang", nomAg(a.ag)), dl = delAg(a.ag); if (D.ag.get(a.ag)?.baja) n.append(el("small","md-av"," · de baja"));
@@ -171,15 +178,17 @@ function vGrupos(box){
 async function guardarGrupos(ks, cambio){
   const filas = ks.map(k => { const g = E.d.gr.get(k); return { grupo:k, modo:g.modo || null, delegado:g.delegado || null, ...(typeof cambio === "function" ? cambio(g) : cambio), actualizado:new Date().toISOString() }; });
   const r = await cm().from("grupos_comerciales").upsert(filas, { onConflict:"grupo" });
-  if (r.error){ toast("No se ha podido guardar: " + errTxt(r.error)); render(); return false; }
+  if (r.error){ toast(/modo_check/.test(errTxt(r.error)) ? "Falta ejecutar en Supabase la migración 105 (105_resto_de_grupos.sql)" : "No se ha podido guardar: " + errTxt(r.error)); render(); return false; }
   for (const f of filas){ const g = E.d.gr.get(f.grupo); g.modo = f.modo; g.delegado = f.delegado; }
   toast(ks.length === 1 ? "Guardado" : `Guardados ${ks.length} grupos`); render(); return true;
 }
-// Propuesta: por grupo si lo lleva un solo agente o uno tiene el 95 % o más; si no, por agentes. Delegado: el del agente principal.
-const propuesta = g => { const p = g.ags[0], pos = g.ags.reduce((s, a) => s + Math.max(0, a.v || a.w), 0); return { modo: g.ags.length === 1 || (pos && Math.max(0, p.v || p.w) / pos >= .95) ? "grupo" : "agentes", delegado: g.delegado || delAg(p.ag) || null }; };
+// Propuesta: «Resto de grupos» si vende menos de 10.000 €; por grupo si lo lleva un solo agente o uno tiene el 95 % o más; si no,
+// por agentes. Delegado: el del agente principal.
+const POCO = 10000;
+const propuesta = g => { const p = g.ags[0], pos = g.ags.reduce((s, a) => s + Math.max(0, a.v || a.w), 0); return { modo: g.v < POCO ? "resto" : g.ags.length === 1 || (pos && Math.max(0, p.v || p.w) / pos >= .95) ? "grupo" : "agentes", delegado: g.delegado || delAg(p.ag) || null }; };
 function proponer(){
-  const L = [...E.d.gr.values()].filter(g => !g.modo), P = L.map(propuesta), n = P.filter(p => p.modo === "grupo").length, sd = P.filter(p => !p.delegado).length;
-  if (!confirm(`Se rellenan los ${L.length} grupos sin definir:\n\n· ${n} por grupo: los lleva un solo agente, o uno tiene el 95 % o más de la demanda.\n· ${L.length - n} por agentes: están repartidos.\n\nDelegado: el del agente principal de cada grupo. ${sd ? `${sd} quedarán sin delegado porque su agente no tiene.` : ""}\n\nDespués puedes cambiar lo que quieras. ¿Continuar?`)) return;
+  const L = [...E.d.gr.values()].filter(g => !g.modo), P = L.map(propuesta), n = m => P.filter(p => p.modo === m).length, sd = P.filter(p => !p.delegado).length;
+  if (!confirm(`Se rellenan los ${L.length} grupos sin definir:\n\n· ${n("resto")} en «Resto de grupos»: menos de ${eur(POCO)} en ${E.d.anio}.\n· ${n("grupo")} por grupo: los lleva un solo agente, o uno tiene el 95 % o más de la demanda.\n· ${n("agentes")} por agentes: están repartidos.\n\nEl delegado que ya tienen no cambia; si no tienen, el de su agente principal. ${sd ? `${sd} quedarán sin delegado porque su agente no tiene.` : ""}\n\nDespués puedes cambiar lo que quieras. ¿Continuar?`)) return;
   guardarGrupos(L.map(g => g.k), propuesta);
 }
 
@@ -252,7 +261,7 @@ function vClientes(box){
     for (const c of vis){
       const t2 = el("tr", motivo(c) ? "mz-sin" : ""), n = el("td","l mc-sang"); n.append(document.createTextNode(c.nom || c.c), el("small","mz-n", ` (${c.c})`));
       const ax = el("td","l mz-ej", c.ax || "—"); if (c.man) ax.append(el("small","md-av"," · cambiado aquí"));
-      const gr = D.gr.get(c.g); t2.append(casilla([c.k]), n, el("td","l", c.g === NOG ? "" : c.g), el("td","l", motivo(c) || (gr.modo === "grupo" ? "Su grupo" : gr.modo ? "Agente" : "Grupo sin definir")), ax, imp(c.w), imp(c.v)); b.append(t2);
+      const gr = D.gr.get(c.g); t2.append(casilla([c.k]), n, el("td","l", c.g === NOG ? "" : c.g), el("td","l", motivo(c) || (gr.modo === "grupo" ? "Su grupo" : gr.modo === "resto" ? "Resto de grupos" : gr.modo ? "Agente" : "Grupo sin definir")), ax, imp(c.w), imp(c.v)); b.append(t2);
     }
     if (vis.length < o.xs.length){ const t3 = el("tr"), td3 = el("td","l mc-sang"); td3.colSpan = 7; td3.append(boton(`Ver los ${o.xs.length - vis.length} clientes restantes`, () => { E.todo.add(ky); render(); })); t3.append(td3); b.append(t3); }
   }
@@ -282,7 +291,7 @@ function panel(){
     }
     p.append(lista);
     if (E.sub === "grupos"){ p.append(el("h3",null,"Cómo se presupuesta"));
-      const l2 = el("div","mc-lis"); for (const [m, t, s] of [["grupo","Por grupo","Una cifra para todo el grupo"],["agentes","Por agentes","Cada agente presupuesta sus tiendas"]]) l2.append(op(t, s, async () => { if (await guardarGrupos(ks, { modo:m })){ E.sel.clear(); render(); } })); p.append(l2); }
+      const l2 = el("div","mc-lis"); for (const [m, t, s] of [["grupo","Por grupo","Una cifra para todo el grupo"],["agentes","Por agentes","Cada agente presupuesta sus tiendas"],["resto","Resto de grupos","Poco volumen: van juntos en una línea"]]) l2.append(op(t, s, async () => { if (await guardarGrupos(ks, { modo:m })){ E.sel.clear(); render(); } })); p.append(l2); }
     return p;
   }
   const q = el("input","mz-q"); q.type = "search"; q.placeholder = "Buscar agente"; q.value = E.qa; q.dataset.k = "mc-qa"; q.addEventListener("input", () => { E.qa = q.value; render(); }); p.append(q);
@@ -355,11 +364,11 @@ function dlgDelegados(){
 
 // ---------- Excel: una hoja por apartado ----------
 async function exportar(){
-  const D = E.d, wb = XLSX.utils.book_new(), r2 = v => Math.round(v * 100) / 100, M = { grupo:"Por grupo", agentes:"Por agentes" }, a0 = `Demanda ${D.anio - 1} (€)`, a1 = `Demanda ${D.anio} (€)`;
+  const D = E.d, wb = XLSX.utils.book_new(), r2 = v => Math.round(v * 100) / 100, M = MODO, a0 = `Demanda ${D.anio - 1} (€)`, a1 = `Demanda ${D.anio} (€)`;
   const hoja = (n, cab, filas, an, dec) => { const ws = sheet([cab, ...filas], an); for (const c of dec) for (let r = 1; r <= filas.length; r++){ const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x && x.t === "n") x.z = "#,##0"; } XLSX.utils.book_append_sheet(wb, ws, n); };
   const G = [...D.gr.values()].sort((a, b) => b.v - a.v), A = [...D.ag.values()].filter(a => a.xs.length || a.alta).sort((a, b) => (a.delegado || "~").localeCompare(b.delegado || "~", "es") || b.v - a.v), C = [...D.cl].sort((a, b) => b.v - a.v);
   hoja("Grupos", ["Grupo","Presupuesto","Delegado","Clientes","Agentes",a0,a1], G.map(g => [g.k, M[g.modo] || "", g.k === NOG ? "" : g.delegado || "", g.xs.length, g.ags.length, r2(g.w), r2(g.v)]), [26,16,22,10,10,18,18], [5,6]);
   hoja("Agentes", ["Agente","Códigos AX","Delegado","Estado","Clientes",a0,a1], A.map(a => [a.nombre, a.codigos.join(", "), a.delegado || "", a.baja ? "De baja" : "Activo", a.xs.length, r2(a.w), r2(a.v)]), [34,34,22,12,10,18,18], [5,6]);
-  hoja("Clientes", ["Código","Cliente","Grupo","Presupuesto","Agente","Delegado","Agente en AX",a0,a1], C.map(c => [c.c, c.nom || "", c.g, porGrupo(c) ? "Su grupo" : "Agente", c.ag ? nomAg(c.ag) : "", (porGrupo(c) ? D.gr.get(c.g).delegado : delAg(c.ag)) || "", c.ax || "", r2(c.w), r2(c.v)]), [12,44,20,14,32,22,32,18,18], [7,8]);
+  hoja("Clientes", ["Código","Cliente","Grupo","Presupuesto","Agente","Delegado","Agente en AX",a0,a1], C.map(c => [c.c, c.nom || "", c.g, porGrupo(c) ? (D.gr.get(c.g).modo === "resto" ? "Resto de grupos" : "Su grupo") : "Agente", c.ag ? nomAg(c.ag) : "", (porGrupo(c) ? D.gr.get(c.g).delegado : delAg(c.ag)) || "", c.ax || "", r2(c.w), r2(c.v)]), [12,44,20,14,32,22,32,18,18], [7,8]);
   await saveXlsx(wb, `Estructura_comercial_${stamp()}.xlsx`);
 }

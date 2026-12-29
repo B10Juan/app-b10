@@ -67,9 +67,9 @@ function calcular(){
   const ent = new Map();
   const cl = (B.clientes || []).map(c => ({ c:c.c, nom:c.nom || c.c, g:c.g || NOG, ag:c.ag || "", v:+c.v || 0, w:+c.w || 0, man:!!c.man, pais:(B.paises || {})[c.c] || "(sin país)" }));
   for (const c of cl){
-    const g = c.g === NOG ? null : cfg.get(c.g), porG = g && g.modo === "grupo"; if (c.g !== NOG && !(g && g.modo)) M.avisos.sinModo.add(c.g);
-    const k = porG ? kl("grupo", c.g) : kl("agente", c.ag);
-    if (!ent.has(k)){ const a = AG.get(c.ag); ent.set(k, porG ? { k, nivel:"grupo", clave:c.g, nom:c.g, del:g.delegado || "", xs:[] } : { k, nivel:"agente", clave:c.ag, nom:a ? a.nombre : c.ag || "(sin agente)", del:a && a.delegado || "", baja:!!(a && a.baja), xs:[] }); }
+    const g = c.g === NOG ? null : cfg.get(c.g), porG = g && g.modo === "grupo", rg = g && g.modo === "resto"; if (c.g !== NOG && !(g && g.modo)) M.avisos.sinModo.add(c.g);
+    const k = rg ? kl("resto_grupos", g.delegado || "-") : porG ? kl("grupo", c.g) : kl("agente", c.ag);
+    if (!ent.has(k)){ const a = AG.get(c.ag); ent.set(k, rg ? { k, nivel:"resto_grupos", clave:g.delegado || "-", nom:"Resto de grupos", del:g.delegado || "", xs:[] } : porG ? { k, nivel:"grupo", clave:c.g, nom:c.g, del:g.delegado || "", xs:[] } : { k, nivel:"agente", clave:c.ag, nom:a ? a.nombre : c.ag || "(sin agente)", del:a && a.delegado || "", baja:!!(a && a.baja), xs:[] }); }
     ent.get(k).xs.push(c);
   }
   // agentes añadidos en el maestro que todavía no tienen clientes
@@ -95,6 +95,7 @@ function calcular(){
       for (const c of e.rel) e.rep.push({ c, imp:c.imp }); if (e.nuevos.imp) e.rep.push({ esp:"(clientes nuevos)", imp:e.nuevos.imp });
       reparte(e.rep, R.xs, R.imp);
     } else reparte(e.rep, e.xs, e.imp);
+    if (e.nivel === "resto_grupos"){ const m = new Map(); for (const c of e.xs){ if (!m.has(c.g)) m.set(c.g, []); m.get(c.g).push(c); } e.grs = [...m].map(([g, xs]) => ({ g, xs, v:suma(xs, "v"), w:suma(xs, "w") })).sort((a, b) => b.v - a.v || b.w - a.w); }
     if (!e.del){ M.avisos.sinDel++; } if (e.baja) M.avisos.baja++;
   }
   M.ent = [...ent.values()].filter(e => Math.abs(e.v) >= .5 || Math.abs(e.w) >= .5 || e.l || !e.xs.length || com.has(e.k)).sort((x, y) => y.v - x.v || y.w - x.w);
@@ -216,7 +217,7 @@ function celdaNota(tr, nv, clave, nom){
 }
 const enlace = (nom, fn) => { const b = boton(nom, e => { e.stopPropagation(); fn(); }, "pv-lnk"); b.title = "Ver la evolución mensual"; return b; };
 function arbol(box){
-  const M = V.m, qq = norm(V.q.trim()), casa = e => !qq || norm(e.nom + " " + e.del).includes(qq) || e.xs.some(c => norm(c.nom + " " + c.c).includes(qq));
+  const M = V.m, qq = norm(V.q.trim()), casa = e => !qq || norm(e.nom + " " + e.del).includes(qq) || e.xs.some(c => norm(c.nom + " " + c.c + (e.grs ? " " + c.g : "")).includes(qq));
   const L = M.ent.filter(e => casa(e) && (!V.sinFijar || !e.l)); if (!L.length){ box.append(el("div","card empty","Nada con esos filtros.")); return; }
   const G = new Map(); for (const e of L){ if (!G.has(e.del)) G.set(e.del, []); G.get(e.del).push(e); }
   const GR = [...G].sort((x, y) => (x[0] === "") - (y[0] === "") || x[0].localeCompare(y[0], "es"));
@@ -229,7 +230,7 @@ function arbol(box){
     chev(td, kd, open); td.append(el("b",null, nom), el("span","mz-n", ` · ${plural(xs.length, "línea", "líneas")}`)); tr.append(td); cifras(tr, { v:suma(xs, "v"), w:suma(xs, "w"), imp:suma(xs, "imp") }); celdaNota(tr, "delegado", d || "-", nom);
     tr.addEventListener("click", e => { if (!e.target.closest("button")){ V.tog.set(kd, !open); render(); } }); b.append(tr);
     if (open) for (const nv of ["grupo","agente"]){
-      const ys = xs.filter(e => e.nivel === nv); if (!ys.length) continue;
+      const ys = xs.filter(e => (e.nivel === "agente") === (nv === "agente")).sort((a, b) => !!a.grs - !!b.grs); if (!ys.length) continue;
       const ts = el("tr","pv-sub"), t0 = el("td","l pv-n1", nv === "grupo" ? "Grupos" : "Agentes"); ts.append(t0); cifras(ts, { v:suma(ys, "v"), w:suma(ys, "w"), imp:suma(ys, "imp") }); ts.append(el("td")); b.append(ts);
       for (const e of ys) filaEnt(b, e, chev, qq);
     }
@@ -238,11 +239,15 @@ function arbol(box){
   box.append(w, el("p","hint", `Demanda = pedidos netos. Escribe el % o el importe: lo último que escribas manda (en negrita) y calcula lo otro; si lo borras, queda sin fijar. Un grupo o agente sin fijar cuenta como en ${M.b}; un cliente sin fijar crece como su agente. Pulsa un nombre para ver su evolución mensual.`));
 }
 function filaEnt(b, e, chev, qq){
-  const M = V.m, ag = e.nivel === "agente", open = ag && V.tog.has(e.k) ? V.tog.get(e.k) : false, tr = el("tr", e.l || !e.v ? "" : "mz-sin"), td = el("td","l pv-n2");
+  const M = V.m, ag = e.nivel === "agente" || !!e.grs, open = ag && V.tog.has(e.k) ? V.tog.get(e.k) : false, tr = el("tr", e.l || !e.v ? "" : "mz-sin"), td = el("td","l pv-n2");
   if (ag) chev(td, e.k, open); else td.append(el("span","pv-hue")); td.append(enlace(e.nom, () => meses(e.nom, e.xs)));
-  const nc = conDemanda(e.xs).length; if (nc){ const bc = boton(plural(nc, "cliente", "clientes"), () => dlgClientes(e), "pv-nota pv-mv"); bc.title = "Ver todos sus clientes, con su consumo y el código de agente que los trae"; td.append(bc); }
+  const nc = conDemanda(e.xs).length; if (e.grs) td.append(el("small","mz-n", ` · ${plural(e.grs.length, "grupo", "grupos")}`));
+  if (nc){ const bc = boton(plural(nc, "cliente", "clientes"), () => dlgClientes(e), "pv-nota pv-mv"); bc.title = "Ver todos sus clientes, con su consumo y el código de agente que los trae"; td.append(bc); }
   if (e.baja) td.append(el("small","md-av"," · de baja")); if (e.aviso) { const s = el("small", e.aviso.mal ? "pv-rojo" : "md-av", e.aviso.mal ? " · no cuadra" : " · revisar el resto"); s.title = e.aviso.t; td.append(s); }
   tr.append(td); cifras(tr, e); celdaNota(tr, e.nivel, e.clave, e.nom); b.append(tr); if (!open) return;
+  if (e.grs){ for (const g of e.grs){ const t = el("tr","mc-det"), n = el("td","l pv-n3"), va = vari(g.v, g.w), k = conDemanda(g.xs).length; n.append(enlace(g.g, () => meses(g.g, g.xs)), el("small","mz-n", ` · ${plural(k, "cliente", "clientes")} · ${e.v > 0 ? dec(g.v / e.v * 100) : 0} % del resto`));
+      t.append(n, el("td","n", eur(g.w)), el("td","n", eur(g.v)), el("td","n" + cls(va), pct(va)), el("td"), el("td"), el("td"), el("td")); b.append(t); }
+    const th = el("tr"), tq = el("td","l pv-n3 mz-n","Para presupuestar uno aparte, cámbialo a «Por grupo» en Maestro datos › Estructura comercial."); tq.colSpan = 8; th.append(tq); b.append(th); return; }
   pedirCodigos(e.xs).then(hay => { if (hay) render(); });
   // qué clientes salen: opciones con cuántos serían y cuánto pesan
   const tc = el("tr","pv-cfg"), tdc = el("td","l"); tdc.colSpan = 8; const cx = el("div","pv-ops"); cx.append(el("span",null,"Clientes que pesan al menos:"));
@@ -301,8 +306,8 @@ async function pedirCodigos(xs){
 }
 async function pedirNombres(){ if (V.nomCod) return; const r = await cm().rpc("agentes_lista", {}); if (r.error) console.error(r.error); else V.nomCod = new Map((r.data || []).map(x => [x.agente, x])); }
 async function dlgClientes(e){
-  const M = V.m, dlg = dialogo("dlgPvCl"), S = { q:"", vista:"codigo", tog:new Map() }, cuerpo = el("div"), cab = el("div","cie-dlgh"), L0 = conDemanda(e.xs); dlg.classList.remove("mz-dlgp"); dlg.classList.add("pv-cldlg");
-  cab.append(el("h2",null,`Clientes de ${e.nom}`), boton("Cerrar", () => dlg.close())); dlg.append(cab, cuerpo); cuerpo.append(el("div","card empty","Cargando…")); dlg.showModal();
+  const M = V.m, dlg = dialogo("dlgPvCl"), S = { q:"", vista:e.grs ? "lista" : "codigo", tog:new Map() }, cuerpo = el("div"), cab = el("div","cie-dlgh"), L0 = conDemanda(e.xs); dlg.classList.remove("mz-dlgp"); dlg.classList.add("pv-cldlg");
+  cab.append(el("h2",null,`Clientes de ${e.nom}${e.grs && e.del ? ` (${e.del})` : ""}`), boton("Cerrar", () => dlg.close())); dlg.append(cab, cuerpo); cuerpo.append(el("div","card empty","Cargando…")); dlg.showModal();
   await Promise.all([pedirCodigos(L0), pedirNombres()]);
   const nomC = k => { const x = V.nomCod && V.nomCod.get(k); return x ? x.nombre || "" : ""; }, mano = k => { const x = V.nomCod && V.nomCod.get(k); return !!(x && x.grupo && limpio(x.grupo).toUpperCase() === e.clave); };
   const pinta = () => {
@@ -317,7 +322,7 @@ async function dlgClientes(e){
     if (S.vista === "codigo"){ const f = a => () => { for (const [k] of K) S.tog.set(k, a); pinta(); }; bar.append(boton("Desplegar todo", f(true)), boton("Agrupar todo", f(false))); } bar.append(acc); cuerpo.append(bar);
     if (!L.length) cuerpo.append(el("div","card empty","Ningún cliente con esos filtros."));
     else {
-      const cod = S.vista === "codigo", { w, b } = cabTabla([["Cliente","l"],["Grupo","l"], ...(cod ? [] : [["Código de agente","l"]]), [`Demanda ${M.a}`,"n pv-imp"],[`Demanda ${M.b}`,"n pv-imp"],["Variación","n"],[e.nivel === "agente" ? "% del agente" : "% del grupo","n"]]);
+      const cod = S.vista === "codigo", { w, b } = cabTabla([["Cliente","l"],["Grupo","l"], ...(cod ? [] : [["Código de agente","l"]]), [`Demanda ${M.a}`,"n pv-imp"],[`Demanda ${M.b}`,"n pv-imp"],["Variación","n"],[e.nivel === "agente" ? "% del agente" : e.grs ? "% del resto" : "% del grupo","n"]]);
       const nums = (tr, v, x) => { const va = vari(v, x); tr.append(el("td","n", eur(x)), el("td","n", eur(v)), el("td","n" + cls(va), pct(va)), el("td","n", e.v > 0 ? dec(v / e.v * 100) + " %" : "")); };
       const fila = c => { const tr = el("tr"), n = el("td","l" + (cod ? " pv-n2" : "")); n.append(document.createTextNode(c.nom), el("small","mz-n", ` (${c.c})`)); if (c.man) n.append(el("small","md-av"," · agente puesto a mano")); tr.append(n, el("td","l", c.g === NOG ? "" : c.g)); if (!cod){ const k = V.cod.get(c.c) || "", t = el("td","l mz-cod", k || "—"); t.title = nomC(k); tr.append(t); } nums(tr, c.v, c.w); b.append(tr); };
       if (cod) for (const [k, xs] of K){ const open = qq ? true : S.tog.has(k) ? S.tog.get(k) : true, tr = el("tr","mz-gcab"), td = el("td","l"), nm = nomC(k); td.colSpan = 2;
@@ -381,8 +386,9 @@ async function exportar(){
   const F = [], G = new Map(); for (const e of M.ent){ if (!G.has(e.del)) G.set(e.del, []); G.get(e.del).push(e); }
   for (const [d, xs] of [...G].sort((x, y) => (x[0] === "") - (y[0] === "") || x[0].localeCompare(y[0], "es"))){
     F.push([d || "Sin delegado", suma(xs, "w"), suma(xs, "v"), suma(xs, "imp"), nota("delegado", d || "-"), 0, "tot"]);
-    for (const e of [...xs].sort((x, y) => (x.nivel === "agente") - (y.nivel === "agente"))){
+    for (const e of [...xs].sort((x, y) => (x.nivel === "agente") - (y.nivel === "agente") || !!x.grs - !!y.grs)){
       F.push([e.nivel === "grupo" ? "Grupo " + e.nom : e.nom, e.w, e.v, e.imp, nota(e.nivel, e.clave), 1]);
+      if (e.grs) for (const g of e.grs) F.push(["Grupo " + g.g, g.w, g.v, e.rep.reduce((s, r) => s + (r.c && r.c.g === g.g ? r.imp : 0), 0), "", 2]);
       if (e.nivel === "agente" && (e.rel.length || e.nuevos.imp)){ for (const c of e.rel) F.push([`${c.nom} (${c.c})`, c.w, c.v, c.imp, nota("cliente", c.c), 2]); if (e.nuevos.imp) F.push(["Clientes nuevos", 0, 0, e.nuevos.imp, nota("nuevos", e.clave), 2]); F.push(["Resto de clientes", e.resto.w, e.resto.v, e.resto.imp, nota("resto", e.clave), 2]); }
     }
   }
