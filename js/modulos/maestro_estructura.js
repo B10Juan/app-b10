@@ -12,7 +12,7 @@ import { el, toast, sheet, saveXlsx, stamp } from "../util.js";
 const MOD = "maestro_comercial";
 const ed = () => nivel(MOD) === "editar";
 const cm = () => sb.schema("comercial");
-const NOG = "NOGRUPO", SIN = "", MAX = 60;
+const NOG = "NOGRUPO", SINAG = "SIN AGENTE", SIN = "", MAX = 60;
 // Año de la demanda que se enseña: el que sirve de base al presupuesto (de octubre a diciembre, el año en curso; si no, el anterior)
 const anioBase = () => { const h = new Date(); return h.getMonth() >= 9 ? h.getFullYear() : h.getFullYear() - 1; };
 const E = { d:null, loading:false, error:null, guardando:false, sub:"grupos", q:"", sel:new Set(), tog:new Map(), todo:new Set(), qa:"",
@@ -39,6 +39,8 @@ async function cargar(){
 }
 const recargar = async () => { const r = await cm().rpc("estructura_comercial", { p_anio:anioBase() }); if (r.error) toast("No se han podido releer los datos: " + errTxt(r.error)); else preparar(r.data); };
 
+// Al cambiar agentes o clientes desde Gestión de agentes, se vuelve a leer
+export const olvidarEstructura = () => { E.d = null; E.sel.clear(); };
 // Junta clientes, agentes y grupos
 function preparar(x){
   const D = { anio:x.anio, delegados:x.delegados || [] };
@@ -62,9 +64,9 @@ const nomAg = k => { const a = E.d.ag.get(k); return a ? a.nombre : k || "(sin a
 const delAg = k => { const a = E.d.ag.get(k); return a && a.delegado || null; };
 const porGrupo = c => { const g = E.d.gr.get(c.g); return !!g && g.modo === "grupo"; };
 // Cliente pendiente: va en el presupuesto de los agentes y no tiene agente, o el que tiene está de baja
-const motivo = c => { if (porGrupo(c)) return null; if (!c.ag) return "Sin agente"; const a = E.d.ag.get(c.ag); return a && a.baja ? "Agente de baja" : null; };
+const motivo = c => { if (porGrupo(c)) return null; if (!c.ag || c.ag === SINAG) return "Sin agente"; const a = E.d.ag.get(c.ag); return a && a.baja ? "Agente de baja" : null; };
 // Agente que hace falta: lleva clientes que se presupuestan por agentes
-const usaAgente = a => !a.baja && a.xs.some(c => !porGrupo(c) && (c.v || c.w));
+const usaAgente = a => a.k !== SINAG && !a.baja && a.xs.some(c => !porGrupo(c) && (c.v || c.w));
 
 // ================= Pantalla =================
 export function tabEstructura(box){
@@ -285,7 +287,7 @@ function panel(){
   }
   const q = el("input","mz-q"); q.type = "search"; q.placeholder = "Buscar agente"; q.value = E.qa; q.dataset.k = "mc-qa"; q.addEventListener("input", () => { E.qa = q.value; render(); }); p.append(q);
   // Los delegados salen siempre, aunque todavía no lleven clientes, y los agentes activos debajo del suyo
-  const act = [...D.ag.values()].filter(a => !a.baja && (a.xs.length || a.alta) && !D.delegados.some(d => clave(d) === a.k));
+  const act = [...D.ag.values()].filter(a => !a.baja && a.k !== SINAG && (a.xs.length || a.alta) && !D.delegados.some(d => clave(d) === a.k));
   const qq = norm(E.qa.trim());
   for (const d of [...D.delegados, SIN]){
     const xs = act.filter(a => (a.delegado || SIN) === d && (!qq || norm(a.nombre).includes(qq))).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")), yo = D.ag.get(clave(d));

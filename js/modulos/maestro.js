@@ -74,7 +74,7 @@ export function renderMaestro(app){
   const box = el("div","pad mz"); box.style.paddingBottom = "32px"; app.append(box);
 
   const nav = el("nav","tabs");
-  for (const [k, t] of [["estructura","Estructura comercial"],["zonas","Zonas comerciales"],["agentes","Códigos de agente"],["clientes","Clientes agrupados"]]){
+  for (const [k, t] of [["estructura","Estructura comercial"],["zonas","Zonas comerciales"],["agentes","Gestión de agentes"],["clientes","Clientes agrupados"]]){
     const a = el("a",null,t); a.href = "#maestro-comercial"; if (T.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); T.tab = k; render(); }); nav.append(a);
   }
