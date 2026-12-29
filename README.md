@@ -274,6 +274,7 @@ grupo de cliente, país, delegado APP, zona comercial, UEN, familia, producto y 
 delegados APP (suma de sus agentes) y columna «Delegado APP» en estado de clientes, clientes nuevos/recuperados y perdidos.
 v0.91.0 (29/12/2026, migración 104): Maestro datos › «Gestión de agentes» (antes «Códigos de agente»): pasar códigos o agentes enteros a otro
 agente, a una agrupación nueva o a «Sin agente», y ver y reasignar sus clientes. `comercial.agentes_mover()` y `agentes_clientes()`.
+v0.91.1 (29/12/2026): Presupuesto de ventas, «N clientes» en cada agente y grupo: todos sus clientes con su demanda y su código de agente de AX.
 v0.88.0 (23/12/2026, migración 97): módulo **Presupuesto de ventas** (`presupuesto_ventas`, `#objetivos-ventas`,
 `js/modulos/presupuesto_ventas.js`). Objetivos de demanda por delegado, grupo o agente y cliente. Tablas `comercial.pv_*`; `pv_datos(id)` da
 todo lo de un presupuesto (si está aprobado, con la demanda y la estructura guardadas al aprobar) y `pv_meses` la evolución mensual, que se

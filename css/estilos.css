@@ -2540,3 +2540,12 @@ dialog.ma-dlg .mc-tbl .mc-ck{width:26px}
 dialog.ma-dlg .mc-tbl th,dialog.ma-dlg .mc-tbl td.n,dialog.ma-dlg .mc-tbl td.mz-cod{white-space:nowrap}
 dialog.ma-dlg .mc-tbl tr.mc-baja td{color:var(--ink-3)}
 dialog.ma-dlg .ma-asig{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px;font-size:14px}
+
+/* ---- Presupuesto de ventas: clientes de un agente o grupo ---- */
+dialog.mz-dlg.pv-cldlg{width:min(1180px,96vw);max-width:1180px}
+dialog.pv-cldlg .cie-dlgh{margin-bottom:12px}
+dialog.pv-cldlg .pv-clw{max-height:60vh}
+dialog.pv-cldlg .pv-tbl th,dialog.pv-cldlg .pv-tbl td.n,dialog.pv-cldlg .pv-tbl td.mz-cod{white-space:nowrap}
+dialog.pv-cldlg .pv-tbl td.pv-n2{padding-left:30px}
+dialog.pv-cldlg .pv-tbl .pv-imp{min-width:108px}
+dialog.pv-cldlg .pv-tbl .up{color:var(--arrive)}dialog.pv-cldlg .pv-tbl .down{color:var(--red)}

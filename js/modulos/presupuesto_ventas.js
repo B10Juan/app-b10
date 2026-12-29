@@ -12,7 +12,7 @@ import { ventanaMeses } from "./demanda.js";
 
 const MOD = "presupuesto_ventas", NOG = "NOGRUPO", UMB = [5, 10, 15, 20, 30], NOREP = 101;
 const cm = () => sb.schema("comercial");
-const V = { lista:null, id:null, d:null, m:null, loading:false, error:null, vista:"delegado", q:"", sinFijar:false, tog:new Map(), masa:"" };
+const V = { lista:null, id:null, d:null, m:null, loading:false, error:null, vista:"delegado", q:"", sinFijar:false, tog:new Map(), masa:"", cod:new Map(), codPed:new Set(), nomCod:null };
 const puede = () => nivel(MOD) === "editar";
 const ed = () => puede() && V.d && V.d.pres.estado === "borrador";
 
@@ -20,7 +20,7 @@ const mil = v => String(Math.abs(Math.round(v))).replace(/\B(?=(\d{3})+(?!\d))/g
 const eur = v => v == null || !isFinite(v) ? "" : (Math.round(v) < 0 ? "-" : "") + mil(v) + " €";
 const dif = v => v == null || !isFinite(v) || Math.abs(v) < .5 ? "" : (v > 0 ? "+" : "-") + mil(v) + " €";
 const dec = (v, n = 1) => v.toLocaleString("es-ES", { maximumFractionDigits:n });
-const pct = v => v == null || !isFinite(v) ? "" : (v > 0.0004 ? "+" : "") + dec(v * 100) + " %";
+const pct = v => v == null || !isFinite(v) ? "" : Math.abs(v) < .0005 ? "0 %" : (v > 0.0004 ? "+" : "") + dec(v * 100) + " %";
 const vari = (a, b) => b > 0 ? a / b - 1 : null;
 const cls = v => v == null || Math.abs(v) < .0005 ? "" : v > 0 ? " up" : " down";
 const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -48,6 +48,7 @@ async function cargarLista(){
   render();
 }
 async function cargar(){
+  V.cod.clear(); V.codPed.clear(); V.nomCod = null;
   const id = V.id; V.loading = true; V.error = null;
   const r = await cm().rpc("pv_datos", { p_id:id });
   V.loading = false; if (id !== V.id) return render();
@@ -64,7 +65,7 @@ function calcular(){
   const cfg = new Map((B.grupos || []).map(g => [g.grupo, g])), AG = new Map((B.agentes || []).map(a => [a.agente, a]));
   const M = { lin, aj, com, AG, anio:P.anio, b:P.anio - 1, a:P.anio - 2, hasta:B.hasta, avisos:{ sinModo:new Set(), sinDel:0, baja:0 } };
   const ent = new Map();
-  const cl = (B.clientes || []).map(c => ({ c:c.c, nom:c.nom || c.c, g:c.g || NOG, ag:c.ag || "", v:+c.v || 0, w:+c.w || 0, pais:(B.paises || {})[c.c] || "(sin país)" }));
+  const cl = (B.clientes || []).map(c => ({ c:c.c, nom:c.nom || c.c, g:c.g || NOG, ag:c.ag || "", v:+c.v || 0, w:+c.w || 0, man:!!c.man, pais:(B.paises || {})[c.c] || "(sin país)" }));
   for (const c of cl){
     const g = c.g === NOG ? null : cfg.get(c.g), porG = g && g.modo === "grupo"; if (c.g !== NOG && !(g && g.modo)) M.avisos.sinModo.add(c.g);
     const k = porG ? kl("grupo", c.g) : kl("agente", c.ag);
@@ -239,8 +240,10 @@ function arbol(box){
 function filaEnt(b, e, chev, qq){
   const M = V.m, ag = e.nivel === "agente", open = ag && V.tog.has(e.k) ? V.tog.get(e.k) : false, tr = el("tr", e.l || !e.v ? "" : "mz-sin"), td = el("td","l pv-n2");
   if (ag) chev(td, e.k, open); else td.append(el("span","pv-hue")); td.append(enlace(e.nom, () => meses(e.nom, e.xs)));
+  const nc = conDemanda(e.xs).length; if (nc){ const bc = boton(plural(nc, "cliente", "clientes"), () => dlgClientes(e), "pv-nota pv-mv"); bc.title = "Ver todos sus clientes, con su consumo y el código de agente que los trae"; td.append(bc); }
   if (e.baja) td.append(el("small","md-av"," · de baja")); if (e.aviso) { const s = el("small", e.aviso.mal ? "pv-rojo" : "md-av", e.aviso.mal ? " · no cuadra" : " · revisar el resto"); s.title = e.aviso.t; td.append(s); }
   tr.append(td); cifras(tr, e); celdaNota(tr, e.nivel, e.clave, e.nom); b.append(tr); if (!open) return;
+  pedirCodigos(e.xs).then(hay => { if (hay) render(); });
   // qué clientes salen: opciones con cuántos serían y cuánto pesan
   const tc = el("tr","pv-cfg"), tdc = el("td","l"); tdc.colSpan = 8; const cx = el("div","pv-ops"); cx.append(el("span",null,"Clientes que pesan al menos:"));
   const us = [...new Set([...UMB, ...(e.umbral < NOREP ? [e.umbral] : [])])].sort((x, y) => x - y);
@@ -250,7 +253,7 @@ function filaEnt(b, e, chev, qq){
     if (e.propio) cx.append(boton(`Usar el general (${V.d.pres.umbral >= NOREP ? "no repartir" : dec(+V.d.pres.umbral, 2) + " %"})`, () => guardarAjuste(e, { umbral:null }))); }
   tdc.append(cx); tc.append(tdc); b.append(tc);
   for (const c of e.rel){
-    const t = el("tr"), n = el("td","l pv-n3"); n.append(enlace(c.nom, () => meses(c.nom, [c])), el("small","mz-n", ` (${c.c})${c.g === NOG ? "" : " · " + c.g} · ${e.v > 0 ? dec(c.v / e.v * 100) : 0} %`));
+    const t = el("tr"), n = el("td","l pv-n3"); n.append(enlace(c.nom, () => meses(c.nom, [c])), el("small","mz-n", ` (${c.c})${c.g === NOG ? "" : " · " + c.g} · ${e.v > 0 ? dec(c.v / e.v * 100) : 0} %${codTxt(c)}`));
     if (ed()){ const x = boton("Al resto", () => guardarAjuste(e, { incluir:(e.aj.incluir || []).filter(k => k !== c.c), excluir: relevante(c, e.v, e.umbral) ? [...new Set([...(e.aj.excluir || []), c.c])] : (e.aj.excluir || []).filter(k => k !== c.c) }), "pv-nota pv-mv"); x.title = "Pasar este cliente a «Resto de clientes»"; n.append(x); }
     t.append(n); cifras(t, { ...c, nivel:"cliente", clave:c.c }); celdaNota(t, "cliente", c.c, c.nom); b.append(t);
   }
@@ -260,7 +263,7 @@ function filaEnt(b, e, chev, qq){
   t.append(n); cifras(t, R); celdaNota(t, "resto", e.clave, "Resto de clientes de " + e.nom); b.append(t);
   if (e.aviso){ const ta = el("tr"), tx = el("td","l pv-n3 " + (e.aviso.mal ? "pv-rojo" : "pv-ambar"), e.aviso.t); tx.colSpan = 8; ta.append(tx); b.append(ta); }
   if (ab){ const max = 40, todo = V.tog.get("t|" + e.clave), vis = (todo ? R.xs : R.xs.slice(0, max));
-    for (const c of vis){ const tr2 = el("tr","mc-det"), nn = el("td","l pv-n4"); nn.append(enlace(c.nom, () => meses(c.nom, [c])), el("small","mz-n", ` (${c.c})${c.g === NOG ? "" : " · " + c.g}`));
+    for (const c of vis){ const tr2 = el("tr","mc-det"), nn = el("td","l pv-n4"); nn.append(enlace(c.nom, () => meses(c.nom, [c])), el("small","mz-n", ` (${c.c})${c.g === NOG ? "" : " · " + c.g}${codTxt(c)}`));
       if (ed()){ const x = boton("Separar", () => guardarAjuste(e, { excluir:(e.aj.excluir || []).filter(k => k !== c.c), incluir: relevante(c, e.v, e.umbral) ? e.aj.incluir || [] : [...new Set([...(e.aj.incluir || []), c.c])] }), "pv-nota pv-mv"); x.title = "Ponerle su propio objetivo"; nn.append(x); }
       const va = vari(c.v, c.w); tr2.append(nn, el("td","n", eur(c.w)), el("td","n", eur(c.v)), el("td","n" + cls(va), pct(va)), el("td"), el("td"), el("td"), el("td")); b.append(tr2); }
     if (vis.length < R.xs.length){ const tm = el("tr"), tq = el("td","l pv-n4"); tq.colSpan = 8; tq.append(boton(`Ver los ${R.xs.length - vis.length} restantes`, () => { V.tog.set("t|" + e.clave, true); render(); })); tm.append(tq); b.append(tm); } }
@@ -283,6 +286,55 @@ function resumen(box, vista){
 async function meses(nom, xs){
   const M = V.m, v = ventanaMeses(nom); const r = await cm().rpc("pv_meses", { p_anio:M.b, p_cuentas:xs.map(c => c.c) });
   if (r.error) v.error("No se ha podido leer la evolución: " + errTxt(r.error)); else v.pinta(r.data.meses, M.b, r.data.hasta);
+}
+
+// ---------- Clientes de un agente o grupo, con el código de agente de AX que los trae ----------
+const conDemanda = xs => xs.filter(c => Math.abs(c.v) >= .5 || Math.abs(c.w) >= .5);
+const codTxt = c => V.cod.get(c.c) ? ` · ${V.cod.get(c.c)}` : "";
+// Lee los códigos que falten (de 150 en 150, por el largo de la dirección). Devuelve si ha llegado algo nuevo
+async function pedirCodigos(xs){
+  const f = conDemanda(xs).map(c => c.c).filter(k => !V.codPed.has(k)); if (!f.length) return false; f.forEach(k => V.codPed.add(k));
+  const tr = []; for (let i = 0; i < f.length; i += 150) tr.push(f.slice(i, i + 150));
+  const R = await Promise.all(tr.map(t => cm().from("clientes_agente_g").select("cliente_id,agente_cod").in("cliente_id", t)));
+  R.forEach((r, i) => { if (r.error){ console.error(r.error); tr[i].forEach(k => V.codPed.delete(k)); } else for (const x of r.data || []) if (x.agente_cod) V.cod.set(x.cliente_id, x.agente_cod); });
+  const er = R.find(r => r.error); if (er) toast("No se han podido leer todos los códigos de agente: " + errTxt(er.error)); return R.some(r => r.data && r.data.length);
+}
+async function pedirNombres(){ if (V.nomCod) return; const r = await cm().rpc("agentes_lista", {}); if (r.error) console.error(r.error); else V.nomCod = new Map((r.data || []).map(x => [x.agente, x])); }
+async function dlgClientes(e){
+  const M = V.m, dlg = dialogo("dlgPvCl"), S = { q:"", vista:"codigo", tog:new Map() }, cuerpo = el("div"), cab = el("div","cie-dlgh"), L0 = conDemanda(e.xs); dlg.classList.remove("mz-dlgp"); dlg.classList.add("pv-cldlg");
+  cab.append(el("h2",null,`Clientes de ${e.nom}`), boton("Cerrar", () => dlg.close())); dlg.append(cab, cuerpo); cuerpo.append(el("div","card empty","Cargando…")); dlg.showModal();
+  await Promise.all([pedirCodigos(L0), pedirNombres()]);
+  const nomC = k => { const x = V.nomCod && V.nomCod.get(k); return x ? x.nombre || "" : ""; }, mano = k => { const x = V.nomCod && V.nomCod.get(k); return !!(x && x.grupo && limpio(x.grupo).toUpperCase() === e.clave); };
+  const pinta = () => {
+    const foco = document.activeElement === cuerpo.querySelector("input") && document.activeElement.selectionStart; cuerpo.textContent = "";
+    const qq = norm(S.q.trim()), L = L0.filter(c => !qq || norm(`${c.nom} ${c.c} ${c.g} ${V.cod.get(c.c) || ""}`).includes(qq)).sort((a, b) => b.v - a.v || b.w - a.w), GR = new Map();
+    for (const c of L){ const k = V.cod.get(c.c) || ""; if (!GR.has(k)) GR.set(k, []); GR.get(k).push(c); }
+    const K = [...GR].sort((a, b) => suma(b[1], "v") - suma(a[1], "v"));
+    const bar = el("div","ctrl mz-top"), sv = el("div","seg"), q = el("input","mz-q"), acc = el("div","acc");
+    for (const [x, t] of [["codigo","Por código de agente"],["lista","Lista"]]){ const b = boton(t, () => { S.vista = x; pinta(); }, ""); b.setAttribute("aria-pressed", String(S.vista === x)); sv.append(b); }
+    q.type = "search"; q.placeholder = "Cliente, código o grupo"; q.value = S.q; q.addEventListener("input", () => { S.q = q.value; pinta(); });
+    acc.append(boton("Exportar a Excel", () => exportarClientes(e, L, nomC))); bar.append(sv, q);
+    if (S.vista === "codigo"){ const f = a => () => { for (const [k] of K) S.tog.set(k, a); pinta(); }; bar.append(boton("Desplegar todo", f(true)), boton("Agrupar todo", f(false))); } bar.append(acc); cuerpo.append(bar);
+    if (!L.length) cuerpo.append(el("div","card empty","Ningún cliente con esos filtros."));
+    else {
+      const cod = S.vista === "codigo", { w, b } = cabTabla([["Cliente","l"],["Grupo","l"], ...(cod ? [] : [["Código de agente","l"]]), [`Demanda ${M.a}`,"n pv-imp"],[`Demanda ${M.b}`,"n pv-imp"],["Variación","n"],[e.nivel === "agente" ? "% del agente" : "% del grupo","n"]]);
+      const nums = (tr, v, x) => { const va = vari(v, x); tr.append(el("td","n", eur(x)), el("td","n", eur(v)), el("td","n" + cls(va), pct(va)), el("td","n", e.v > 0 ? dec(v / e.v * 100) + " %" : "")); };
+      const fila = c => { const tr = el("tr"), n = el("td","l" + (cod ? " pv-n2" : "")); n.append(document.createTextNode(c.nom), el("small","mz-n", ` (${c.c})`)); if (c.man) n.append(el("small","md-av"," · agente puesto a mano")); tr.append(n, el("td","l", c.g === NOG ? "" : c.g)); if (!cod){ const k = V.cod.get(c.c) || "", t = el("td","l mz-cod", k || "—"); t.title = nomC(k); tr.append(t); } nums(tr, c.v, c.w); b.append(tr); };
+      if (cod) for (const [k, xs] of K){ const open = qq ? true : S.tog.has(k) ? S.tog.get(k) : true, tr = el("tr","mz-gcab"), td = el("td","l"), nm = nomC(k); td.colSpan = 2;
+        td.append(el("span","chev", open ? "▾ " : "▸ "), el("b",null, k || "Sin código en AX"), el("span","mz-n", `${nm ? " · " + nm : ""} · ${plural(xs.length, "cliente", "clientes")}`)); if (e.nivel === "agente" && mano(k)) td.append(el("small","md-av"," · código agrupado a mano"));
+        tr.append(td); nums(tr, suma(xs, "v"), suma(xs, "w")); tr.addEventListener("click", () => { S.tog.set(k, !open); pinta(); }); b.append(tr); if (open) xs.forEach(fila); }
+      else L.forEach(fila);
+      const tt = el("tr","wk"), t0 = el("td","l", `${qq ? "Total de lo que se ve" : "Total"} · ${plural(L.length, "cliente", "clientes")}`); t0.colSpan = cod ? 2 : 3; tt.append(t0); nums(tt, suma(L, "v"), suma(L, "w")); b.append(tt); w.classList.add("pv-clw"); cuerpo.append(w);
+      cuerpo.append(el("p","hint", `Clientes con pedidos en ${M.a} o ${M.b}. Código: el que tiene hoy el cliente en AX.${e.nivel === "agente" ? " Las tiendas de los grupos que se presupuestan «Por grupo» no están aquí, sino en su grupo. Para cambiar un código o un cliente de agente: Maestro datos › Gestión de agentes." : ""}`));
+    }
+    if (foco !== false){ const i = cuerpo.querySelector("input"); i.focus(); i.setSelectionRange(foco, foco); }
+  };
+  if (dlg.open) pinta();
+}
+async function exportarClientes(e, L, nomC){
+  const M = V.m, wb = XLSX.utils.book_new(), r2 = v => Math.round(v * 100) / 100, ws = sheet([["Código cliente","Cliente","Grupo","Código de agente","Nombre del código en AX",`Demanda ${M.a} (€)`,`Demanda ${M.b} (€)`,"Variación"], ...L.map(c => { const k = V.cod.get(c.c) || ""; return [c.c, c.nom, c.g, k, nomC(k), r2(c.w), r2(c.v), null]; }), ["Total","","","","",r2(suma(L, "w")),r2(suma(L, "v")),null]], [14,44,20,18,30,18,18,12]);
+  for (let i = 2; i <= L.length + 2; i++){ const a = ws["F" + i], b = ws["G" + i], tot = i === L.length + 2; for (const c of "FG") if (ws[c + i]){ ws[c + i].z = "#,##0"; if (tot) ws[c + i].f = `SUM(${c}2:${c}${i - 1})`; } if (a && a.v > 0) ws["H" + i] = { t:"n", f:`G${i}/F${i}-1`, v:b.v / a.v - 1, z:"0.0%" }; }
+  XLSX.utils.book_append_sheet(wb, ws, "Clientes"); await saveXlsx(wb, `Clientes_${e.nom.replace(/[^\wáéíóúñÁÉÍÓÚÑ -]/g, "").trim()}_${M.b}_${stamp()}.xlsx`);
 }
 
 // ---------- Diálogos ----------
