@@ -40,6 +40,10 @@ export function nivel(modulo){ if (isAdmin()) return "editar"; return ctx.permis
 // Usar en cada módulo para activar o desactivar campos, botones y altas.
 // La base de datos aplica la misma regla, así que aunque alguien forzara la pantalla no podría guardar.
 export const puedeEditar = modulo => nivel(modulo) === "editar";
+// Perfil comercial (Usuarios y permisos, migración 102): agente = solo sus clientes; delegado = todos o solo los suyos.
+// La base de datos aplica el límite; aquí solo se usa para avisar en pantalla y ocultar lo que no puede hacer.
+export const esAgente = () => !isAdmin() && !!(ctx.perfil && ctx.perfil.tipo === "agente");
+export const soloSusClientes = () => !isAdmin() && !!(ctx.perfil && (ctx.perfil.tipo === "agente" || ctx.perfil.solo_sus_clientes));
 
 // Módulos de la pantalla de inicio. Los que aún no están construidos aparecen como «Próximamente».
 const MODULOS = [
@@ -188,6 +192,7 @@ export function cabecera(app, titulo, sub, volver, modulo, o = {}){
   // La explicación de la pantalla va tras la «i» junto al título; o.subVisible: el subtítulo son datos de la ficha y se queda a la vista
   if (sub){ if (o.subVisible) b.append(el("p",null,sub)); else infoMarca(b, titulo).append(el("p",null,sub)); }
   if (modulo && nivel(modulo) === "ver"){ const t = el("span","tag neutral","Solo visualización: puedes consultar y filtrar, pero no modificar datos"); t.style.display = "inline-block"; t.style.marginTop = "6px"; b.append(t); }
+  if (soloSusClientes() && ["crm","demanda","incidencias","rappels"].includes(modulo)){ const pf = ctx.perfil, t = el("span","tag mod perfil-aviso", pf.tipo === "agente" ? `Ves solo los datos de tus clientes (agente ${pf.agente})` : `Ves solo los clientes de tus agentes y grupos (delegado ${pf.delegado})`); b.append(t); }
   const w = el("div","who"); w.append(el("span",null,(ctx.me.nombre || ctx.session.user.email) + (isAdmin() ? " (administrador)" : "")));
   const pwb = el("a","btn small","Contraseña"); pwb.href = "#contrasena";
   const out = el("button","btn small","Salir"); out.addEventListener("click", async () => { await sb.auth.signOut(); });
@@ -455,13 +460,15 @@ function drawSinAlta(app){
 }
 
 async function cargarPerfil(){
-  ctx.me = null; ctx.permisos = {};
+  ctx.me = null; ctx.permisos = {}; ctx.perfil = null;
   if (!ctx.session) return;
   const uid = ctx.session.user.id;
-  const [u, p] = await Promise.all([
+  const [u, p, pf] = await Promise.all([
     sb.schema("core").from("usuarios").select("id,email,nombre,es_admin,activo").eq("id", uid).maybeSingle(),
     sb.schema("core").from("permisos").select("modulo,nivel").eq("usuario_id", uid),
+    sb.schema("comercial").from("usuarios_perfil").select("tipo,agente,delegado,solo_sus_clientes").eq("usuario_id", uid).maybeSingle(),   // sin la migración 102, sin perfil
   ]);
+  ctx.perfil = pf && !pf.error && pf.data ? pf.data : null;
   if (u.error) toast("No se ha podido leer tu perfil.");
   if (u.data && u.data.activo) ctx.me = u.data;
   for (const r of (p.data || [])) ctx.permisos[r.modulo] = r.nivel;

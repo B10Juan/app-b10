@@ -319,6 +319,7 @@ export const AREAS = [
         apartados:[
           { t:"Usuarios", d:"Altas, contraseñas temporales y bajas." },
           { t:"Permisos", d:"Sin acceso, lectura o edición en cada área, módulo y submódulo. Cada usuario solo ve lo que tiene permitido." },
+          { t:"Perfil comercial", d:"Qué clientes ve cada usuario: todos (sin límite), agente (solo los clientes que tiene asignados, en el CRM y en el Análisis de la demanda; consulta y comparte las plantillas sin editarlas) o delegado (todos, o solo los de sus agentes y grupos). El límite lo aplica la base de datos." },
         ]},
       { id:"actualizacion", titulo:"Actualización de datos", rutas:["actualizacion"],
         origen:"Registros de carga que guarda cada módulo al subir su fichero (core.cargas y, por año, los de Cierres, Márgenes y el real de Presupuestos). El catálogo de ficheros está en js/cargas.js.",
