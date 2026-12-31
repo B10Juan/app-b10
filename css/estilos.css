@@ -2553,3 +2553,11 @@ dialog.pv-cldlg .pv-tbl .up{color:var(--arrive)}dialog.pv-cldlg .pv-tbl .down{co
 /* ---- Estructura comercial: marcar grupos pequeños ---- */
 .mz .mc-peq{display:inline-flex;align-items:center;gap:6px;align-self:center;font-size:14px;white-space:nowrap}
 .mz .mc-peq input{width:84px;box-sizing:border-box;text-align:right;border:1px solid var(--line-strong);border-radius:6px;padding:6px 8px;background:var(--surface);font:inherit;font-size:14px;color:var(--ink)}
+/* Cierres provisionales */
+.cie-provlista td{white-space:nowrap}
+.cie-provlista td .pin-t{min-width:260px}
+.cie-provlista tr.cie-provvig td{color:var(--ink-2);font-style:italic}
+.cie-provacc .btn{margin-right:6px}
+.cie-provasi td:nth-child(1),.cie-provasi td:nth-child(5){max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cie-provasi td.cie-provnuevo{color:var(--arrive);font-weight:600}
+.cie-provasi td.cie-provfuera{color:var(--danger,#b3261e);font-weight:600}

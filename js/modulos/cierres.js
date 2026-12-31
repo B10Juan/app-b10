@@ -13,6 +13,7 @@ import { tabRF } from "./cierres_rf.js";
 import { tabRVP } from "./cierres_rvp.js";
 import { conBalDesplegado } from "./pto_balance.js";
 import { avisosCuadros } from "./financiacion.js";
+import { renderProv } from "./cierres_prov.js";
 
 const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", tabM:{ internos:"pyg", oficiales:"pygpgc" }, anio:null, hasta:null, pctMes:false, cmpPer:"acum", inm:true,
   bancos:[], ab:new Map(), def:{}, msg:null, pgcVista:"acum", pgcVacias:false, reglas:null,
@@ -25,6 +26,7 @@ const MODOS = {
     tabs:[["pyg","PyG analítica evolución mensual"],["pygcmp","PyG analítica comparativa N-1"],["rf","Rolling forecast"],["rvp","Real vs presupuesto"],["balpgc","Balance (PGC)"],["fm","Fondo de maniobra y NOF"],["capex","Capex"],["deuda","Deuda y financieros"]] },
   oficiales: { ruta:"cierres-oficiales", titulo:"Cierres oficiales", sub:"Pérdidas y ganancias y balance según el modelo normal del Plan General de Contabilidad, comparativa entre años y estado de origen y aplicación de fondos, a partir de los mismos asientos contables.",
     tabs:[["pygpgc","Pérdidas y ganancias (PGC)"],["balpgc","Balance (PGC)"],["comp","Comparativa"],["eoaf","EOAF (origen y aplicación de fondos)"]] },
+  provisionales: { ruta:"cierres-provisionales", titulo:"Cierres provisionales", sub:null, tabs:[["prov","Comparar"]] },
 };
 const irA = (modo, tab) => { C.tabM[modo] = tab; if (location.hash !== "#" + MODOS[modo].ruta) location.hash = MODOS[modo].ruta; else render(); };
 
@@ -248,6 +250,12 @@ export function renderCierres(app, modo = "internos"){
   const info = infoCabecera(app) || el("div");
   const box = el("div","pad cie"); box.style.paddingBottom = "32px"; app.append(box);
   if (!C.cargas){ if (!C.loading) cargarCargas(); box.append(el("div","card empty","Cargando…")); return; }
+  if (modo === "provisionales"){
+    renderProv(box, info, { C, fz, paginar, puedeEd, fld, seg, kpi, eur, varf, tablaArbol, botonesPlegar, dialogo, render, cargarFichero,
+      nomCta: c => { for (const a of [C.anio, C.anio - 1]){ const x = cta(a, c).nombre; if (x) return `${c} · ${x.trim()}`; } return c; },
+      olvidarVigentes: () => { C.datos.clear(); C.cargas = null; } });
+    return;
+  }
   if (!C.cargas.length){
     box.append(el("div","card empty", C.error ? "No se han podido leer los cierres (revisa la migración 48)." : "Todavía no hay ningún cierre cargado. Sube el fichero «Cierre AAAA.xlsx» en «Actualizar datos»."));
     cargaBox(box); return;
@@ -1404,7 +1412,7 @@ function dlgEliminarAnio(c){
       // Primero la carga: los apuntes dejan de verse aunque el borrado de apuntes tarde
       msg.textContent = "Borrando la carga…"; let r = await fz().from("cierre_cargas").delete().eq("anio", c.anio); if (r.error) throw r.error;
       r = await fz().from("cierre_cuentas").delete().eq("anio", c.anio); if (r.error) throw r.error;
-      for (let m = 1; m <= 12; m++){ msg.textContent = `Borrando los apuntes de ${MESES_L[m - 1]}…`; r = await fz().from("cierre_apuntes").delete().eq("anio", c.anio).eq("mes", m); if (r.error) throw r.error; }
+      for (let m = 1; m <= 12; m++){ msg.textContent = `Borrando los apuntes de ${MESES_L[m - 1]}…`; r = await fz().from("cierre_apuntes").delete().eq("anio", c.anio).eq("carga", c.carga).eq("mes", m); if (r.error) throw r.error; }   // los cierres provisionales del año se conservan
       toast(`Año ${c.anio} eliminado`); dlg.close();
       C.datos.clear(); C.cargas = null; if (C.anio === c.anio) C.anio = null; C.compBal = C.compPyg = C.eoafAnios = null; render();
     } catch(e){ console.error(e); msg.textContent = "No se ha podido eliminar: " + (e.message || "error") + ". Si la carga ya se ha borrado, el año no se ve; los apuntes que queden se limpian al volver a subir el fichero."; no.disabled = false; C.cargas = null; render(); }
@@ -1576,7 +1584,8 @@ function dlgMesCerrado(anio, detectado, previa){
     dlg.showModal();
   });
 }
-async function cargarFichero(file, msg, inp){
+// o.prov: cierre provisional (Cierres provisionales): se guardan sus apuntes y su clasificación aparte, sin tocar el cierre vigente
+async function cargarFichero(file, msg, inp, o = {}){
   const set = t => { msg.textContent = t; };
   let anio = null, carga = null;
   try{
@@ -1598,7 +1607,7 @@ async function cargarFichero(file, msg, inp){
     }
     anio = R.anio;
     const previa = (C.cargas || []).find(c => +c.anio === +anio);
-    if (previa && anio < new Date().getFullYear()){
+    if (!o.prov && previa && anio < new Date().getFullYear()){
       set(`El ejercicio ${anio} está cerrado y ya cargado.`);
       if (!await dlgEjercicioCerrado(anio, previa)){ set(`Carga cancelada: el ejercicio ${anio} no se ha tocado.`); inp.disabled = false; inp.value = ""; anio = null; return; }
     }
@@ -1611,6 +1620,15 @@ async function cargarFichero(file, msg, inp){
     for (let i = 0; i < A.length; i += 2000){
       set(`Guardando apuntes de ${anio}: ${(i + 1).toLocaleString("es-ES")}–${Math.min(i + 2000, A.length).toLocaleString("es-ES")} de ${A.length.toLocaleString("es-ES")}…`);
       const r = await fz().from("cierre_apuntes").insert(A.slice(i, i + 2000).map(x => ({ ...x, carga }))); if (r.error) throw r.error;
+    }
+    if (o.prov){
+      set("Guardando el cierre provisional…");
+      const r = await fz().from("cierre_provisionales").insert({ carga, anio, fichero:file.name, hasta_mes:R.hasta, filas:A.length, inmueble_asientos:R.inmueble.asientos, inmueble_motivo:R.inmueble.motivo,
+        cuentas:R.cuentas.map(({ anio:_, ...c }) => c), avisos:R.avisos, cargado_en:new Date().toISOString() });
+      if (r.error) throw r.error;
+      set(`Hecho: cierre provisional de ${anio} guardado (${A.length.toLocaleString("es-ES")} apuntes, hasta ${MESES_L[R.hasta - 1]}). El cierre vigente no ha cambiado. ${R.avisos.join(" ")}`);
+      toast(`Cierre provisional de ${anio} guardado`);
+      if (o.fin) o.fin(anio); inp.disabled = false; inp.value = ""; render(); return;
     }
     set("Guardando la clasificación de las cuentas…");
     let r = await fz().from("cierre_cuentas").delete().eq("anio", anio); if (r.error) throw r.error;

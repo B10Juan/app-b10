@@ -148,6 +148,7 @@ function drawPantalla(){
   else if (r.startsWith("presupuesto") && nivel("presupuestos")) renderPresupuestos(app, r);
   else if (r === "cierres" && nivel("cierres")) renderCierres(app, "internos");
   else if (r === "cierres-oficiales" && nivel("cierres")) renderCierres(app, "oficiales");
+  else if (r === "cierres-provisionales" && nivel("cierres")) renderCierres(app, "provisionales");
   else if (r === "margenes" && nivel("margenes")) renderMargenes(app);
   else if (r === "inventario" && nivel("inventario")) renderInventario(app);
   else if (r === "personas-costes" && nivel("rrhh")) renderRrhh(app);
@@ -232,6 +233,7 @@ function estructuraMenu(r){
       m("Proyecciones", "#proyecciones", nivel("presupuestos"), r.startsWith("proyecci"), { sec:"Presupuestos" }),
       m("Cierres internos", "#cierres", nivel("cierres"), r === "cierres", { sec:"Cierres" }),
       m("Cierres oficiales", "#cierres-oficiales", nivel("cierres"), r === "cierres-oficiales", { sec:"Cierres" }),
+      m("Cierres provisionales", "#cierres-provisionales", nivel("cierres"), r === "cierres-provisionales", { sec:"Cierres" }),
       m("Márgenes por producto", "#margenes", nivel("margenes"), r === "margenes"),
       m("Inventario valorado", "#inventario", nivel("inventario"), r === "inventario"),
     ]},
