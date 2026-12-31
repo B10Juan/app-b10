@@ -25,8 +25,8 @@ const enAnio = (a, anio) => a.fecha_inicio <= `${anio}-12-31` && (a.fecha_fin ||
 // Carga lo necesario de Supabase (cada tabla es opcional: si aún no existe, va vacía)
 export async function cargarCal(){
   const q = async (t, ord) => { try { const out = []; for (let i = 0; ; i += 1000){ const r = await sch().from(t).select("*").order(ord).range(i, i + 999); if (r.error) throw r.error; out.push(...r.data); if (r.data.length < 1000) break; } return out; } catch(e){ console.warn("Sin " + t, e); return []; } };
-  const [cals, fest, saldos, cl, cd] = await Promise.all([q("vac_calendarios","anio"), q("vac_festivos","fecha"), q("vac_saldos","anio"), q("cal_laborales","anio"), q("cal_dias","fecha")]);
-  return { cals, fest, saldos, cl, cd };
+  const [cals, fest, saldos, cl, cd, par] = await Promise.all([q("vac_calendarios","anio"), q("vac_festivos","fecha"), q("vac_saldos","anio"), q("cal_laborales","anio"), q("cal_dias","fecha"), q("param_costes","anio")]);
+  return { cals, fest, saldos, cl, cd, par };
 }
 
 // Motor de cálculo: d = { cals, fest, saldos, cl, cd }, vac = ausencias de tipo Vacaciones
@@ -51,13 +51,29 @@ export function crearCalc(d, vac){
     const cie = [...(cdM.get(c.id) || new Map()).values()].filter(x => x.tipo === "Cierre" && laborable(x.fecha, cod)).map(x => x.fecha).sort();
     return { existe:true, tiene:true, id:c.id, nombre:c.nombre, horas:+c.horas_dia, cierre:cie, turnos:+c.dias_turnos, viernes:+c.dias_viernes, empresa:+c.dias_empresa, trabajador:+c.dias_trabajador, obs:c.observaciones || "" };
   }
+  // Altas y bajas durante el año (criterio de Juan, 31/12/2026): días proporcionales a razón de N días por mes de alta
+  // (N = «vacaciones/mes altas» de los parámetros de coste del año; 2,5 si no hay), con la parte del mes en que entra o sale
+  // por días naturales. El cierre de empresa cuenta solo los días en alta; turnos, viernes y días de empresa, en proporción.
+  const parA = a => { const L = (d.par || []).filter(x => +x.anio <= +a).sort((x, y) => y.anio - x.anio); return L.length && +L[0].dias_vac_mes > 0 ? +L[0].dias_vac_mes : 2.5; };
+  const r05 = v => Math.round(v * 2) / 2;
+  function proporcion(p, anio){
+    const a0 = `${anio}-01-01`, a1 = `${anio}-12-31`, ini = p.fecha_alta && p.fecha_alta > a0 ? p.fecha_alta : a0, fin = p.fecha_baja && p.fecha_baja < a1 ? p.fecha_baja : a1;
+    if (ini === a0 && fin === a1) return null; if (ini > fin) return { meses:0 };
+    let meses = 0; for (let m = 1; m <= 12; m++){ const m0 = `${anio}-${String(m).padStart(2,"0")}-01`, nd = new Date(Date.UTC(+anio, m, 0)).getUTCDate(), m1 = m0.slice(0,8) + String(nd).padStart(2,"0");
+      const i = ini > m0 ? ini : m0, f = fin < m1 ? fin : m1; if (i <= f) meses += (Math.round((Date.parse(f) - Date.parse(i)) / 864e5) + 1) / nd; }
+    return { meses, ini, fin };
+  }
   function resumen(p, anio){
     const cod = calDe(p), C = conf(anio, cod), s = saldoM.get(`${anio}|${p.id}`) || null;
     const enAlta = k => (!p.fecha_alta || p.fecha_alta <= k) && (!p.fecha_baja || p.fecha_baja >= k);
-    const cierreP = C.cierre.filter(enAlta);
-    const empDef = C.existe ? C.cierre.length + C.turnos + C.viernes + C.empresa : 0;
+    const cierreP = C.cierre.filter(enAlta), PR = proporcion(p, anio);
+    let empDef = C.existe ? C.cierre.length + C.turnos + C.viernes + C.empresa : 0, trabDef = C.trabajador, viernesP = C.existe ? C.viernes : 0, prop = null;
+    if (PR){ const T = r05(PR.meses * parA(anio)), full = empDef + C.trabajador, f = full ? Math.min(1, T / full) : 0;
+      viernesP = r05(viernesP * f); const resto = C.existe ? r05((C.turnos + C.empresa) * f) : 0;
+      empDef = C.existe ? Math.min(T, cierreP.length + viernesP + resto) : 0; trabDef = Math.max(0, T - empDef);
+      prop = { total:T, meses:Math.round(PR.meses * 100) / 100, porMes:parA(anio), desde:PR.ini, hasta:PR.fin }; }
     const emp = s && s.dias_empresa != null ? +s.dias_empresa : empDef;
-    const trab = s && s.dias_trabajador != null ? +s.dias_trabajador : s && !C.existe ? +s.dias_anio : C.trabajador;
+    const trab = s && s.dias_trabajador != null ? +s.dias_trabajador : s && !C.existe ? +s.dias_anio : trabDef;
     const ant = s ? +s.dias_anteriores || 0 : 0;
     const a0 = `${anio}-01-01`, a1 = `${anio}-12-31`;
     const per = (vacPor.get(p.id) || []).filter(a => enAnio(a, anio)).sort((a, b) => a.fecha_inicio < b.fecha_inicio ? -1 : 1);
@@ -68,10 +84,10 @@ export function crearCalc(d, vac){
       P.push({ a, dias, cuenta, deAnt, deAnio:dias - deAnt }); }
     const s1 = f => P.filter(f).reduce((t, x) => t + x.dias, 0);
     const usFechas = s1(x => x.cuenta === "empresa"), usTrab = s1(x => x.cuenta === "trabajador");
-    const viernes = C.existe ? C.viernes : 0, usEmp = cierreP.length + viernes + usFechas;
-    return { cod, C, s, P,
+    const viernes = viernesP, usEmp = cierreP.length + viernes + usFechas;
+    return { cod, C, s, P, prop,
       emp:{ total:emp, def:empDef, cierre:cierreP.length, viernes, turnos:C.turnos, empresa:C.empresa, turnosUsados:s1(x => x.a.concepto === "Turno"), empresaUsados:s1(x => x.a.concepto === "Empresa"), usado:usEmp, pend:emp - usEmp },
-      trab:{ ant, anio:trab, total:ant + trab, usado:usTrab, pend:ant + trab - usTrab, pendAnt:quedaAnt },
+      trab:{ ant, anio:trab, def:trabDef, total:ant + trab, usado:usTrab, pend:ant + trab - usTrab, pendAnt:quedaAnt },
       total:emp + ant + trab, usado:usEmp + usTrab, pend:emp + ant + trab - usEmp - usTrab };
   }
   return { laborable, cierre, turno, horasDia, diasVac, conf, resumen, festM, diaCal, saldo:(anio, pid) => saldoM.get(`${anio}|${pid}`) || null, anios: d.cals.map(c => +c.anio).sort() };
@@ -113,10 +129,11 @@ export function tarjetaVac(p, anio, K, op){
   k.append(kp("Cuenta trabajador: pendientes", num(r.trab.pend), `de ${num(r.trab.total)} (${num(r.trab.anio)} de ${anio}${r.trab.ant ? ` + ${num(r.trab.ant)} de años anteriores` : ""}) · disfrutados ${num(r.trab.usado)}`, r.trab.pend < 0));
   k.append(kp("Total pendientes", num(r.pend), `de ${num(r.total)} días · disfrutados ${num(r.usado)}`, r.pend < 0));
   box.append(k);
+  if (r.prop && !(r.s && (r.s.dias_empresa != null || r.s.dias_trabajador != null))) box.append(el("p","hint",`Días proporcionales: de alta del ${fec(r.prop.desde)} al ${fec(r.prop.hasta)} (${num(r.prop.meses)} meses × ${num(r.prop.porMes)} días) = ${num(r.prop.total)} días en ${anio}, en lugar de los ${num(C.existe ? C.cierre.length + C.turnos + C.viernes + C.empresa + C.trabajador : C.trabajador)} del año completo.`));
   // saldo
   const sc = el("details"); sc.style.margin = "0 0 10px"; sc.append(el("summary",null,"Días de cada cuenta (cambiar para esta persona)"));
   const iE = num0(r.emp.total), iT = num0(r.trab.anio), iA = num0(r.trab.ant), iO = el("input"); iO.value = r.s && r.s.observaciones || ""; iO.placeholder = "Ej.: alta en marzo, días proporcionales"; iO.disabled = !ed;
-  const g = el("div","f2"); if (C.existe) g.append(fld("Días cuenta empresa", iE, `Por calendario ${num(r.emp.def)}`)); g.append(fld(`Días del trabajador ${anio}`, iT, `Por calendario ${num(C.trabajador)}`), fld("Pendientes de años anteriores", iA, "Van a la cuenta del trabajador y se gastan primero"));
+  const g = el("div","f2"); if (C.existe) g.append(fld("Días cuenta empresa", iE, `${r.prop ? "Proporcional" : "Por calendario"} ${num(r.emp.def)}`)); g.append(fld(`Días del trabajador ${anio}`, iT, `${r.prop ? "Proporcional" : "Por calendario"} ${num(r.trab.def)}`), fld("Pendientes de años anteriores", iA, "Van a la cuenta del trabajador y se gastan primero"));
   sc.append(g, fld("Observaciones", iO));
   if (ed){ const sv = el("button","btn small primary","Guardar días"); sv.type = "button"; sv.addEventListener("click", async () => {
       const de = C.existe ? +iE.value : 0, dt = +iT.value, da = +iA.value; if (!(de >= 0) || !(dt >= 0) || !(da >= 0)) return toast("Revisa los días: tienen que ser números positivos");
