@@ -184,10 +184,13 @@ async function nuevoAnio(){
 }
 async function traspasar(anio){
   const prev = anio - 1, K = V.K;
-  const filas = personasAnio(prev).map(p => ({ p, r:K.resumen(p, prev) })).filter(x => x.r.pend > 0);
-  if (!filas.length) return toast(`Nadie tiene días pendientes de ${prev}`);
-  if (!confirm(`${filas.length} trabajadores tienen días pendientes de ${prev} (${num(filas.reduce((t, x) => t + x.r.pend, 0))} días en total). ¿Ponerlos como «años anteriores» (cuenta del trabajador) de ${anio}? Sustituye lo que hubiera en esa columna.`)) return;
-  const rows = filas.map(({ p, r }) => { const s = K.saldo(anio, p.id), n = K.resumen(p, anio); return { anio, persona_id:p.id, dias_anio: s ? s.dias_anio : n.emp.total + n.trab.anio, dias_empresa: s ? s.dias_empresa : null, dias_trabajador: s ? s.dias_trabajador : null, dias_anteriores:r.pend, observaciones: s ? s.observaciones : null }; });
+  const todos = personasAnio(prev).map(p => ({ p, r:K.resumen(p, prev) })), filas = todos.filter(x => x.r.pend > 0);
+  // Quien ya no tiene pendientes pero conserva días de un traspaso anterior (o puestos a mano): se ponen a cero
+  const aCero = todos.filter(x => !(x.r.pend > 0) && +((K.saldo(anio, x.p.id) || {}).dias_anteriores || 0) > 0);
+  if (!filas.length && !aCero.length) return toast(`Nadie tiene días pendientes de ${prev}`);
+  const avisoCero = aCero.length ? `\n\nSe pondrán a cero, porque ya no tienen pendientes de ${prev}:\n` + aCero.map(x => `· ${x.p.nombre}: ahora tiene ${num(+K.saldo(anio, x.p.id).dias_anteriores)}`).join("\n") : "";
+  if (!confirm(`${filas.length} trabajadores tienen días pendientes de ${prev} (${num(filas.reduce((t, x) => t + x.r.pend, 0))} días en total). ¿Ponerlos como «años anteriores» (cuenta del trabajador) de ${anio}? Sustituye lo que hubiera en esa columna.${avisoCero}`)) return;
+  const rows = [...filas, ...aCero].map(({ p, r }) => { const s = K.saldo(anio, p.id), n = K.resumen(p, anio); return { anio, persona_id:p.id, dias_anio: s ? s.dias_anio : n.emp.total + n.trab.anio, dias_empresa: s ? s.dias_empresa : null, dias_trabajador: s ? s.dias_trabajador : null, dias_anteriores:Math.max(0, r.pend), observaciones: s ? s.observaciones : null }; });
   const q = await sch().from("vac_saldos").upsert(rows); if (q.error){ console.error(q.error); return toast("No se ha podido traspasar"); }
   toast(`Pendientes de ${prev} traspasados a ${anio}`); V.tab = "panel"; recargar();
 }
