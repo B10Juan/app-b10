@@ -2570,3 +2570,7 @@ dialog.pv-cldlg .pv-tbl .up{color:var(--arrive)}dialog.pv-cldlg .pv-tbl .down{co
   dialog h2{cursor:move;user-select:none}
   dialog h2::after{content:"⠿";float:right;color:var(--ink-3);font-size:15px;margin-left:10px;opacity:.6}
 }
+
+/* v0.94.3 · Análisis de consumos del cliente: Demanda / Facturación, separado de Valor / Unidades */
+.crmc-fuente{margin-right:14px}
+.crmc-fuente button[aria-pressed="true"]{font-weight:600}
