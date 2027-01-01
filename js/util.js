@@ -215,3 +215,22 @@ export function menuOpciones(items, txt = "Opciones"){
   });
   return w;
 }
+
+// Ventanas flotantes: cualquier ventana (dialog) se puede mover arrastrando su título (h2).
+// Se queda dentro de la pantalla; al cerrarla se olvida la posición, así que vuelve a abrirse centrada.
+// Solo con ratón o lápiz: con el dedo, deslizar por el título es para desplazar la ventana.
+(function(){
+  if (window.__dlgMovil) return; window.__dlgMovil = true;
+  document.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.pointerType === "touch") return;
+    const h = e.target.closest && e.target.closest("dialog h2"), dlg = h && h.closest("dialog[open]");
+    if (!dlg || e.target.closest("input,select,textarea,button,a")) return;
+    const r = dlg.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    dlg.style.margin = "0"; dlg.style.position = "fixed"; dlg.style.left = r.left + "px"; dlg.style.top = r.top + "px";
+    const mover = ev => { const x = Math.min(Math.max(ev.clientX - dx, 40 - r.width), window.innerWidth - 40), y = Math.min(Math.max(ev.clientY - dy, 0), window.innerHeight - 40);
+      dlg.style.left = x + "px"; dlg.style.top = y + "px"; };
+    const fin = () => { document.removeEventListener("pointermove", mover); document.removeEventListener("pointerup", fin); document.removeEventListener("pointercancel", fin); document.body.style.userSelect = ""; };
+    document.body.style.userSelect = "none"; document.addEventListener("pointermove", mover); document.addEventListener("pointerup", fin); document.addEventListener("pointercancel", fin); e.preventDefault();
+    dlg.addEventListener("close", () => { for (const k of ["margin","position","left","top"]) dlg.style[k] = ""; }, { once:true });
+  });
+})();

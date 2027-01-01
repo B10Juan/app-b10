@@ -2561,3 +2561,9 @@ dialog.pv-cldlg .pv-tbl .up{color:var(--arrive)}dialog.pv-cldlg .pv-tbl .down{co
 .cie-provasi td:nth-child(1),.cie-provasi td:nth-child(5){max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cie-provasi td.cie-provnuevo{color:var(--arrive);font-weight:600}
 .cie-provasi td.cie-provfuera{color:var(--danger,#b3261e);font-weight:600}
+
+/* Ventanas flotantes: se arrastran por el título (ver js/util.js) */
+@media (hover:hover) and (pointer:fine){
+  dialog h2{cursor:move;user-select:none}
+  dialog h2::after{content:"⠿";float:right;color:var(--ink-3);font-size:15px;margin-left:10px;opacity:.6}
+}
