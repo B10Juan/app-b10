@@ -797,7 +797,8 @@ function detalleGrupo(titulo, items, M){
   dlg.append(el("h2",null,titulo), el("p","sub","Pulsa una persona para ver cómo se ha calculado su importe."));
   const t = el("table","tbl"); const tb = el("tbody"); t.append(tb); let tot = 0;
   for (const it of items.filter(z => Math.abs(z.v) > 0.004).sort((a, b) => b.v - a.v)){ tot += it.v; const tr = el("tr"); tr.append(el("td",null,it.lab), el("td","n", it.fmt(it.v)));
-    if (it.det){ tr.style.cursor = "pointer"; tr.addEventListener("click", () => detalleCalculo(it.det, it.pk)); } tb.append(tr); }
+    if (it.det){ tr.style.cursor = "pointer"; tr.addEventListener("click", () => detalleCalculo(it.det, it.pk)); }
+    else if (it.asi){ tr.style.cursor = "pointer"; tr.title = "Ver cómo se ha calculado"; tr.addEventListener("click", () => detalleAsiento(titulo.split(" · ").slice(0, 2).join(" · "), it.asi.n, it.asi.tipo)); } tb.append(tr); }
   const tr = el("tr","wk"); tr.append(el("td",null,"Total"), el("td","n", items.length ? items[0].fmt(tot) : "")); tb.append(tr);
   dlg.append(t); const acts = el("div","actions"); const cl = el("button","btn primary","Cerrar"); cl.type = "button"; cl.addEventListener("click", () => dlg.close()); acts.append(cl); dlg.append(acts);
   dlg.showModal();
@@ -953,31 +954,72 @@ function tabCuadre(box){
 // Segundo asiento: prorrata de pagas extras por clasificación (640.x.101) contra 465.000.001.
 // Líneas de los asientos propuestos de un mes: nómina (bruto, SS empresa, pendientes de pago, SS, IRPF) y prorrata de pagas extras.
 // Cuentas como en el Excel de costes (640.100.001 MOD…). Devuelve { N, nomina:[…], prorrata:[…] }; cada línea { cta, lab, lado:"d"|"h", v, items }.
+// Cálculo del importe de una persona en una cuenta del asiento de nómina (al pulsarla en el detalle de la cuenta)
+const TXT_ASI = {
+  bruto:"TOTAL BRUTO del fichero de imputación de costes", ss:"SEGURIDAD SOCIAL EMPRESA", ind:"líneas «Indemnización…»", efin:"concepto «Paga Extra Verano» de la nómina ordinaria (finiquito)",
+  liq:"TOTAL LIQUIDO", irpf:"Tributación IRPF", sst:"cotizaciones a cargo del trabajador", pro:"PRORRATA PAGAS EXTRAS" };
+function calcAsiento(n, tipo){
+  const L = [], f = (lab, v, o) => L.push([lab, v, o || {}]), ind = +n.indemnizacion || 0, ef = efinPrev(n);
+  if (tipo === "bruto"){ f("Bruto de la nómina", n.bruto, { nota:TXT_ASI.bruto });
+    if (ef) f("− Paga de verano cobrada en el finiquito", -ef, { nota:"Ya se dotó mes a mes con la prorrata: va al Debe de la 465.000.001" });
+    if (ind) f("− Indemnización", -ind, { nota:"Va a la 641.000.000" });
+    f("= Sueldos y salarios (bruto)", n.bruto - ef - ind, { b:true }); }
+  else if (tipo === "ind"){ f("Indemnización", ind, { nota:TXT_ASI.ind, b:true }); }
+  else if (tipo === "efin"){ f("Paga de verano cobrada en el finiquito", ef, { nota:TXT_ASI.efin, b:true }); }
+  else if (tipo === "ss"){ f("Seguridad Social a cargo de la empresa", n.ss_empresa, { nota:TXT_ASI.ss, b:true }); }
+  else if (tipo === "liq"){ f("Líquido a percibir", n.liquido, { nota:TXT_ASI.liq }); f("+ Otras deducciones (anticipos, embargos…)", n.otras_deducciones, { nota:"Total deducciones − cuota del trabajador − IRPF" }); f("= Remuneraciones pendientes de pago", n.liquido + n.otras_deducciones, { b:true }); }
+  else if (tipo === "segsoc"){ f("Cuota del trabajador", n.ss_trabajador, { nota:TXT_ASI.sst }); f("+ Cuota de la empresa", n.ss_empresa, { nota:TXT_ASI.ss }); f("= Seguridad Social acreedora", n.ss_trabajador + n.ss_empresa, { b:true }); }
+  else if (tipo === "irpf"){ f("Retención de IRPF", n.irpf, { nota:TXT_ASI.irpf, b:true }); }
+  else if (tipo === "pro"){ f("Prorrata de la paga de verano del mes", proM(n), { nota:TXT_ASI.pro, b:true }); }
+  return L;
+}
+async function detalleAsiento(titulo, n, tipo){
+  let dlg = document.getElementById("dlgCalcA"); if (dlg) dlg.remove();
+  dlg = el("dialog"); dlg.id = "dlgCalcA"; dlg.style.cssText = "max-width:720px;width:96vw;max-height:92vh;overflow:auto"; document.body.append(dlg);
+  const D = R.data, p = D.porCodigo.get(n.codigo), e2 = v => eur2(v) + " €", clas = clasEn(p, n.periodo);
+  dlg.append(el("h2",null,`${p ? p.nombre : n.codigo} · ${mesLab(n.periodo)}`), el("p","sub",`${titulo} · ${n.codigo}${clas ? " · " + clas : " · sin sección en la ficha"}`));
+  const t = el("table","tbl"); const tb = el("tbody"); t.append(tb); dlg.append(t);
+  const fila = (lab, v, o) => { o = o || {}; const tr = el("tr", o.b ? "wk" : null); const td = el("td",null,lab); if (o.nota){ td.append(el("br"), el("small",null,o.nota)); } const tv = el("td","n", v == null ? "" : e2(v)); if (v < -0.004) tv.style.color = "var(--red)"; tr.append(td, tv); tb.append(tr); };
+  for (const [lab, v, o] of calcAsiento(n, tipo)) fila(lab, v, o);
+  if (["bruto","ss","pro"].includes(tipo)) dlg.append(el("p","hint",`La cuenta (${clas === "M.O.D" ? "100 · MOD" : clas === "M.O.I" ? "200 · MOI" : clas === "M.O.E" ? "300 · MOE" : "sin clasificación"}) sale de la sección de la ficha en ${mesLab(n.periodo)}.`));
+  // desglose por conceptos de la nómina (si el fichero del mes se subió desde la app)
+  const cc = el("details"); cc.style.margin = "8px 0"; cc.append(el("summary",null,"Conceptos de la nómina del mes")); const cb = el("div"); cb.append(el("p","hint","Leyendo…")); cc.append(cb); dlg.append(cc);
+  cc.addEventListener("toggle", async () => { if (!cc.open || cc.dataset.ok) return; cc.dataset.ok = "1";
+    const q = await sch().from("nomina_conceptos").select("orden,cod_concepto,concepto,grupo,importe").eq("codigo", n.codigo).eq("periodo", n.periodo).eq("tipo_nomina", "ordinaria").order("orden");
+    cb.textContent = "";
+    if (q.error || !(q.data || []).length){ cb.append(el("p","hint","No hay desglose por conceptos de este mes: se guarda al subir el fichero de imputación de costes desde la app (vuelve a subirlo para tenerlo).")); return; }
+    const t2 = el("table","tbl"); t2.style.width = "auto"; const b2 = el("tbody"); t2.append(b2); let g0 = null;
+    for (const r of q.data){ if (r.grupo !== g0){ g0 = r.grupo; const tr = el("tr"); const td = el("td",null,{ devengo:"Devengos", deduccion:"Deducciones", total:"Totales", empresa:"Empresa" }[r.grupo] || r.grupo); td.colSpan = 2; td.style.cssText = "font-weight:700;padding-top:8px"; tr.append(td); b2.append(tr); }
+      const tr = el("tr", r.grupo === "total" ? "wk" : null); tr.append(el("td",null,`${r.cod_concepto ? r.cod_concepto + " · " : ""}${r.concepto}`), el("td","n",eur2(+r.importe))); b2.append(tr); }
+    cb.append(t2); });
+  const acts = el("div","actions"); const cl = el("button","btn primary","Cerrar"); cl.type = "button"; cl.addEventListener("click", () => dlg.close()); acts.append(cl); dlg.append(acts);
+  dlg.showModal();
+}
 function lineasAsiento(m){
   const D = R.data, N = D.nomina.filter(n => n.periodo === m && (n.bruto || n.coste_empresa));
   const CL = [["M.O.D","100","MOD"],["M.O.I","200","MOI"],["M.O.E","300","MOE"]];
   const clas = n => { const p = D.porCodigo.get(n.codigo), c = clasEn(p, m); return CL.some(x => x[0] === c) ? c : "Sin clasificación"; };
   const nomP = n => { const p = D.porCodigo.get(n.codigo); return p ? p.nombre : n.codigo; };
   const r2 = v => Math.round(v * 100) / 100, e2 = v => eur2(v);
-  const items = (L, f) => L.map(n => ({ lab:nomP(n), v:f(n), fmt:e2 }));
-  const grupo = (c, f) => { const L = N.filter(n => clas(n) === c); return { v:r2(sum(L, f)), items:items(L, f) }; };
+  const items = (L, f, tipo) => L.map(n => ({ lab:nomP(n), v:f(n), fmt:e2, asi: tipo ? { n, tipo } : null }));
+  const grupo = (c, f, tipo) => { const L = N.filter(n => clas(n) === c); return { v:r2(sum(L, f)), items:items(L, f, tipo) }; };
   const F1 = [];
   // la paga de verano cobrada en un finiquito cancela entera la provisión (465.000.001): no es gasto del mes
   // las indemnizaciones van a la 641.000.000 (no a la 640)
   const brutoG = n => n.bruto - efinPrev(n) - (+n.indemnizacion || 0);
-  for (const [c, k, ab] of CL){ const g = grupo(c, brutoG); F1.push({ cta:`640.${k}.001`, lab:`Sueldos y salarios ${ab} (bruto)`, lado:"d", ...g }); }
-  { const g = grupo("Sin clasificación", brutoG); if (g.v) F1.push({ cta:"640", lab:"Sueldos y salarios sin clasificación en la ficha", lado:"d", ...g }); }
-  { const L = N.filter(n => n.indemnizacion); F1.push({ cta:"641.000.000", lab:"Indemnizaciones", lado:"d", v:r2(sum(L, n => n.indemnizacion)), items:items(L, n => n.indemnizacion), opcional:true }); }
-  { const L = N.filter(n => efinPrev(n)); F1.push({ cta:"465.000.001", lab:"Paga de verano pagada en finiquitos: cancelación de la provisión", lado:"d", v:r2(sum(L, efinPrev)), items:items(L, efinPrev), opcional:true }); }
-  for (const [c, k, ab] of CL){ const g = grupo(c, n => n.ss_empresa); F1.push({ cta:`642.${k}.001`, lab:`Seguridad Social a cargo de la empresa ${ab}`, lado:"d", ...g }); }
-  { const g = grupo("Sin clasificación", n => n.ss_empresa); if (g.v) F1.push({ cta:"642", lab:"Seguridad Social empresa sin clasificación en la ficha", lado:"d", ...g }); }
-  F1.push({ cta:"465.000.000", lab:"Remuneraciones pendientes de pago (líquido + anticipos y embargos)", lado:"h", v:r2(sum(N, n => n.liquido + n.otras_deducciones)), items:items(N, n => n.liquido + n.otras_deducciones) });
-  F1.push({ cta:"476.000.000", lab:"Organismos de la Seguridad Social acreedores (cuota trabajador + empresa)", lado:"h", v:r2(sum(N, n => n.ss_trabajador + n.ss_empresa)), items:items(N, n => n.ss_trabajador + n.ss_empresa) });
-  F1.push({ cta:"475.000.000", lab:"Hacienda Pública acreedora por retenciones (IRPF)", lado:"h", v:r2(sum(N, n => n.irpf)), items:items(N, n => n.irpf) });
+  for (const [c, k, ab] of CL){ const g = grupo(c, brutoG, "bruto"); F1.push({ cta:`640.${k}.001`, lab:`Sueldos y salarios ${ab} (bruto)`, lado:"d", ...g }); }
+  { const g = grupo("Sin clasificación", brutoG, "bruto"); if (g.v) F1.push({ cta:"640", lab:"Sueldos y salarios sin clasificación en la ficha", lado:"d", ...g }); }
+  { const L = N.filter(n => n.indemnizacion); F1.push({ cta:"641.000.000", lab:"Indemnizaciones", lado:"d", v:r2(sum(L, n => n.indemnizacion)), items:items(L, n => n.indemnizacion, "ind"), opcional:true }); }
+  { const L = N.filter(n => efinPrev(n)); F1.push({ cta:"465.000.001", lab:"Paga de verano pagada en finiquitos: cancelación de la provisión", lado:"d", v:r2(sum(L, efinPrev)), items:items(L, efinPrev, "efin"), opcional:true }); }
+  for (const [c, k, ab] of CL){ const g = grupo(c, n => n.ss_empresa, "ss"); F1.push({ cta:`642.${k}.001`, lab:`Seguridad Social a cargo de la empresa ${ab}`, lado:"d", ...g }); }
+  { const g = grupo("Sin clasificación", n => n.ss_empresa, "ss"); if (g.v) F1.push({ cta:"642", lab:"Seguridad Social empresa sin clasificación en la ficha", lado:"d", ...g }); }
+  F1.push({ cta:"465.000.000", lab:"Remuneraciones pendientes de pago (líquido + anticipos y embargos)", lado:"h", v:r2(sum(N, n => n.liquido + n.otras_deducciones)), items:items(N, n => n.liquido + n.otras_deducciones, "liq") });
+  F1.push({ cta:"476.000.000", lab:"Organismos de la Seguridad Social acreedores (cuota trabajador + empresa)", lado:"h", v:r2(sum(N, n => n.ss_trabajador + n.ss_empresa)), items:items(N, n => n.ss_trabajador + n.ss_empresa, "segsoc") });
+  F1.push({ cta:"475.000.000", lab:"Hacienda Pública acreedora por retenciones (IRPF)", lado:"h", v:r2(sum(N, n => n.irpf)), items:items(N, n => n.irpf, "irpf") });
   const F2 = [];
-  for (const [c, k, ab] of CL){ const g = grupo(c, proM); F2.push({ cta:`640.${k}.101`, lab:`Prorrata pagas extras ${ab}`, lado:"d", ...g }); }
-  { const g = grupo("Sin clasificación", proM); if (g.v) F2.push({ cta:"640", lab:"Prorrata pagas extras sin clasificación en la ficha", lado:"d", ...g }); }
-  F2.push({ cta:"465.000.001", lab:"Prorrata pagas extras", lado:"h", v:r2(sum(N, proM)), items:items(N, proM) });
+  for (const [c, k, ab] of CL){ const g = grupo(c, proM, "pro"); F2.push({ cta:`640.${k}.101`, lab:`Prorrata pagas extras ${ab}`, lado:"d", ...g }); }
+  { const g = grupo("Sin clasificación", proM, "pro"); if (g.v) F2.push({ cta:"640", lab:"Prorrata pagas extras sin clasificación en la ficha", lado:"d", ...g }); }
+  F2.push({ cta:"465.000.001", lab:"Prorrata pagas extras", lado:"h", v:r2(sum(N, proM)), items:items(N, proM, "pro") });
   return { N, nomina:F1, prorrata:F2, ind:sum(N, n => n.indemnizacion) };
 }
 function asientoNomina(box, m){
