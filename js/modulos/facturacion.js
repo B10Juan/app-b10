@@ -1,6 +1,6 @@
 // APP B10 · Comercial: análisis facturación (líneas de factura de venta de AX, 2025 en adelante)
 // Comparativo N / N-1 con el mismo diseño que el Análisis de la demanda, pero con lo facturado.
-// Importe = LINEAMOUNTMST (columna N del Excel b10_lineas_de_factura_anual): con descuentos de línea y antes del pronto pago.
+// Importe = LINEAMOUNTsinDPP del Excel b10_lineas_de_factura_anual: neto con todos los descuentos, incluido el pronto pago (como Rappels y la ficha del cliente).
 // Datos: ax.facturas_venta_lineas, los que se suben desde Rappels de clientes. Los cálculos se hacen en la base de datos
 // (migración 106); aquí solo se pintan. Agente y Delegado APP: los mismos que en la demanda (los de hoy de cada cliente).
 import { ctx, render } from "../app.js";
@@ -134,8 +134,8 @@ export function renderFacturacion(app){
   // Sin el año anterior cargado no hay con qué comparar
   if (P.h0 < INFO.desde) cont.append(el("p","hint",`No hay facturas cargadas del ${P.txtP} (las primeras son del ${fec(INFO.desde)}): la comparación sale vacía.`));
   if (S.tab === "inicio") tabInicio(cont, P, p, R, D); else tabClientes(cont, P, R, D);
-  box.append(el("p","hint", `Facturas del ${fec(INFO.desde)} al ${fec(INFO.hasta)}. Importe de la línea de factura de AX (LINEAMOUNTMST): con los descuentos de línea y sin IVA, antes del descuento por pronto pago. Los abonos restan. ` +
-    "No cuadra con Rappels ni con las comisiones, que se calculan sobre el neto después del pronto pago. " +
+  box.append(el("p","hint", `Facturas del ${fec(INFO.desde)} al ${fec(INFO.hasta)}. Importe neto de la línea de factura de AX (LINEAMOUNTsinDPP): con todos los descuentos, incluido el de pronto pago, y sin IVA. Los abonos restan. ` +
+    "Es el mismo importe que usan Rappels y la ficha del cliente del CRM. " +
     "Agente: el que tiene asignado hoy cada cliente, para toda su historia; Delegado APP: el de ese agente (Maestro datos › Estructura comercial), igual que en el Análisis de la demanda. UEN «Aseo» incluye lo que en 2025 se llamaba «Muebles». Las bañeras BH-J12-ARN-16 y BH-SP7-ARN-16 de 2025, que el Excel deja en «Otros Ingresos», cuentan en Baño."));
 }
 

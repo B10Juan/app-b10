@@ -430,12 +430,15 @@ async function cargarAnios(cod){
     const f = (x.fecha_datos || "").slice(0,10); if (a && f && f > (FX.fechaDatos.get(a) || "")) FX.fechaDatos.set(a, f); }
   if (!FX.anios.length) FX.anios = [new Date().getFullYear()];
 }
+// Dos bañeras de 2025 que el Excel deja en «Otros Ingresos» cuentan en Baño, igual que en el Análisis facturación (migración 106)
+const BANERAS = { "BH-J12-ARN-16":"BH-J12", "BH-SP7-ARN-16":"BH-SP7" };
+const uenFac = x => x.uen === "Otros Ingresos" && BANERAS[x.articulo_id] ? { ...x, uen:"U.E.N. - Baño", familia:"Bañera con hidromasaje", producto:BANERAS[x.articulo_id] } : x;
 async function cargarLineas(cod, anio){
   const out = [];
   for (let i = 0; ; i += 1000){
     const { data, error } = await sb.schema("ax").from("facturas_venta_lineas").select(COLS_FAC).eq("cliente_cod", cod).eq("anio", anio)
       .order("fecha",{ ascending:false }).order("factura",{ ascending:false }).order("linea").range(i, i + 999);
-    if (error) throw error; out.push(...data); if (data.length < 1000) break;
+    if (error) throw error; out.push(...data.map(uenFac)); if (data.length < 1000) break;
   }
   return out;
 }

@@ -2,7 +2,7 @@
 -- 106 · Comercial › Análisis facturación (01/01/2027, petición de Juan)
 -- Comparativo N / N-1 como el del Análisis de la demanda, con las líneas de factura de venta que ya hay en
 -- ax.facturas_venta_lineas (las suben desde Rappels; aquí no se carga ni se cambia nada).
---  · Importe = LINEAMOUNTMST (columna N del Excel: con los descuentos de línea, antes del pronto pago). Los abonos restan.
+--  · Importe = LINEAMOUNTsinDPP: neto con todos los descuentos, incluido el pronto pago (Juan, 01/01/2027; cambiado con la 108). Los abonos restan.
 --  · Agente y Delegado APP: los mismos del Análisis de la demanda (clientes_agente_g y agentes_delegado): el que tiene hoy
 --    el cliente, para toda su historia. Cuentas agrupadas (clientes_grupos): cuentan como un solo cliente.
 --  · UEN «Muebles» (2025) y «Aseo» (2026) son la misma: se muestran como «Aseo».
@@ -25,7 +25,7 @@ create or replace view comercial.facturacion_v as
          case when r.articulo is not null then r.uen when f.uen ~* 'muebles?\s*$' then 'U.E.N. - Aseo' else coalesce(f.uen, '') end as uen,
          coalesce(r.familia, f.familia, '') as familia, coalesce(r.producto, f.producto, '') as producto,
          upper(coalesce(nullif(btrim(ca.pais), ''), f.pais, '')) as pais, upper(coalesce(btrim(f.provincia), '')) as provincia,
-         coalesce(f.importe_mst, 0) as importe, coalesce(f.cantidad, 0) as cantidad, coalesce(f.tipo_doc, '') ~* '^ab' as abono
+         coalesce(f.importe, 0) as importe, coalesce(f.cantidad, 0) as cantidad, coalesce(f.tipo_doc, '') ~* '^ab' as abono
   from ax.facturas_venta_lineas f
   left join comercial.clientes_grupos cg on cg.cliente_id = f.cliente_cod
   left join comercial.clientes_agente_g ca on ca.cliente_id = coalesce(cg.principal, f.cliente_cod)
@@ -56,7 +56,7 @@ language plpgsql stable security definer set search_path = comercial, ax, core, 
 declare mc text[] := comercial.mis_clientes();
 begin
   if not core.puede('facturacion') then raise exception 'Sin permiso'; end if;
-  return query select f.anio, min(f.fecha), max(f.fecha), count(*), round(sum(f.importe_mst), 2)
+  return query select f.anio, min(f.fecha), max(f.fecha), count(*), round(sum(f.importe), 2)
     from ax.facturas_venta_lineas f where mc is null or f.cliente_cod = any(mc) group by 1 order by 1;
 end $$;
 
@@ -130,7 +130,7 @@ begin
            bool_or(f.fecha >= d1 - 365 and f.fecha < d1) pa, bool_or(f.fecha >= d0 - 365 and f.fecha < d0) pb,
            max(f.fecha) filter (where f.fecha < d1) ult1, min(f.fecha) prim
     from ax.facturas_venta_lineas f left join comercial.clientes_grupos cg on cg.cliente_id = f.cliente_cod
-    where con_nr and f.importe_mst > 0 and f.fecha < h1 + 1 group by 1),
+    where con_nr and f.importe > 0 and f.fecha < h1 + 1 group by 1),
   hp as materialized (
     select d.cliente_id cliente, min(make_date(d.anio, d.mes, 1)) prim, max(d.ultimo_dia) filter (where d.ultimo_dia < d1 - 365) ult1
     from comercial.demanda_mes d where con_nr and d.importe > 0 group by 1),
@@ -175,5 +175,5 @@ end $$;
 commit;
 notify pgrst, 'reload schema';
 
--- Comprobación (columna N de los Excel): 2025 = 7.039.929,75 € y 46.004 líneas; 2026 = 7.429.955,27 € y 45.682 líneas
-select anio, count(*) lineas, round(sum(importe_mst), 2) importe, max(fecha) hasta from ax.facturas_venta_lineas group by 1 order by 1;
+-- Comprobación (neto sin pronto pago): 2025 = 7.008.426,74 € y 46.004 líneas; 2026 = 7.403.566,89 € y 45.682 líneas
+select anio, count(*) lineas, round(sum(importe), 2) importe, max(fecha) hasta from ax.facturas_venta_lineas group by 1 order by 1;

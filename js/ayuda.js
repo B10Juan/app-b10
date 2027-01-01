@@ -238,10 +238,10 @@ export const AREAS = [
           { t:"Actualizar datos", d:"Subiendo el Excel Diario_Demanda_Cartera de un año se sustituyen sus pedidos y la cartera pendiente que se ve en la ficha del cliente del CRM." },
         ]},
       { id:"facturacion", titulo:"Análisis facturación", rutas:["facturacion"],
-        origen:"Fichero b10_lineas_de_factura_anual_AAAA de AX (hoja «AC.Facturas»), el mismo que se sube en Rappels de clientes. Importe: columna N (LINEAMOUNTMST).",
+        origen:"Fichero b10_lineas_de_factura_anual_AAAA de AX (hoja «AC.Facturas»), el mismo que se sube en Rappels de clientes. Importe: columna LINEAMOUNTsinDPP.",
         resumen:"Comparativo de lo facturado frente al mismo periodo del año anterior, con el mismo diseño que el Análisis de la demanda. Hay facturas desde 2025.",
         apartados:[
-          { t:"Importe", d:"Importe de la línea de factura con sus descuentos y sin IVA, antes del descuento por pronto pago. Los abonos restan. Las comisiones y los rappels se calculan sobre el neto después del pronto pago, así que sus totales son algo menores. UEN: «Aseo» incluye «Muebles», y dos bañeras de 2025 que el Excel deja en «Otros Ingresos» (BH-J12-ARN-16 y BH-SP7-ARN-16) cuentan en Baño." },
+          { t:"Importe", d:"Importe neto de la línea de factura: con todos los descuentos, incluido el de pronto pago, y sin IVA. Los abonos restan. Es el mismo importe que usan Rappels y la ficha del cliente del CRM. UEN: «Aseo» incluye «Muebles», y dos bañeras de 2025 que el Excel deja en «Otros Ingresos» (BH-J12-ARN-16 y BH-SP7-ARN-16) cuentan en Baño." },
           { t:"Periodo y filtros", d:"Por defecto, del 1 de enero a la última factura cargada frente a las mismas fechas del año anterior; también meses cerrados, último mes, último trimestre, últimos 12 meses, años anteriores o fechas a medida (máximo un año). Filtros: agente, grupo de cliente, país, delegado APP, UEN, familia, producto, cliente y provincia del cliente. Con el filtro de producto se puede ver en unidades." },
           { t:"Agentes y delegados", d:"Los mismos que en el Análisis de la demanda: el agente que tiene hoy cada cliente, para toda su historia, y su Delegado APP. Lo que se cambia en Maestro datos vale para los dos módulos. Las cuentas agrupadas de un cliente cuentan como una." },
           { t:"KPIs", d:"Facturación, diferencia, media por factura, abonos y su peso, y clientes con factura. Los clientes nuevos, recuperados, en riesgo e inactivos se ven en el Análisis de la demanda." },
