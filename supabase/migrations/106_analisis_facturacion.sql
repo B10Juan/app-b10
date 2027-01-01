@@ -6,6 +6,7 @@
 --  · Agente y Delegado APP: los mismos del Análisis de la demanda (clientes_agente_g y agentes_delegado): el que tiene hoy
 --    el cliente, para toda su historia. Cuentas agrupadas (clientes_grupos): cuentan como un solo cliente.
 --  · UEN «Muebles» (2025) y «Aseo» (2026) son la misma: se muestran como «Aseo».
+--  · BH-J12-ARN-16 y BH-SP7-ARN-16 (284.342,50 € de 2025) pasan de «Otros Ingresos» a Baño. Solo aquí: las facturas no se tocan.
 --  · Permiso propio «facturacion». Todas las funciones lo comprueban y respetan el perfil comercial (mis_clientes).
 --  · jit = off en las funciones: con el JIT de PostgreSQL la consulta principal tardaba 2,8 s; sin él, menos de 1 s.
 -- Requiere la 40, 72, 78, 91, 96 y 102. Idempotente.
@@ -21,14 +22,18 @@ create or replace view comercial.facturacion_v as
          coalesce(cg.principal, f.cliente_cod, '') as cliente, f.cliente as cliente_nombre,
          coalesce(ca.agente, '') as agente, ca.agente_nombre, coalesce(ad.delegado, '') as delegado_app,
          coalesce(f.shopgroup, '') as tipo_cliente,
-         case when f.uen ~* 'muebles?\s*$' then 'U.E.N. - Aseo' else coalesce(f.uen, '') end as uen,
-         coalesce(f.familia, '') as familia, coalesce(f.producto, '') as producto,
+         case when r.articulo is not null then r.uen when f.uen ~* 'muebles?\s*$' then 'U.E.N. - Aseo' else coalesce(f.uen, '') end as uen,
+         coalesce(r.familia, f.familia, '') as familia, coalesce(r.producto, f.producto, '') as producto,
          upper(coalesce(nullif(btrim(ca.pais), ''), f.pais, '')) as pais, upper(coalesce(btrim(f.provincia), '')) as provincia,
          coalesce(f.importe_mst, 0) as importe, coalesce(f.cantidad, 0) as cantidad, coalesce(f.tipo_doc, '') ~* '^ab' as abono
   from ax.facturas_venta_lineas f
   left join comercial.clientes_grupos cg on cg.cliente_id = f.cliente_cod
   left join comercial.clientes_agente_g ca on ca.cliente_id = coalesce(cg.principal, f.cliente_cod)
-  left join comercial.agentes_delegado ad on ad.agente = ca.agente;
+  left join comercial.agentes_delegado ad on ad.agente = ca.agente
+  -- Dos bañeras de 2025 que no están en la hoja de artículos (Inventable) y el Excel deja en «Otros Ingresos» (Juan, 01/01/2027)
+  left join (values ('BH-J12-ARN-16', 'U.E.N. - Baño', 'Bañera con hidromasaje', 'BH-J12'),
+                    ('BH-SP7-ARN-16', 'U.E.N. - Baño', 'Bañera con hidromasaje', 'BH-SP7')) r(articulo, uen, familia, producto)
+         on r.articulo = f.articulo_id and f.uen = 'Otros Ingresos';
 revoke all on comercial.facturacion_v from public, anon, authenticated;
 
 -- Filtro: p = {"uen":["…"], …}; sin la clave (o vacía) no filtra; '' = sin dato

@@ -310,3 +310,10 @@ Cierres es lo dispuesto), seguimiento (conversaciones), tareas y oportunidades. 
 tarea de renovación 90 días antes de cada vencimiento. WhatsApp (wa.me), Llamar (tel:) y Email (mailto:) apuntan la conversación y abren
 el resumen, que se puede dictar (reconocimiento de voz del navegador). Calendario con descarga .ics.
 Aviso diario por email: Edge Function `supabase/functions/bco-avisos` (Office 365 vía Microsoft Graph) y tarea programada (migración 82).
+
+## Comercial · Análisis facturación (v0.94.0, 01/01/2027)
+
+Módulo `facturacion` (ruta `#facturacion`, `js/modulos/facturacion.js`, migración 106). Comparativo N / N-1 con `ax.facturas_venta_lineas`
+(las facturas que se suben desde Rappels), importe LINEAMOUNTMST. Vista interna `comercial.facturacion_v` (cliente principal, agente y Delegado APP
+de hoy, UEN «Muebles» = «Aseo») y funciones `fact_info`, `fact_opciones`, `fact_serie`, `fact_estado_clientes` y `fact_inicio`. Usa
+`graficoComparativo` y `tablaCierres` de demanda.js. Clientes nuevos, recuperados y que dejan de facturar: hechos pero ocultos y sin calcular (`CLIENTES_NR` en facturacion.js). Si se vuelve a crear `clientes_agente_g` con otras columnas, repetir la 106.

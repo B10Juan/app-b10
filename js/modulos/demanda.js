@@ -880,9 +880,10 @@ async function cuentasAgrupadas(dlg, principal){
 // Tabla con el formato de Cierres: meses en columnas; año, año anterior y variaciones en € y %
 // ---------- Gráfico de los comparativos: mensual (barras) y acumulado (líneas) en dos paneles con los mismos meses ----------
 // Cada panel tiene su propia escala (así el acumulado no aplasta las barras). Al pasar el ratón por un mes se ve el importe.
-function graficoComparativo(a, b, Y, Yp, H, parcial){
+// La usa también Análisis facturación (o.uds: en unidades).
+export function graficoComparativo(a, b, Y, Yp, H, parcial, o){
   const C1 = "var(--dem-azul, #7A1F2B)", C0 = "#B9B2AB", INK = "var(--ink-2, #555)", GRID = "var(--line, #E6E1DB)";
-  const uds = UDS(), un = uds ? " uds" : " €";
+  const uds = o ? o.uds : UDS(), un = uds ? " uds" : " €";
   const W = 980, L = 70, R = 24, pw = W - L - R, n = H, cw = pw / n, meses = Array.from({ length:n }, (_, i) => i + 1);
   const ca = [], cb = []; let sa = 0, sb = 0; for (const m of meses){ sa += a[m] || 0; sb += b[m] || 0; ca[m] = sa; cb[m] = sb; }
   const kf = v => { const x = Math.abs(v); return x >= 1e6 ? (v/1e6).toLocaleString("es-ES",{ maximumFractionDigits:2 }) + " M" : x >= 1e3 ? Math.round(v/1e3).toLocaleString("es-ES") + " k" : Math.round(v).toLocaleString("es-ES"); };
@@ -934,7 +935,7 @@ function graficoComparativo(a, b, Y, Yp, H, parcial){
   return w;
 }
 
-function tablaCierres(a, b, Y, Yp, H, parcial, acum){
+export function tablaCierres(a, b, Y, Yp, H, parcial, acum, o){
   const meses = Array.from({ length:H }, (_, i) => i + 1);
   const celda = (v, fmt, extra) => { let txt = "", c = "n" + (extra || "");
     if (v == null || !isFinite(v)) txt = "";
@@ -943,7 +944,7 @@ function tablaCierres(a, b, Y, Yp, H, parcial, acum){
     else txt = eur(v);
     return el("td", c, txt); };
   const w = el("div","tblwrap cie-wrap"), t = el("table","tbl fija cie-tbl cie-estrecha"); w.append(t);
-  const hr = el("tr"); hr.append(el("th",null, acum ? "Acumulado a fin de" : UDS() ? "Unidades" : "Pedidos (€)"));
+  const hr = el("tr"); hr.append(el("th",null, acum ? "Acumulado a fin de" : (o ? o.uds : UDS()) ? "Unidades" : (o && o.lab) || "Pedidos (€)"));
   for (const m of meses) hr.append(el("th","n", MESES[m - 1] + (parcial && m === H ? "*" : "")));
   hr.append(el("th","n cie-acu","Total")); t.createTHead().append(hr);
   const tb = el("tbody"); t.append(tb);
@@ -951,7 +952,7 @@ function tablaCierres(a, b, Y, Yp, H, parcial, acum){
   const sa = serie(a), sb_ = serie(b), ta = meses.reduce((s, m) => s + a[m], 0), tb_ = meses.reduce((s, m) => s + b[m], 0);
   const fila = (lab, vals, tot, cls, fmt) => { const tr = el("tr", cls); tr.append(el("td",null,lab)); for (const m of meses) tr.append(celda(vals[m], fmt)); tr.append(celda(tot, fmt, " cie-acu")); tb.append(tr); };
   fila(String(Y), sa, ta, "wk"); fila(String(Yp), sb_, tb_, "wk");
-  fila("Variación (€)", sa.map((v, i) => v == null ? null : v - sb_[i]), ta - tb_, null, "dif");
+  fila(o && o.uds ? "Variación (uds)" : "Variación (€)", sa.map((v, i) => v == null ? null : v - sb_[i]), ta - tb_, null, "dif");
   fila("Variación (%)", sa.map((v, i) => v == null ? null : varf(v, sb_[i])), varf(ta, tb_), null, "var");
   return w;
 }

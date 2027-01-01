@@ -104,7 +104,7 @@ export const CARGAS = [
   { id:"facturas_venta", area:"Comercial", datos:"Líneas de facturas de venta",
     fichero:"b10_lineas_de_factura_anual_AAAA_v1.xlsx", patron:/lineas_de_factura_anual/i, hoja:"AC.Facturas",
     carpeta:CARPETA_DATOS, sube:{ txt:"Comercial › Rappels de clientes", ruta:"rappels", boton:"Actualizar facturas con Excel" },
-    usan:["CRM › ficha del cliente (facturas)"], frecuencia:"mensual", porAnio:true,
+    usan:["Comercial › Análisis facturación","CRM › ficha del cliente (facturas)"], frecuencia:"mensual", porAnio:true,
     fuente:{ t:"cargas", tipo:"facturas_venta" }, control:"dias",
     nota:"El de 2025 está guardado como .xlsm; el de 2026 como .xlsx." },
   { id:"incidencias", area:"Comercial", datos:"Expedientes de incidencia del SAT",

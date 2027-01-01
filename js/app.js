@@ -5,6 +5,7 @@ import { $, el, toast } from "./util.js";
 import { renderCompras, renderComprasRef } from "./modulos/compras.js";
 import { renderUsuarios } from "./modulos/usuarios.js";
 import { renderDemanda } from "./modulos/demanda.js";
+import { renderFacturacion } from "./modulos/facturacion.js";
 import { renderTesoreria } from "./modulos/tesoreria.js";
 import { renderTesoreriaClientes } from "./modulos/tesoreria_clientes.js";
 import { renderPlanificador } from "./modulos/planificador.js";
@@ -51,6 +52,7 @@ const MODULOS = [
   { codigo:"planificador", ruta:"planificador", titulo:"Planificador de compras", texto:"Revisión de artículos por proveedor, pedidos lanzados y previsión de pagos de importaciones.", clase:"", listo:true, tambien:"pagos" },
   { codigo:"plan_accion",  ruta:"plan",     titulo:"Plan Estratégico", texto:"Seguimiento del plan estratégico: líneas estratégicas, acciones clave, actividades y tareas, con responsables, estados, calendario y cronograma.", listo:true },
   { codigo:"demanda",      ruta:"demanda",  titulo:"Análisis de la demanda", texto:"Cuadro de mando comercial de los pedidos de venta desde 2023 (KPIs frente al año anterior, estado de los clientes, evolución mensual y rankings) y cartera de pedidos pendientes de servir.", clase:"buy", listo:true },
+  { codigo:"facturacion",  ruta:"facturacion", titulo:"Análisis facturación", texto:"Comparativo de lo facturado frente al año anterior (KPIs, abonos, estado de los clientes, evolución mensual y rankings).", clase:"buy", listo:true },
   { codigo:"tesoreria_prov", ruta:"tesoreria-proveedores", titulo:"Facturas de proveedores pendientes de pago", texto:"Importes pendientes por proveedor y mes de vencimiento, separando lo vencido de lo que vence más adelante, con el detalle de cada factura.", clase:"pay", listo:true },
   { codigo:"tesoreria_cli", ruta:"tesoreria-clientes", titulo:"Facturas de clientes pendientes de cobro", texto:"Importes pendientes de cobro por mercado, sistema de cobro y cliente, por mes de vencimiento, vencido y no vencido, con la ficha de facturas y saldo acumulado de cada cliente.", clase:"pay", listo:true },
   { codigo:"bancos", ruta:"crm-financiero", titulo:"CRM Financiero", texto:"Relación con los bancos: posición del pool y vencimientos, ficha de cada entidad con contactos, cuentas y productos, seguimiento de las conversaciones (WhatsApp, llamada, email, dictado por voz), calendario y oportunidades con entidades nuevas.", clase:"pay", listo:true },
@@ -76,7 +78,7 @@ const INICIO = [
   { tipo:"usuarios" },
   { tipo:"carpeta", id:"finanzas",    titulo:"Finanzas",    texto:"Tesorería (pagos y cobros pendientes, financiación y CRM Financiero), presupuestos, cierres mensuales, márgenes por producto e inventario valorado.", hijos:["tesoreria_prov","tesoreria_cli","bancos","presupuestos","cierres","margenes","inventario"] },
   { tipo:"carpeta", id:"personas",    titulo:"Personas",    texto:"Plantilla, ETT y costes de personal.", hijos:["rrhh","organigrama","datos","vacaciones"] },
-  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["maestro_comercial","demanda","presupuesto_ventas","incidencias","crm","rappels"] },
+  { tipo:"carpeta", id:"comercial",   titulo:"Comercial",   texto:"Clientes y equipo comercial.", hijos:["maestro_comercial","demanda","facturacion","presupuesto_ventas","incidencias","crm","rappels"] },
 ];
 const carpetaDe = codigo => INICIO.find(x => x.tipo === "carpeta" && x.hijos.includes(codigo));
 export { INICIO, MODULOS };   // para Gestión de usuarios: árbol de áreas, módulos y submódulos
@@ -129,6 +131,7 @@ function drawPantalla(){
   else if (r === "actualizacion" && isAdmin()) renderActualizacion(app);
   else if (r === "plan" && nivel("plan_accion")) drawPlan(app);
   else if (r === "demanda" && nivel("demanda")) renderDemanda(app);
+  else if (r === "facturacion" && nivel("facturacion")) renderFacturacion(app);
   else if (r === "rappels" && nivel("rappels")) renderRappels(app);
   else if (r === "incidencias" && nivel("incidencias")) renderIncidencias(app);
   else if (r === "objetivos-ventas" && nivel("presupuesto_ventas")) renderPresupuestoVentas(app);
@@ -193,7 +196,7 @@ export function cabecera(app, titulo, sub, volver, modulo, o = {}){
   // La explicación de la pantalla va tras la «i» junto al título; o.subVisible: el subtítulo son datos de la ficha y se queda a la vista
   if (sub){ if (o.subVisible) b.append(el("p",null,sub)); else infoMarca(b, titulo).append(el("p",null,sub)); }
   if (modulo && nivel(modulo) === "ver"){ const t = el("span","tag neutral","Solo visualización: puedes consultar y filtrar, pero no modificar datos"); t.style.display = "inline-block"; t.style.marginTop = "6px"; b.append(t); }
-  if (soloSusClientes() && ["crm","demanda","incidencias","rappels"].includes(modulo)){ const pf = ctx.perfil, t = el("span","tag mod perfil-aviso", pf.tipo === "agente" ? `Ves solo los datos de tus clientes (agente ${pf.agente})` : `Ves solo los clientes de tus agentes y grupos (delegado ${pf.delegado})`); b.append(t); }
+  if (soloSusClientes() && ["crm","demanda","facturacion","incidencias","rappels"].includes(modulo)){ const pf = ctx.perfil, t = el("span","tag mod perfil-aviso", pf.tipo === "agente" ? `Ves solo los datos de tus clientes (agente ${pf.agente})` : `Ves solo los clientes de tus agentes y grupos (delegado ${pf.delegado})`); b.append(t); }
   const w = el("div","who"); w.append(el("span",null,(ctx.me.nombre || ctx.session.user.email) + (isAdmin() ? " (administrador)" : "")));
   const pwb = el("a","btn small","Contraseña"); pwb.href = "#contrasena";
   const out = el("button","btn small","Salir"); out.addEventListener("click", async () => { await sb.auth.signOut(); });
@@ -246,6 +249,7 @@ function estructuraMenu(r){
     { grupo:"comercial", ic:"comercial", txt:tituloArea("comercial"), items:[
       m("Maestro datos", "#maestro-comercial", nivel("maestro_comercial"), r === "maestro-comercial"),
       m("Análisis de la demanda", "#demanda", nivel("demanda"), r === "demanda"),
+      m("Análisis facturación", "#facturacion", nivel("facturacion"), r === "facturacion"),
       m("Presupuesto de ventas", "#objetivos-ventas", nivel("presupuesto_ventas"), r === "objetivos-ventas"),
       m("Incidencias SAT", "#incidencias", nivel("incidencias"), r === "incidencias"),
       // CRM: sección propia dentro de Comercial, con sus submódulos

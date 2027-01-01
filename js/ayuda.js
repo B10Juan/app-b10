@@ -9,7 +9,7 @@
 //   pronto:true si todavía no está construido.
 // Explicación de la app avisa de los módulos del menú que no tienen ficha.
 
-export const AYUDA_FECHA = "24/12/2026";
+export const AYUDA_FECHA = "01/01/2027";
 
 export const AREAS = [
   { id:"plan", titulo:"Plan Estratégico",
@@ -216,7 +216,7 @@ export const AREAS = [
     ]},
 
   { id:"comercial", titulo:"Comercial",
-    intro:"Demanda, presupuesto de ventas, rappels, incidencias SAT, maestro de datos comerciales y CRM de clientes.",
+    intro:"Demanda, facturación, presupuesto de ventas, rappels, incidencias SAT, maestro de datos comerciales y CRM de clientes.",
     modulos:[
       { id:"demanda", titulo:"Análisis de la demanda", rutas:["demanda"],
         origen:"Fichero Diario_Demanda_Cartera de AX de cada año (hojas «AC.Pedidos» y «CarteraPendiente»).",
@@ -236,6 +236,16 @@ export const AREAS = [
           { t:"Cartera", d:"Pedidos pendientes de servir (hoja CarteraPendiente), con los mismos filtros. Etiquetas: total cartera, cartera vencida (líneas con la entrega solicitada por el cliente anterior a hoy), por vencer, sin fecha de entrega, pedido más antiguo y retraso medio de la vencida. Gráfico por meses según la fecha de entrega solicitada o la fecha del pedido, cartera por grupo de cliente con su % sobre el total y el % acumulado («Ver todos» abre una ventana con todos los grupos), y tabla de clientes ordenados por cartera, por meses, con su % y % acumulado. Al pulsar un mes, un cliente, una cifra de la tabla, un grupo o una etiqueta salen debajo sus pedidos, desplegables a sus líneas." },
           { t:"Comparativo años anteriores", d:"Etiquetas con los pedidos de cada año cerrado, su variación con el anterior y los clientes con compra; barras horizontales por mes con una barra por año (del más antiguo, granate claro, al más reciente, granate oscuro); acumulado desde enero con una línea por año; tabla mes a mes con la variación de cada año frente al anterior, y la lista de clientes perdidos (más de 2 años sin comprar, mismo criterio que en N / N-1) con lo que compraron cada año, para tratar de recuperarlos. Al pasar el ratón por los gráficos se ven los importes; al pulsar un cliente, su evolución mensual del último año cerrado frente al anterior. Se calcula sobre una tabla resumen mensual (pedidos sumados por mes, cliente, producto y datos de los filtros) que se rehace al subir los pedidos." },
           { t:"Actualizar datos", d:"Subiendo el Excel Diario_Demanda_Cartera de un año se sustituyen sus pedidos y la cartera pendiente que se ve en la ficha del cliente del CRM." },
+        ]},
+      { id:"facturacion", titulo:"Análisis facturación", rutas:["facturacion"],
+        origen:"Fichero b10_lineas_de_factura_anual_AAAA de AX (hoja «AC.Facturas»), el mismo que se sube en Rappels de clientes. Importe: columna N (LINEAMOUNTMST).",
+        resumen:"Comparativo de lo facturado frente al mismo periodo del año anterior, con el mismo diseño que el Análisis de la demanda. Hay facturas desde 2025.",
+        apartados:[
+          { t:"Importe", d:"Importe de la línea de factura con sus descuentos y sin IVA, antes del descuento por pronto pago. Los abonos restan. Las comisiones y los rappels se calculan sobre el neto después del pronto pago, así que sus totales son algo menores. UEN: «Aseo» incluye «Muebles», y dos bañeras de 2025 que el Excel deja en «Otros Ingresos» (BH-J12-ARN-16 y BH-SP7-ARN-16) cuentan en Baño." },
+          { t:"Periodo y filtros", d:"Por defecto, del 1 de enero a la última factura cargada frente a las mismas fechas del año anterior; también meses cerrados, último mes, último trimestre, últimos 12 meses, años anteriores o fechas a medida (máximo un año). Filtros: agente, grupo de cliente, país, delegado APP, UEN, familia, producto, cliente y provincia del cliente. Con el filtro de producto se puede ver en unidades." },
+          { t:"Agentes y delegados", d:"Los mismos que en el Análisis de la demanda: el agente que tiene hoy cada cliente, para toda su historia, y su Delegado APP. Lo que se cambia en Maestro datos vale para los dos módulos. Las cuentas agrupadas de un cliente cuentan como una." },
+          { t:"KPIs y estado de los clientes", d:"Facturación, diferencia, media por factura, abonos y su peso, y clientes con factura. Debajo, los clientes en riesgo (más de 6 meses sin factura) e inactivos (más de 12), con su lista." },
+          { t:"Evolución y ranking", d:"Evolución mensual y acumulada frente al año anterior. Ranking por agentes, delegados, grupos, clientes, UEN, familias (con sus productos) y países, y los que más crecen y más caen. Al pulsar una fila se abre su evolución mensual con gráfico." },
         ]},
       { id:"presupuesto_ventas", titulo:"Presupuesto de ventas", rutas:["objetivos-ventas"],
         origen:"Demanda (pedidos) de los dos años anteriores del fichero Diario_Demanda_Cartera, la misma del Análisis de la demanda. Delegados, agentes y grupos: Maestro datos › Estructura comercial. Los objetivos y las notas se escriben en la app.",
