@@ -2,7 +2,7 @@
 // Datos en el esquema «rrhh» de Supabase (migraciones 19 a 23).
 // Permisos: «rrhh» para los costes; «datos» (o «rrhh») para las fichas de personas y la estructura de departamentos.
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
-import { el, toast, sheet, saveXlsx, stamp, exportarVista, ddMulti, XL_EST } from "../util.js";
+import { el, toast, sheet, saveXlsx, stamp, exportarVista, ddMulti, DD_NINGUNO, XL_EST } from "../util.js";
 import { cargarCal, crearCalc, calDe, CAL_NOM, tarjetaVac } from "./vaccal.js";
 
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -825,7 +825,18 @@ function tabCostePuesto(box){
   c.append(flCtrl("Desde", selMes("desde")), flCtrl("Hasta", selMes("hasta")));
   if (filtrado){ const bt = el("button","btn small","Todo el año"); bt.type = "button"; bt.style.alignSelf = "flex-end"; bt.addEventListener("click", () => { F.desde = M[0]; F.hasta = M[M.length - 1]; render(); }); c.append(bt); }
   c.append(flCtrl("Dato", sd), flCtrl("Vínculo", segCtrl(F, "vinculo", [["","Todos"],["Nómina","Nómina"],["ETT","ETT"]])));
-  const H0 = costesPuesto(M), H = Object.assign(H0.filter(h => !F.vinculo || h.p.tipo_vinculo === F.vinculo), { det:H0.det }), nodos = arbolHojas(H);
+  const H0 = costesPuesto(M), H1 = H0.filter(h => !F.vinculo || h.p.tipo_vinculo === F.vinculo);
+  // trabajadores (varios a la vez; «Todos» marca o desmarca todos): en la caja de arriba, junto a los parámetros
+  if (!Array.isArray(F.trab)) F.trab = [];
+  const pers = new Map(); for (const h of H1) if (!pers.has(String(h.p.id))) pers.set(String(h.p.id), h);
+  const optT = [...pers.entries()].sort((a, b) => a[1].p.nombre.localeCompare(b[1].p.nombre, "es")).map(([v, h]) => ({ v, l:h.p.nombre + (h.p.tipo_vinculo === "ETT" ? " · ETT" : ""), sub:`${h.pk.clas || ""} ${h.pk.dep || ""} ${h.pk.pue || ""}` }));
+  { const okT = new Set(optT.map(o => o.v)); if (!(F.trab.length === 1 && F.trab[0] === DD_NINGUNO)) F.trab = F.trab.filter(v => okT.has(v)); }
+  const enT = h => !F.trab.length || F.trab.includes(String(h.p.id));
+  { const cb = box.lastChild && box.lastChild.classList && box.lastChild.classList.contains("ctrl") ? box.lastChild : box;
+    const w = ddMulti(ctx.ui, "cp-trab", "Trabajadores", optT, F.trab, n => { F.trab = n; render(); }, render); const bt = w.querySelector(".ddb"); bt.textContent = bt.textContent.replace(/^Trabajadores: /, "");
+    cb.append(flCtrl("Trabajadores", w));
+    if (F.trab.length){ const q = el("button","btn small","Quitar filtro"); q.type = "button"; q.style.alignSelf = "flex-end"; q.addEventListener("click", () => { F.trab = []; render(); }); cb.append(q); } }
+  const H = Object.assign(H1.filter(enT), { det:H0.det }), nodos = arbolHojas(H);
   if (!F.cerrados) F.cerrados = new Set(nodos.filter(n => n.nivel === 2).map(n => n.key));
   ctrlArbol(c, F, nodos); box.append(c);
   const fmt = v => v == null ? "" : F.dato === "hEf" ? (v ? fmtH(v) : "") : F.dato === "hora" ? eur2(v) : eur(v);
@@ -1363,7 +1374,7 @@ function filtrosPuesto(c, F, pks, fl, sinSec, idp){
   const enSec = pk => !F.fs.length || F.fs.includes(sec(pk)), enDep = pk => !F.fd.length || F.fd.includes(dep(pk)), enPu = pk => !F.fpu.length || F.fpu.includes(pue(pk));
   const sinAlFinal = (a, b) => /^Sin /.test(a) ? 1 : /^Sin /.test(b) ? -1 : a.localeCompare(b, "es");
   const opc = (vals, ord) => [...new Set(vals)].sort(ord || sinAlFinal).map(v => ({ v, l:v }));
-  const dd = (key, lab, opts) => { const ok = new Set(opts.map(o => o.v)); F[key] = F[key].filter(v => ok.has(v));
+  const dd = (key, lab, opts) => { const ok = new Set(opts.map(o => o.v)); if (!(F[key].length === 1 && F[key][0] === DD_NINGUNO)) F[key] = F[key].filter(v => ok.has(v));
     const w = ddMulti(ctx.ui, `${idp}-${key}`, lab, opts, F[key], n => { F[key] = n; render(); }, render); const bt = w.querySelector(".ddb"); bt.textContent = bt.textContent.replace(new RegExp("^" + lab + ": "), ""); return fl(lab, w); };
   if (!sinSec) c.append(dd("fs", "Sección", opc(pks.map(sec), (a, b) => ((ORDS.indexOf(a) + 9) % 9) - ((ORDS.indexOf(b) + 9) % 9))));
   c.append(dd("fd", "Departamento", opc(pks.filter(enSec).map(dep))), dd("fpu", "Puesto", opc(pks.filter(pk => enSec(pk) && enDep(pk)).map(pue))));
