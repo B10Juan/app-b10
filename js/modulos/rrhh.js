@@ -828,14 +828,16 @@ function tabCostePuesto(box){
   const H0 = costesPuesto(M), H1 = H0.filter(h => !F.vinculo || h.p.tipo_vinculo === F.vinculo);
   // trabajadores (varios a la vez; «Todos» marca o desmarca todos): en la caja de arriba, junto a los parámetros
   if (!Array.isArray(F.trab)) F.trab = [];
-  const pers = new Map(); for (const h of H1) if (!pers.has(String(h.p.id))) pers.set(String(h.p.id), h);
+  // sección, departamento y puesto (mismo orden que «Desplegar hasta»), y después los trabajadores que caben en ellos
+  const cb = box.lastChild && box.lastChild.classList && box.lastChild.classList.contains("ctrl") ? box.lastChild : box;
+  const okPk = filtrosPuesto(cb, F, H1.map(h => h.pk), flCtrl, false, "cp", true);
+  const pers = new Map(); for (const h of H1) if (okPk(h.pk) && !pers.has(String(h.p.id))) pers.set(String(h.p.id), h);
   const optT = [...pers.entries()].sort((a, b) => a[1].p.nombre.localeCompare(b[1].p.nombre, "es")).map(([v, h]) => ({ v, l:h.p.nombre + (h.p.tipo_vinculo === "ETT" ? " · ETT" : ""), sub:`${h.pk.clas || ""} ${h.pk.dep || ""} ${h.pk.pue || ""}` }));
   { const okT = new Set(optT.map(o => o.v)); if (!(F.trab.length === 1 && F.trab[0] === DD_NINGUNO)) F.trab = F.trab.filter(v => okT.has(v)); }
-  const enT = h => !F.trab.length || F.trab.includes(String(h.p.id));
-  { const cb = box.lastChild && box.lastChild.classList && box.lastChild.classList.contains("ctrl") ? box.lastChild : box;
-    const w = ddMulti(ctx.ui, "cp-trab", "Trabajadores", optT, F.trab, n => { F.trab = n; render(); }, render); const bt = w.querySelector(".ddb"); bt.textContent = bt.textContent.replace(/^Trabajadores: /, "");
+  const enT = h => okPk(h.pk) && (!F.trab.length || F.trab.includes(String(h.p.id)));
+  { const w = ddMulti(ctx.ui, "cp-trab", "Trabajadores", optT, F.trab, n => { F.trab = n; render(); }, render); const bt = w.querySelector(".ddb"); bt.textContent = bt.textContent.replace(/^Trabajadores: /, "");
     cb.append(flCtrl("Trabajadores", w));
-    if (F.trab.length){ const q = el("button","btn small","Quitar filtro"); q.type = "button"; q.style.alignSelf = "flex-end"; q.addEventListener("click", () => { F.trab = []; render(); }); cb.append(q); } }
+    if (F.trab.length || F.fs.length || F.fd.length || F.fpu.length){ const q = el("button","btn small","Quitar filtros"); q.type = "button"; q.style.alignSelf = "flex-end"; q.addEventListener("click", () => { F.trab = []; F.fs = []; F.fd = []; F.fpu = []; render(); }); cb.append(q); } }
   const H = Object.assign(H1.filter(enT), { det:H0.det }), nodos = arbolHojas(H);
   if (!F.cerrados) F.cerrados = new Set(nodos.filter(n => n.nivel === 2).map(n => n.key));
   ctrlArbol(c, F, nodos); box.append(c);
@@ -1367,7 +1369,7 @@ function periodosMS(escala, desde, hasta){
   return per;
 }
 // filtros de sección, departamento y puesto sobre una lista de claves de puesto (cada uno ofrece solo lo que cabe en el anterior)
-function filtrosPuesto(c, F, pks, fl, sinSec, idp){
+function filtrosPuesto(c, F, pks, fl, sinSec, idp, sinQuitar){
   // sección, departamento y puesto con selección múltiple (cada uno ofrece solo lo que cabe en los anteriores)
   idp = idp || "fp"; for (const k of ["fs","fd","fpu"]) F[k] = Array.isArray(F[k]) ? F[k] : F[k] ? [F[k]] : [];
   const ORDS = ["M.O.E","M.O.I","M.O.D"], sec = pk => ORDS.includes(pk.clas) ? pk.clas : "Sin sección", dep = pk => pk.dep || "Sin departamento", pue = pk => pk.pue || "Sin puesto";
@@ -1378,7 +1380,7 @@ function filtrosPuesto(c, F, pks, fl, sinSec, idp){
     const w = ddMulti(ctx.ui, `${idp}-${key}`, lab, opts, F[key], n => { F[key] = n; render(); }, render); const bt = w.querySelector(".ddb"); bt.textContent = bt.textContent.replace(new RegExp("^" + lab + ": "), ""); return fl(lab, w); };
   if (!sinSec) c.append(dd("fs", "Sección", opc(pks.map(sec), (a, b) => ((ORDS.indexOf(a) + 9) % 9) - ((ORDS.indexOf(b) + 9) % 9))));
   c.append(dd("fd", "Departamento", opc(pks.filter(enSec).map(dep))), dd("fpu", "Puesto", opc(pks.filter(pk => enSec(pk) && enDep(pk)).map(pue))));
-  if (F.fs.length || F.fd.length || F.fpu.length){ const q = el("button","btn small","Quitar filtros"); q.type = "button"; q.style.alignSelf = "flex-end"; q.addEventListener("click", () => { F.fs = []; F.fd = []; F.fpu = []; render(); }); c.append(q); }
+  if (!sinQuitar && (F.fs.length || F.fd.length || F.fpu.length)){ const q = el("button","btn small","Quitar filtros"); q.type = "button"; q.style.alignSelf = "flex-end"; q.addEventListener("click", () => { F.fs = []; F.fd = []; F.fpu = []; render(); }); c.append(q); }
   return pk => enSec(pk) && enDep(pk) && enPu(pk);
 }
 const flCtrl = (lab, n) => { const d = el("div","fld"); d.append(el("span",null,lab), n); return d; };
