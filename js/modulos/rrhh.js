@@ -518,10 +518,11 @@ async function ficha(p){
     f.append(tarjetaAusencias(p, ed, () => dlg.close()), tarjetaPermisos(p, ed, () => dlg.close()));
     const mv = await sch().from("movimientos").select("fecha,tipo,valor_anterior,valor_nuevo").eq("persona_id", p.id).order("fecha");
     if (mv.data && mv.data.length){ const det = el("details"); det.style.margin = "0 0 10px"; det.append(el("summary",null,`Historial (${mv.data.length})`)); const ul = el("ul"); for (const m of mv.data) ul.append(el("li",null,`${fec(m.fecha)} · ${m.tipo}${m.valor_anterior ? ": " + m.valor_anterior + " →" : ""}${m.valor_nuevo ? " " + m.valor_nuevo : ""}`)); det.append(ul); f.append(det); }
-    const rt = retribucion(p.codigo); if (rt) f.append(tarjetaRetribucion(rt));
+    const rt = verCostes() ? retribucion(p.codigo) : null; if (rt) f.append(tarjetaRetribucion(rt));   // datos de nómina: solo con el permiso «Costes de personal»
   }
   const err = el("span","err"); f.append(err);
-  const acts = el("div","actions"); const cn = el("button","btn", ed ? "Cancelar" : "Cerrar"); cn.type = "button"; cn.addEventListener("click", () => dlg.close()); acts.append(cn);
+  const acts = el("div","actions"); if (!nueva && verCostes()){ const bk = botonCostesPersona(p); bk.style.marginRight = "auto"; acts.append(bk); }
+  const cn = el("button","btn", ed ? "Cancelar" : "Cerrar"); cn.type = "button"; cn.addEventListener("click", () => dlg.close()); acts.append(cn);
   if (ed){ const ok = el("button","btn primary", nueva ? "Dar de alta" : "Guardar"); acts.append(ok); }
   f.append(acts);
   f.addEventListener("submit", async e => { e.preventDefault(); if (!ed) return;
@@ -1425,6 +1426,47 @@ function tabPlantilla(box){
 }
 const num1 = v => String(Math.round(v * 100) / 100).replace(".", ",");
 
+// ---------- Histórico de costes de nómina de una persona (desde su ficha o su panel; solo con el permiso de costes) ----------
+const verCostes = () => !!nivel("rrhh");
+function botonCostesPersona(p){
+  const b = el("button","btn small","Costes de nómina"); b.type = "button"; b.title = "Ver el histórico de costes de nómina por meses";
+  b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); dialogoCostesPersona(p); }); return b;
+}
+function dialogoCostesPersona(p){
+  let dlg = document.getElementById("dlgCostesP"); if (dlg) dlg.remove();
+  dlg = el("dialog"); dlg.id = "dlgCostesP"; dlg.style.maxWidth = "1100px"; dlg.style.width = "96vw"; document.body.append(dlg);
+  const D = R.data, N = D.nomina.filter(n => n.codigo === p.codigo).sort((a, b) => a.periodo < b.periodo ? -1 : 1);
+  const esEtt = p.tipo_vinculo === "ETT", mesesEtt = esEtt ? [...new Set(D.fact.map(f => f.periodo))].sort() : [];
+  dlg.append(el("h2",null,`${p.nombre} · costes de nómina`), el("p","sub",`${p.codigo} · ${p.tipo_vinculo}${p.empresa_ett ? " " + p.empresa_ett : ""} · ${p.departamento || "sin departamento"} › ${p.puesto || "sin puesto"}${p.fecha_alta ? ` · alta ${fec(p.fecha_alta)}` : ""}${p.fecha_baja ? ` · baja ${fec(p.fecha_baja)}` : ""}`));
+  const box = el("div");
+  const C = esEtt
+    ? [["ett","Coste ETT (estimado)"]]
+    : [["horas_presencia","Horas"],["bruto","Bruto"],["ss_empresa","SS empresa"],["coste_empresa","Coste empresa"],["prorrata_extra","Prorrata paga verano"],["extra_finiquito","Paga verano en finiquito"],["indemnizacion","Indemnización"],["coste","Coste del mes"],["paga_extra","Paga extra cobrada"],["irpf","IRPF"],["liquido","Líquido"]];
+  let filas = esEtt
+    ? mesesEtt.map(m => ({ periodo:m, ett: repartoEtt(m).get(p.codigo) || 0 })).filter(x => Math.abs(x.ett) > 0.004)
+    : N.filter(n => n.bruto || n.coste_empresa || n.paga_extra).map(n => ({ ...n, coste: costeDev(n) }));
+  // columnas que no tienen ningún importe en su historial (finiquito, indemnización, paga extra…) no se enseñan
+  const C2 = C.filter(([k]) => ["coste","ett","bruto","coste_empresa"].includes(k) || filas.some(x => Math.abs(+x[k] || 0) > 0.004)); C.length = 0; C.push(...C2);
+  if (!filas.length){ box.append(el("p","card empty", esEtt ? "No hay coste de ETT repartido a esta persona (sale de la contabilidad y de los días de contrato de su ficha)." : "No hay nóminas cargadas de esta persona.")); }
+  else {
+    const anios = [...new Set(filas.map(x => x.periodo.slice(0,4)))].sort(), sumF = (L, k) => L.reduce((t, x) => t + (+x[k] || 0), 0);
+    const fmt = (k, v) => k === "horas_presencia" ? (v ? num1(v) : "") : eur(v);
+    const tw = el("div","tblwrap"); tw.style.width = "fit-content"; tw.style.maxWidth = "100%"; tw.style.maxHeight = "60vh";
+    const t = el("table","tbl fija"); t.style.width = "auto"; const hr = el("tr"); hr.append(el("th",null,"Mes")); for (const [, l] of C) hr.append(el("th","n",l)); t.append(el("thead")); t.tHead.append(hr);
+    const tb = el("tbody"), linea = (lab, x, cls) => { const tr = el("tr", cls || null); tr.append(el("td",null,lab)); for (const [k] of C){ const td = el("td","n", fmt(k, x[k])); if (k === "coste" || k === "ett") td.style.fontWeight = "700"; if (+x[k] < -0.5) td.style.color = "var(--red)"; tr.append(td); } tb.append(tr); };
+    for (const y of anios){ const L = filas.filter(x => x.periodo.startsWith(y)); for (const x of L) linea(mesLab(x.periodo), x);
+      if (anios.length > 1 || L.length > 1) linea(`Total ${y}`, Object.fromEntries(C.map(([k]) => [k, sumF(L, k)])), "wk"); }
+    if (anios.length > 1) linea("Total", Object.fromEntries(C.map(([k]) => [k, sumF(filas, k)])), "wk");
+    t.append(tb); tw.append(t); box.append(tw);
+    box.append(el("p","hint", esEtt ? "Coste de ETT: la factura de cada mes (contabilidad) repartida entre las personas de esa ETT por días de contrato; es una estimación." :
+      `Coste del mes = coste empresa − paga de verano cobrada en el finiquito + prorrata de la paga de verano${R.indem ? " (con indemnizaciones)" : " (sin indemnizaciones)"}: es el coste de la nómina que se usa en Costes de personal, sin los ajustes de vacaciones, bolsa y días efectivos. «Paga extra cobrada» es la paga de junio (informativa: ya va en la prorrata de cada mes).`));
+  }
+  dlg.append(box);
+  const acts = el("div","actions");
+  const ex = el("button","btn","Exportar a Excel"); ex.type = "button"; ex.disabled = !filas.length; ex.addEventListener("click", () => exportarVista(box, `Costes_nomina_${p.codigo}_${stamp()}`));
+  const cl = el("button","btn primary","Cerrar"); cl.type = "button"; cl.addEventListener("click", () => dlg.close()); acts.append(ex, cl); dlg.append(acts);
+  dlg.showModal();
+}
 // Panel del trabajador seleccionado: puestos y dedicación, vacaciones, horas a compensar, permisos y ausencias
 function panelTrabajador(p){
   const D = R.data, ed = puede(), c = el("div","card"); c.style.margin = "0 0 14px"; c.style.borderColor = "var(--ink)";
@@ -1434,7 +1476,7 @@ function panelTrabajador(p){
   const acc = el("span"); acc.style.cssText = "margin-left:auto;display:flex;gap:8px";
   const bf = el("button","btn small","Abrir ficha"); bf.type = "button"; bf.addEventListener("click", () => ficha(p));
   const bc = el("button","btn small","Cerrar"); bc.type = "button"; bc.addEventListener("click", () => { R.selP = null; render(); });
-  acc.append(bf, bc); h.append(nm, el("span","tag " + st.cls, st.t), sub, acc); c.append(h);
+  if (verCostes()) acc.append(botonCostesPersona(p)); acc.append(bf, bc); h.append(nm, el("span","tag " + st.cls, st.t), sub, acc); c.append(h);
   const T = [["vac","Vacaciones"],["puestos","Puestos y % de dedicación"],["horas","Horas a compensar"],["aus","Permisos y ausencias"],["informe","Informe del trabajador"]];
   if (!T.some(x => x[0] === R.selTab)) R.selTab = "vac";
   const nav = el("div","seg"); nav.style.margin = "10px 0"; for (const [k, l] of T){ const b = el("button",null,l); b.type = "button"; b.setAttribute("aria-pressed", String(R.selTab === k)); b.addEventListener("click", () => { R.selTab = k; render(); }); nav.append(b); } c.append(nav);
