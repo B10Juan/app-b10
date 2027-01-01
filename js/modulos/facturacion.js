@@ -105,7 +105,7 @@ function periodo(){
 // ================= Pantalla =================
 export function renderFacturacion(app){
   document.title = "Comercial: análisis facturación";
-  const box = el("div","pad cie inc dem2"); box.style.paddingBottom = "32px"; app.append(box);
+  const box = el("div","pad cie inc dem2 fac"); box.style.paddingBottom = "32px"; app.append(box);
   if (!INFO){ if (!infoLoading) cargarInfo(); box.append(el("div","card empty","Cargando datos…")); return; }
   if (INFO.error){ box.append(el("p","err-msg","No se han podido leer las facturas: " + INFO.error)); return; }
   if (!INFO.anios.length){ box.append(el("div","card empty","Todavía no hay facturas cargadas. Se suben en Comercial › Rappels de clientes, con el Excel b10_lineas_de_factura_anual de un año.")); return; }
@@ -219,7 +219,7 @@ function serie(rows, Y, u){
 const hastaDe = Y => Y === +INFO.hasta.slice(0,4) && INFO.hasta.slice(5) !== "12-31" ? INFO.hasta.slice(5) : "";
 function evolucion(box, p, P, acum){
   const Y = P.Y, Yp = Y - 1, card = el("div","card dem-card dem-evo"); box.append(card);
-  card.append(el("h3",null, acum ? "Evolución acumulada" : "Evolución mensual"), el("p","dem-sub",`${acum ? "Acumulado desde enero · " : ""}${Y} en granate · ${Yp} en gris`));
+  card.append(el("h3",null, acum ? "Evolución acumulada" : "Evolución mensual"), el("p","dem-sub",`${acum ? "Acumulado desde enero · " : ""}${Y} en azul · ${Yp} en gris`));
   const e = cached("serie|" + JSON.stringify([p, Y]), () => rpc("fact_serie", { p, anios:[Y, Yp], hasta:hastaDe(Y) }));
   if (e.error){ card.append(el("p","err-msg","No se ha podido calcular: " + errTxt(e.error))); return; }
   if (!e.data){ card.append(el("div","empty","Calculando…")); return; }
@@ -312,7 +312,7 @@ async function detalle(fk, clave, lab, extra){
   const conUds = fk === "producto" || prodSel(); let u = conUds && S.med === "uds";
   const Y = periodo().Y, Yp = Y - 1, tipo = ETIQ_F[fk], h5 = hastaDe(Y), otros = Object.keys(params()).some(k => k !== fk);
   document.getElementById("dlgFacDet")?.remove();
-  const dlg = el("dialog","cie-dlg dem-dlg"), h = el("div","cie-dlgh"), sub = el("p","sub"), bar = el("div","cie-dlgbar"), cuerpo = el("div"); dlg.id = "dlgFacDet"; dlg.style.maxWidth = "1400px"; document.body.append(dlg);
+  const dlg = el("dialog","cie-dlg dem-dlg fac"), h = el("div","cie-dlgh"), sub = el("p","sub"), bar = el("div","cie-dlgbar"), cuerpo = el("div"); dlg.id = "dlgFacDet"; dlg.style.maxWidth = "1400px"; document.body.append(dlg);
   h.append(el("h2",null,`${tipo}: ${lab}`), boton("Cerrar", () => dlg.close())); cuerpo.append(el("div","card empty","Calculando…")); dlg.append(h, sub, bar, cuerpo); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
   const puesto = S.f[fk].length === 1 && S.f[fk][0] === clave;
   bar.append(boton(puesto ? "Quitar el filtro del cuadro" : "Filtrar el cuadro por " + tipo.toLowerCase().replace("app","APP").replace("uen","UEN"), () => { S.f[fk] = puesto ? [] : [clave]; dlg.close(); render(); }),

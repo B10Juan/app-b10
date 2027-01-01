@@ -317,3 +317,5 @@ Módulo `facturacion` (ruta `#facturacion`, `js/modulos/facturacion.js`, migraci
 (las facturas que se suben desde Rappels), importe LINEAMOUNTMST. Vista interna `comercial.facturacion_v` (cliente principal, agente y Delegado APP
 de hoy, UEN «Muebles» = «Aseo») y funciones `fact_info`, `fact_opciones`, `fact_serie`, `fact_estado_clientes` y `fact_inicio`. Usa
 `graficoComparativo` y `tablaCierres` de demanda.js. Clientes nuevos, recuperados y que dejan de facturar: hechos pero ocultos y sin calcular (`CLIENTES_NR` en facturacion.js). Si se vuelve a crear `clientes_agente_g` con otras columnas, repetir la 106.
+
+v0.94.1 (01/01/2027, sin migraciones): Análisis facturación con los gráficos en azul (`.fac` en estilos.css) para distinguirlos de la demanda.

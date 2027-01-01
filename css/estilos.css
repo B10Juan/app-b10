@@ -1585,6 +1585,9 @@ button.inv-ref:hover{text-decoration:underline}
 /* ---- Comercial › Análisis de la demanda · Inicio, diseño de AKSIS (13/12/2026) ---- */
 .dem2,.dem-dlg{--dem-azul:#7A1F2B}
 @media (prefers-color-scheme:dark){.dem2,.dem-dlg{--dem-azul:#D98A96}}
+/* Análisis facturación: mismos gráficos que la demanda, en azul para no confundirlos */
+.dem2.fac,.dem-dlg.fac{--dem-azul:#1F5F8B}
+@media (prefers-color-scheme:dark){.dem2.fac,.dem-dlg.fac{--dem-azul:#7FB6DB}}
 .dem2 .dem-top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin:14px 0 12px}
 .dem2 .dem-tit h2{margin:0;font-size:22px;letter-spacing:-.01em}
 .dem2 .dem-tit p{margin:2px 0 0;font-size:13px;color:var(--ink-3)}
