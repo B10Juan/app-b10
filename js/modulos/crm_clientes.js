@@ -433,10 +433,30 @@ async function cargarAnios(cod){
 // Dos bañeras de 2025 que el Excel deja en «Otros Ingresos» cuentan en Baño, igual que en el Análisis facturación (migración 106)
 const BANERAS = { "BH-J12-ARN-16":"BH-J12", "BH-SP7-ARN-16":"BH-SP7" };
 const uenFac = x => x.uen === "Otros Ingresos" && BANERAS[x.articulo_id] ? { ...x, uen:"U.E.N. - Baño", familia:"Bañera con hidromasaje", producto:BANERAS[x.articulo_id] } : x;
+// Cuentas de un mismo cliente agrupadas en Maestro datos › Clientes agrupados: sus facturas y pedidos se suman en la ficha,
+// como en el Análisis facturación y el de la demanda (migración 109). Cobros, riesgo, cartera y objetivo van por cuenta.
+const CUENTAS = new Map();
+async function cuentasDe(cod){
+  if (CUENTAS.has(cod)) return CUENTAS.get(cod).map(x => x.cod);
+  let L = [{ cod, nombre:"" }];
+  const g = await cm().from("clientes_grupos").select("grupo").eq("cliente_id", cod); if (g.error) throw g.error;
+  if ((g.data || []).length){
+    const t = await cm().from("clientes_grupos").select("cliente_id").eq("grupo", g.data[0].grupo); if (t.error) throw t.error;
+    const cods = [...new Set([cod, ...(t.data || []).map(x => x.cliente_id)])];
+    const n = await cm().from("clientes").select("cliente_cod,nombre").in("cliente_cod", cods), nom = new Map((n.data || []).map(x => [x.cliente_cod, x.nombre]));
+    L = cods.map(c => ({ cod:c, nombre:nom.get(c) || "" }));
+  }
+  CUENTAS.set(cod, L);
+  return L.map(x => x.cod);
+}
+function avisoCuentas(box, cod, que){
+  const otras = (CUENTAS.get(cod) || []).filter(x => x.cod !== cod); if (!otras.length) return;
+  box.append(el("p","hint",`Cliente con ${otras.length + 1} cuentas agrupadas: ${que} suman también ${otras.map(x => `${x.cod}${x.nombre ? " " + x.nombre : ""}`).join(", ")}. Cobros, riesgo, cartera y objetivo son solo de la cuenta ${cod}.`));
+}
 async function cargarLineas(cod, anio){
-  const out = [];
+  const out = [], cuentas = await cuentasDe(cod);
   for (let i = 0; ; i += 1000){
-    const { data, error } = await sb.schema("ax").from("facturas_venta_lineas").select(COLS_FAC).eq("cliente_cod", cod).eq("anio", anio)
+    const { data, error } = await sb.schema("ax").from("facturas_venta_lineas").select(COLS_FAC).in("cliente_cod", cuentas).eq("anio", anio)
       .order("fecha",{ ascending:false }).order("factura",{ ascending:false }).order("linea").range(i, i + 999);
     if (error) throw error; out.push(...data.map(uenFac)); if (data.length < 1000) break;
   }
@@ -451,6 +471,7 @@ async function facturasCliente(r, box){
     if (!FX.lineas.has(FX.anio)){ box.append(el("p","hint",`Cargando las facturas de ${FX.anio}…`)); FX.lineas.set(FX.anio, await cargarLineas(r.cliente_cod, FX.anio)); box.textContent = ""; }
   } catch(e){ console.error(e); box.textContent = ""; box.append(el("p","err-msg","No se han podido leer las facturas: " + (e.message || "error") + ". Si dice «permission denied», falta ejecutar la migración 54 en Supabase.")); return; }
   const L = FX.lineas.get(FX.anio);
+  avisoCuentas(box, r.cliente_cod, "las facturas");
 
   // Controles: año, búsqueda, plegar/desplegar, exportar
   const ctl = el("div","ctrl crmc-fctl");
@@ -635,9 +656,9 @@ async function aniosDem(cod){
 async function lineasDem(cod, anio){
   await aniosDem(cod);
   if (!DM.lineas.has(anio)){
-    const out = [];
+    const out = [], cuentas = await cuentasDe(cod);
     for (let i = 0; ; i += 1000){
-      const { data, error } = await sb.schema("ax").from("pedidos_venta_diario").select(COLS_DEM).eq("cliente_id", cod).eq("anio", anio)
+      const { data, error } = await sb.schema("ax").from("pedidos_venta_diario").select(COLS_DEM).in("cliente_id", cuentas).eq("anio", anio)
         .order("fecha",{ ascending:false }).order("pedido",{ ascending:false }).order("linea").order("id").range(i, i + 999);
       if (error) throw error; for (const x of data) out.push({ ...x, fecha:x.fecha_dia }); if (data.length < 1000) break;
     }
@@ -676,6 +697,7 @@ async function consumosCliente(r, box){
     box.textContent = "";
   } catch(e){ return errorPestana(box, e); }
   const B = A - 1;
+  avisoCuentas(box, r.cliente_cod, "la facturación y la demanda");
   if (dem && !DM.anios.length) box.append(el("p","hint","No se ven pedidos cargados: hay que cargarlos en el Análisis de la demanda o falta ejecutar la migración 107 en Supabase."));
   // Filtros UEN › Familia › Producto (cada lista muestra lo que queda dentro de los filtros anteriores)
   const F = GV.f, kU = x => x.uen || "(sin UEN)", kF = x => x.familia || "(sin familia)", kP = x => x.producto || "(sin producto)";
