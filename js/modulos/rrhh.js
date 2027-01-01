@@ -546,9 +546,14 @@ async function ficha(p){
     if (nueva){ row.codigo = val.codigo; r = await sch().from("personas").insert(row).select("id").single();
       if (!r.error && ett && val.fecha_alta) await sch().from("ett_periodos").insert({ persona_id:r.data.id, empresa_ett:val.empresa_ett, fecha_inicio:val.fecha_alta, fecha_fin:finPrev.value || null }); }
     else {
-      if (fCambio && (row.puesto_id || null) !== (p.puesto_id || null)){ if (!fCambio.value){ err.textContent = "Pon desde qué día vale el cambio de puesto."; return; } if (!(await historicoPuesto(p, fCambio.value))) return; }
-      // cambio de sección: preguntar si se recalculan los costes de los meses anteriores
-      if ((p.clasificacion || null) !== (row.clasificacion || null)){ const ok = await cambioSeccion(p, row.clasificacion, fCambio && fCambio.value); if (!ok) return; }
+      const cambiaPuesto = fCambio && (row.puesto_id || null) !== (p.puesto_id || null);
+      if (cambiaPuesto && !fCambio.value){ err.textContent = "Pon desde qué día vale el cambio de puesto."; return; }
+      // cambio de sección: preguntar si se recalculan los costes de los meses anteriores. Si se recalculan, el puesto nuevo
+      // vale también para toda la historia (no se guarda el puesto anterior para los días de antes).
+      let recalc = false;
+      if ((p.clasificacion || null) !== (row.clasificacion || null)){ const ok = await cambioSeccion(p, row.clasificacion, fCambio && fCambio.value); if (!ok) return; recalc = ok === "recalc"; }
+      if (cambiaPuesto){ if (recalc){ if (!(await borrarHistPuesto(p))) return; }
+        else if (!(await historicoPuesto(p, fCambio.value))) return; }
       r = await sch().from("personas").update(row).eq("id", p.id); }
     if (r.error){ console.error(r.error); err.textContent = r.error.code === "23505" ? "Ya existe una persona con ese código." : "No se ha podido guardar: " + r.error.message; return; }
     const etq = { clasificacion:"sección", departamento:"departamento", tipo_contrato:"contrato", fecha_alta:"fecha de alta" };
@@ -564,7 +569,8 @@ function cambioSeccion(p, nueva, desde){
     const meses0 = [...new Set((D.nomina || []).filter(n => cods.has(n.codigo)).map(n => n.periodo))].sort();
     const dlg = el("dialog"); dlg.style.cssText = "max-width:560px;width:96vw"; document.body.append(dlg);
     dlg.append(el("h2",null,"Cambio de sección"), el("p",null, L.length === 1 ? `${L[0].nombre}: de ${L[0].clasificacion || "sin sección"} a ${nueva || "sin sección"}.` : `${L.length} personas pasan a ${nueva || "sin sección"}: ${L.map(x => `${x.nombre} (ahora ${x.clasificacion || "sin sección"})`).join(", ")}.`),
-      el("p","hint","La sección decide en qué asiento (640/642 MOD, MOI o MOE) y en qué sección del cuadre va su coste, y si se le aplican los ajustes de la M.O.D."));
+      el("p","hint","La sección decide en qué asiento (640/642 MOD, MOI o MOE) y en qué sección del cuadre va su coste, y si se le aplican los ajustes de la M.O.D."),
+      el("p","hint","⚠ Recalcular borra el histórico de secciones y, si en este cambio también cambia su puesto principal, el de todos sus puestos principales anteriores: los meses pasados se verán con la sección y el puesto nuevos."));
     const opts = [...new Set([...meses0, hoy])].sort(); const sm = el("select"); for (const k of opts) sm.append(new Option(mesLab(k), k)); sm.value = hoy;
     const f = el("div","fld"); f.append(el("span",null,"Si no se recalculan, la nueva sección vale a partir de"), sm); dlg.append(f);
     const acts = el("div","actions");
@@ -576,7 +582,7 @@ function cambioSeccion(p, nueva, desde){
       if (q.error){ console.error(q.error); toast("No se ha podido guardar el histórico de la sección"); return; } fin(true); });
     const b2 = el("button","btn primary","Sí, recalcular los meses anteriores"); b2.type = "button";
     b2.addEventListener("click", async () => { for (const x of L){ const q = await sch().from("persona_clasif_hist").delete().eq("persona_id", x.id);
-      if (q.error){ console.error(q.error); toast("No se ha podido borrar el histórico de la sección"); return; } } fin(true); });
+      if (q.error){ console.error(q.error); toast("No se ha podido borrar el histórico de la sección"); return; } } fin("recalc"); });
     acts.append(b0, b1, b2); dlg.append(acts); dlg.addEventListener("cancel", e => { e.preventDefault(); fin(false); }); dlg.showModal();
   });
 }
@@ -1508,6 +1514,12 @@ function panelTrabajador(p){
 }
 // Antes de cambiar el puesto principal: los días anteriores a «desde» se quedan en el puesto de antes
 // (se guardan como asignación desde el alta hasta el día previo), así el cambio no reescribe el pasado.
+// Al recalcular los meses anteriores, el puesto nuevo vale para toda la historia: se borran los puestos principales anteriores
+async function borrarHistPuesto(p){
+  const q = await sch().from("persona_puestos").delete().eq("persona_id", p.id).eq("observaciones", "Puesto principal anterior");
+  if (q.error){ console.error(q.error); toast("No se ha podido borrar el histórico del puesto: no se ha cambiado el puesto"); return false; }
+  return true;
+}
 async function historicoPuesto(p, desde){
   if (!p.puesto_id) return true;
   const ini = p.fecha_alta && p.fecha_alta < desde ? p.fecha_alta : "2000-01-01"; const d = new Date(desde + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - 1); const fin = d.toISOString().slice(0,10);
@@ -1583,10 +1595,11 @@ function tarjetaPuestos(p, ed, tras){
   const g = el("div","f2"); g.append(fld("Nuevo puesto principal", sp), fld("A partir del día", df)); c2.append(g);
   if (ed){ const b = el("button","btn small primary","Cambiar puesto principal"); b.type = "button";
     b.addEventListener("click", async () => { const nuevo = sp.value ? +sp.value : null; if (nuevo === (p.puesto_id || null)) return toast("Es el mismo puesto"); if (!df.value) return df.focus();
-      const puN = nuevo && R.data.puestos.find(x => x.id === nuevo); if (puN && (puN.clasificacion || null) !== (p.clasificacion || null) && !(await cambioSeccion(p, puN.clasificacion, df.value))) return;
-      if (!(await historicoPuesto(p, df.value))) return;
+      const puN = nuevo && R.data.puestos.find(x => x.id === nuevo); let cs = true; if (puN && (puN.clasificacion || null) !== (p.clasificacion || null)){ cs = await cambioSeccion(p, puN.clasificacion, df.value); if (!cs) return; }
+      if (cs === "recalc"){ if (!(await borrarHistPuesto(p))) return; }
+      else if (!(await historicoPuesto(p, df.value))) return;
       const r = await sch().from("personas").update({ puesto_id:nuevo }).eq("id", p.id); if (r.error){ console.error(r.error); return toast("No se ha podido guardar"); }
-      toast(`Puesto principal cambiado desde el ${fec(df.value)}`); tras(); });
+      toast(cs === "recalc" ? "Puesto principal cambiado, también en los meses anteriores" : `Puesto principal cambiado desde el ${fec(df.value)}`); tras(); });
     c2.append(b, el("p","hint","Los días anteriores a esa fecha siguen contando en el puesto de antes (se guarda como asignación). Los días con un puesto asignado expresamente no cambian.")); }
   box.append(c2);
   return box;
