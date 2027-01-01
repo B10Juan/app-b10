@@ -67,7 +67,20 @@ const menos1 = k => { const y = +k.slice(0,4) - 1, m = +k.slice(5,7); return kd(
 const masDia = k => kd(+k.slice(0,4), +k.slice(5,7), +k.slice(8,10) + 1);
 
 // ---------- Datos ----------
-function rpc(fn, args){ return sb.schema("comercial").rpc(fn, args).then(r => { if (r.error) throw r.error; return r.data; }); }
+// Supabase devuelve como máximo 1.000 filas por llamada: las funciones que pueden pasar de ahí (una fila por cliente o por línea)
+// se piden por páginas, siempre con un orden fijo para no repetir ni saltar filas. También la usa Análisis facturación.
+const PAGINADAS = { demanda_opciones_f:["clave"], demanda_estado_clientes:["cliente_id"], demanda_clientes_nr:["cliente_id"], demanda_perdidos_anios:["cliente_id"],
+  cartera_lineas:["pedido","linea","articulo_id","fecha_pedido","importe_pendiente"], fact_opciones:["clave"], fact_estado_clientes:["cliente_id"] };
+export async function rpc(fn, args){
+  const orden = PAGINADAS[fn], out = [];
+  for (let i = 0; ; i += 1000){
+    let q = sb.schema("comercial").rpc(fn, args);
+    if (orden){ for (const c of orden) q = q.order(c); q = q.range(i, i + 999); }
+    const { data, error } = await q; if (error) throw error;
+    if (!orden) return data;
+    out.push(...data); if (data.length < 1000) return out;
+  }
+}
 function cached(key, fn){
   if (C.has(key)) return C.get(key);
   const e = { loading:true, data:null, error:null }; C.set(key, e);

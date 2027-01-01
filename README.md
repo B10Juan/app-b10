@@ -319,3 +319,6 @@ de hoy, UEN «Muebles» = «Aseo») y funciones `fact_info`, `fact_opciones`, `f
 `graficoComparativo` y `tablaCierres` de demanda.js. Clientes nuevos, recuperados y que dejan de facturar: hechos pero ocultos y sin calcular (`CLIENTES_NR` en facturacion.js). Si se vuelve a crear `clientes_agente_g` con otras columnas, repetir la 106.
 
 v0.94.1 (01/01/2027, sin migraciones): Análisis facturación con los gráficos en azul (`.fac` en estilos.css) para distinguirlos de la demanda.
+
+v0.94.2 (01/01/2027, sin migraciones): Análisis facturación sin las tarjetas «En riesgo» e «Inactivo» (`ESTADO_CLIENTES` en facturacion.js). Las consultas que
+pasan de 1.000 filas se piden por páginas (`PAGINADAS` en demanda.js): el estado de los clientes, el filtro Cliente y la cartera de la demanda salían cortados.

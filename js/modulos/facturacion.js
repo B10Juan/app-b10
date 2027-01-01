@@ -3,9 +3,9 @@
 // Importe = LINEAMOUNTMST (columna N del Excel b10_lineas_de_factura_anual): con descuentos de línea y antes del pronto pago.
 // Datos: ax.facturas_venta_lineas, los que se suben desde Rappels de clientes. Los cálculos se hacen en la base de datos
 // (migración 106); aquí solo se pintan. Agente y Delegado APP: los mismos que en la demanda (los de hoy de cada cliente).
-import { sb, ctx, render } from "../app.js";
+import { ctx, render } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
-import { graficoComparativo, tablaCierres } from "./demanda.js";
+import { graficoComparativo, tablaCierres, rpc } from "./demanda.js";
 
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
 const FILTROS = [["agente","Agente"],["tipo_cliente","Grupo de cliente"],["pais","País"],["delegado_app","Delegado APP"],["uen","UEN"],
@@ -20,6 +20,8 @@ const ETQ = { activo:["Activo","ok"], riesgo:["En riesgo","riesgo"], inactivo:["
 // Clientes nuevos, recuperados y que dejan de facturar: ocultos y sin calcular (Juan, 01/01/2027: ya se ven en el Análisis de la demanda).
 // Para activarlos basta con poner true: vuelven las pestañas, su etiqueta en Inicio, la columna «Tipo» y el cálculo en la base de datos.
 const CLIENTES_NR = false;
+// Tarjetas «En riesgo» e «Inactivo» y columna «Estado» del ranking de clientes: ocultas y sin calcular (mismo motivo). true = activar.
+const ESTADO_CLIENTES = false;
 const TABS = [["inicio","Inicio"], ...(CLIENTES_NR ? [["nuevos","Clientes nuevos"],["recuperados","Recuperados"],["sin","Dejan de facturar"]] : [])];
 
 const S = { tab:"inicio", per:"acum", desde:"", hasta:"", f:Object.fromEntries(FILTROS.map(([k]) => [k, []])), med:"imp", grp:"agente", abiertas:new Set(), estado:null, verTodo:new Set(), ord:{} };
@@ -55,7 +57,6 @@ const menos1 = k => { const y = +k.slice(0,4) - 1, m = +k.slice(5,7); return `${
 const masDia = k => kd(+k.slice(0,4), +k.slice(5,7), +k.slice(8,10) + 1);
 
 // ---------- Datos ----------
-const rpc = (fn, args) => sb.schema("comercial").rpc(fn, args).then(r => { if (r.error) throw r.error; return r.data; });
 function cached(key, fn){
   if (C.has(key)) return C.get(key);
   const e = { loading:true, data:null, error:null }; C.set(key, e);
@@ -188,7 +189,7 @@ function tabInicio(cont, P, p, R, D){
     kpi("Clientes con factura", nf(K.a), delta(varf(K.a, K.b), `vs ${nf(K.b)}`)));
   if (CLIENTES_NR) k.append(R.historia.a ? ir(kpi("Nuevos + recup.", `${nf(K.nuevos)} + ${nf(K.recuperados)}`, nota(R.historia.b ? `año anterior ${nf(K.nuevos0)} + ${nf(K.recuperados0)}` : "año anterior sin historia suficiente")), "nuevos")
       : kpi("Nuevos + recup.", "—", nota(`sin historia suficiente (facturas desde ${fec(INFO.desde)})`)));
-  const est = estados(cont, p);
+  const est = ESTADO_CLIENTES ? estados(cont, p) : new Map();
   const g = el("div","dem-g2"); cont.append(g); evolucion(g, p, P, false); evolucion(g, p, P, true);
   ranking(cont, D, P, est);
   tablaClientes(cont, "cf", "Clientes con factura en el periodo", D.cliente.filter(x => x.a > 0.005), COL_TODOS, "");
@@ -246,11 +247,11 @@ function ranking(box, D, P, est){
   ht.append(el("h3",null,"Ranking"), el("p","dem-sub", (g === "cliente" ? `Los 15 clientes con más ${medida.toLowerCase()} en el periodo` : `${medida} por ${col.toLowerCase().replace("app","APP")} · ${L.length} registros`) + " · % s/ total: peso sobre el total del ranking"));
   for (const [k, t] of GRUPOS){ const b = boton(t, () => { S.grp = k; render(); }, null); b.setAttribute("aria-pressed", String(k === S.grp)); sg.append(b); }
   const max = g === "cliente" ? 15 : 10, id = "rk|" + g, todo = g !== "cliente" && S.verTodo.has(id), vis = todo ? L : L.slice(0, max), tope = Math.max(1, ...vis.map(x => Math.max(x.a, x.b))), TA = L.reduce((s, x) => s + x.a, 0), TB = L.reduce((s, x) => s + x.b, 0);
-  const t = el("table","tbl dem-tbl dem-rk"), hr = el("tr"), tb = el("tbody"); hr.append(el("th",null, g === "familia" ? "Familia / producto" : col)); if (g === "cliente") hr.append(el("th",null,"Estado"));
+  const t = el("table","tbl dem-tbl dem-rk"), hr = el("tr"), tb = el("tbody"); hr.append(el("th",null, g === "familia" ? "Familia / producto" : col)); const conEstado = g === "cliente" && (ESTADO_CLIENTES || CLIENTES_NR); if (conEstado) hr.append(el("th",null,"Estado"));
   hr.append(el("th","dem-barh")); for (const h of [medida,"Año ant.", UDS() ? "Dif." : "Dif. €","Var. %","% s/ total","% año ant."]) hr.append(el("th","n",h)); t.createTHead().append(hr); t.append(tb);
   const fila = (x, lab, cls, go, izq) => {
     const d = x.a - x.b, v = varf(x.a, x.b), tr = el("tr","dem-fila" + cls), tdn = el("td","dem-nom"); tr.title = "Ver su evolución mensual"; if (izq) tdn.append(izq); tdn.append(document.createTextNode(lab)); tr.append(tdn);
-    if (g === "cliente"){ const s = x.tipo || est.get(x.clave), td = el("td"); if (ETQ[s]) td.append(el("span","dem-badge " + ETQ[s][1], ETQ[s][0])); tr.append(td); }
+    if (conEstado){ const s = x.tipo || est.get(x.clave), td = el("td"); if (ETQ[s]) td.append(el("span","dem-badge " + ETQ[s][1], ETQ[s][0])); tr.append(td); }
     const bc = el("td","dem-bar"), tk = el("span","trk"), f = el("i"); f.style.width = Math.max(0, x.a / tope * 100) + "%"; tk.append(f); if (x.b > 0){ const mk = el("b"); mk.style.left = Math.min(100, x.b / tope * 100) + "%"; mk.title = "Año anterior"; tk.append(mk); } bc.append(tk);
     tr.append(bc, el("td","n dem-cur", vT(x.a)), el("td","n dem-ant", vT(x.b)), el("td","n " + clsV(d), mas(d, vT(d))), el("td","n " + clsV(v), varTxt(v)), el("td","n dem-cur", TA ? pctf(x.a / TA) : "—"), el("td","n dem-ant", TB ? pctf(x.b / TB) : "—"));
     tr.addEventListener("click", go); tb.append(tr);
