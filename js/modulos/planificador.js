@@ -2,6 +2,7 @@
 // La lógica de cálculo y las pantallas son las del prototipo validado; aquí se conectan con Supabase.
 import { sb, ctx, render, nivel, puedeEditar } from "../app.js";
 import { toast as toastU, sheet as sheetU, safe as safeU, saveXlsx as saveXlsxU, ddMulti as ddMultiU } from "../util.js";
+import { conEspera, pasoEspera } from "../espera.js";
 import { logo, conImagen } from "../marca.js";
 
 const $ = s => document.querySelector(s);
@@ -1398,7 +1399,7 @@ function stockBox(){
   if (state.canWrite){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm,.xls"; inp.hidden = true;
     const b = el("button","btn small primary","Cargar fichero de stock"); b.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) cargarStock(inp.files[0], b); });
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarStock(inp.files[0], b)); });
     w.append(b, inp);
   }
   return w;
@@ -1427,7 +1428,7 @@ async function cargarStock(file, btn){
         "\n\nRevisa que la hoja INVENTSUM esté completa (sin filtros en la consulta de AX) antes de continuar.";
     }
     if (!confirm(`Se cargarán ${data.length} líneas de stock del fichero «${file.name}» (guardado el ${fechaLarga(fecha)}).${aviso}\n\n¿Continuar?`)){ btn.disabled = false; btn.textContent = "Cargar fichero de stock"; return; }
-    btn.textContent = "Guardando…";
+    btn.textContent = "Guardando…"; pasoEspera("Guardando el stock…");
     const c = chk(await sb.schema("core").from("cargas").insert({ tipo:"stock", fichero:file.name, filas:data.length, fecha_datos:fecha, notas:"Carga desde la app" }).select("id").single());
     for (let i = 0; i < data.length; i += 500) chk(await sb.schema("ax").from("stock_inventsum").insert(data.slice(i, i+500).map(r => Object.assign({ carga_id:c.data.id }, r))));
     toast(`Stock actualizado: ${data.length} líneas del ${fechaLarga(fecha)}`); await cargar();

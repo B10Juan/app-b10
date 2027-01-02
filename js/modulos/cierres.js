@@ -5,6 +5,7 @@
 // Datos en el esquema «finanzas» (migración 48). Permiso: «cierres».
 import { sb, render, cabecera, infoCabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
+import { conEspera, pasoEspera, sinEspera } from "../espera.js";
 import { procesarCombinar, pygAnio, calcColumna, PYG_GRUPOS, PYG_CALC, suma, balanceAnio, MESES, MESES_L } from "./cierres_calc.js";
 import { BAL, PG, balancePGC, pygPGC } from "./cierres_pgc.js";
 import { eoaf, EOAF_ANC, EOAF_PN, EOAF_PNC, EOAF_AC, EOAF_PC } from "./cierres_eoaf.js";
@@ -1370,7 +1371,7 @@ function cargaBox(box){
   d.append(el("p","hint","Elige el fichero de cierre de un año. Se lee la hoja «Combinar1» y se sustituyen todos los apuntes de ese año (los demás años no cambian). Los ejercicios cerrados (años anteriores ya cargados) quedan protegidos: para sustituirlos se pide confirmación. El fichero es grande: la lectura tarda unos segundos y la subida, uno o dos minutos. Se descarta el asiento «Cierre del ejercicio» y se marcan los asientos de la venta del inmueble."));
   const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm,.xlsb";
   const msg = C.msg || (C.msg = el("p","hint upmsg"));
-  inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], msg, inp); });
+  inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
   d.append(inp, msg);
   reglasBox(d);
   gruposBox(d);
@@ -1586,7 +1587,7 @@ function dlgMesCerrado(anio, detectado, previa){
 }
 // o.prov: cierre provisional (Cierres provisionales): se guardan sus apuntes y su clasificación aparte, sin tocar el cierre vigente
 async function cargarFichero(file, msg, inp, o = {}){
-  const set = t => { msg.textContent = t; };
+  const set = t => { msg.textContent = t; pasoEspera(t); };
   let anio = null, carga = null;
   try{
     inp.disabled = true; set("Leyendo el fichero…");
@@ -1601,7 +1602,7 @@ async function cargarFichero(file, msg, inp, o = {}){
     let R = procesarCombinar(filas, reglas);
     if (R.sinClasificar.length){
       set(`Hay ${R.sinClasificar.length} cuenta(s) sin estructura: elige cómo agruparlas.`);
-      const nuevas = await dlgSinClasificar(R.sinClasificar);
+      const nuevas = await sinEspera(() => dlgSinClasificar(R.sinClasificar));
       if (nuevas === null){ set("Carga cancelada: no se ha cambiado nada."); inp.disabled = false; inp.value = ""; return; }
       if (nuevas.length){ const r = await fz().from("cierre_reglas").upsert(nuevas); if (r.error) throw r.error; reglas = await leerReglas(); R = procesarCombinar(filas, reglas); }
     }
@@ -1609,10 +1610,10 @@ async function cargarFichero(file, msg, inp, o = {}){
     const previa = (C.cargas || []).find(c => +c.anio === +anio);
     if (!o.prov && previa && anio < new Date().getFullYear()){
       set(`El ejercicio ${anio} está cerrado y ya cargado.`);
-      if (!await dlgEjercicioCerrado(anio, previa)){ set(`Carga cancelada: el ejercicio ${anio} no se ha tocado.`); inp.disabled = false; inp.value = ""; anio = null; return; }
+      if (!await sinEspera(() => dlgEjercicioCerrado(anio, previa))){ set(`Carga cancelada: el ejercicio ${anio} no se ha tocado.`); inp.disabled = false; inp.value = ""; anio = null; return; }
     }
     // Último mes cerrado: se propone y el usuario lo confirma (la detección por volumen de apuntes no sabe si el mes está cerrado)
-    const hasta = await dlgMesCerrado(anio, R.hasta, previa);
+    const hasta = await sinEspera(() => dlgMesCerrado(anio, R.hasta, previa));
     if (!hasta){ set(`Carga cancelada: el ejercicio ${anio} no se ha tocado.`); inp.disabled = false; inp.value = ""; anio = null; return; }
     R.hasta = hasta;
     carga = Date.now();

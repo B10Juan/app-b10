@@ -7,6 +7,7 @@
 // Permiso: «incidencias». La ficha del cliente del CRM lee la misma tabla (pestaña Incidencias) con las funciones exportadas.
 import { sb, ctx, render, cabecera, nivel } from "../app.js";
 import { el, toast, ddMulti, exportarVista, sheet, saveXlsx, stamp } from "../util.js";
+import { conEspera, pasoEspera } from "../espera.js";
 
 const MOD = "incidencias";
 const puedeEd = () => nivel(MOD) === "editar";
@@ -159,7 +160,7 @@ export function renderIncidencias(app){
   if (puedeEd()){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
     const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.title = "Subir el Excel b10_Incidencias de AX (hoja INCIDENCIAS)"; up.style.marginLeft = "auto"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], S.msg, inp); });
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], S.msg, inp)); });
     nav.append(up, inp);
   }
   box.append(nav);
@@ -707,12 +708,12 @@ function cargaBox(box, abierto){
   d.append(el("p","hint","Sube el Excel b10_Incidencias_v200 de la carpeta Datos análisis con «Actualizar con Excel» (arriba a la derecha). Se lee la hoja «INCIDENCIAS» y se sustituyen todos los datos (el fichero trae el histórico completo desde 2024). Antes de cargar se comprueba que tiene las columnas necesarias; si algo falla, no se carga nada."));
   if (!S.rows || !S.rows.length){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; if (!S.msg) S.msg = el("p","hint upmsg");
-    inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], S.msg, inp); }); d.append(inp, S.msg);
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], S.msg, inp)); }); d.append(inp, S.msg);
   }
   box.append(d);
 }
 async function cargarFichero(file, msg, inp){
-  const set = t => { if (msg) msg.textContent = t; };
+  const set = t => { if (msg) msg.textContent = t; pasoEspera(t); };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); inp.disabled = false; inp.value = ""; };
   try{
     inp.disabled = true; set("Leyendo el fichero…");

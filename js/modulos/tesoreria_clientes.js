@@ -1,6 +1,7 @@
 // APP B10 · Tesorería: facturas de clientes pendientes de cobro (hoja «CustTransOpen» de transacciones abiertas de clientes de AX)
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, dLong, parseKey, xDate, sheet, saveXlsx, stamp, ddMulti, safe } from "../util.js";
+import { conEspera, pasoEspera } from "../espera.js";
 
 const MOD = "tesoreria_cli";
 const T = { rows:null, loading:false, carga:null, expV:true, expN:true, det:3, tog:new Map(), q:"", orden:"importe",
@@ -109,7 +110,7 @@ export function renderTesoreriaClientes(app){
   if (nivel(MOD) === "editar"){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
     const up = el("button","btn primary","Actualizar con Excel"); up.title = "Subir el Excel de transacciones abiertas de clientes (se lee la hoja «CustTransOpen»)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], T.msg, inp); });
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], T.msg, inp)); });
     acc.append(up, inp);
   }
   top.append(acc); box.append(top);
@@ -418,7 +419,7 @@ function descargarFormato(){
 }
 
 async function cargarFichero(file, msg, inp){
-  const set = t => { msg.textContent = t; };
+  const set = t => { msg.textContent = t; pasoEspera(t); };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); inp.disabled = false; inp.value = ""; };
   try{
     inp.disabled = true; set("Comprobando el fichero…");

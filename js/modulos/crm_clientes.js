@@ -9,6 +9,7 @@
 // e Incidencias (expedientes del SAT de comercial.incidencias, que se cargan en Comercial › Incidencias SAT: migración 58).
 import { sb, ctx, render, cabecera, nivel, isAdmin, esAgente } from "../app.js";
 import { el, toast, ddMulti, sheet, saveXlsx, stamp } from "../util.js";
+import { conEspera, pasoEspera } from "../espera.js";
 import { accionesTitular, actividadTitular } from "./crm_gestion.js";
 import { subirAcuerdo, abrirAcuerdo, descargarAcuerdo, botonesDoc, estadoDoc, txtVigencia, claseEstado } from "./crm.js";
 import { leerIncidencias, ultimaCargaInc, expedientes, agrupar, nuevo as nuevoInc, suma as sumaInc, ordDep, deltaInc, listaExpedientes, abrirConCliente } from "./incidencias.js";
@@ -121,7 +122,7 @@ export function renderCrmClientes(app){
   const msg = el("span","hint crmc-msg");
   if (ed()){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xls,.xlsm"; inp.hidden = true;
-    inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], msg, inp); });
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
     const up = el("button","btn primary","Actualizar con Excel"); up.type = "button"; up.title = "Subir el Excel de la ficha de clientes de AX (hoja «clientes»). Se sustituyen todos los clientes."; up.addEventListener("click", () => inp.click());
     top.append(inp, up);
   }
@@ -1209,7 +1210,7 @@ function localizar(wb){
   return null;
 }
 async function cargarFichero(file, msg, inp){
-  const set = t => { msg.textContent = t; };
+  const set = t => { msg.textContent = t; pasoEspera(t); };
   const fin = () => { inp.disabled = false; inp.value = ""; };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); fin(); };
   try{
@@ -1260,7 +1261,7 @@ function dlgPlazos(){
     const bts = el("div","fc-bts");
     if (ed()){
       const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xls"; inp.hidden = true;
-      inp.addEventListener("change", () => { if (inp.files[0]) subirPlazos(inp.files[0], inp, pinta); });
+      inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => subirPlazos(inp.files[0], inp, pinta)); });
       const up = el("button","btn small","Actualizar con Excel"); up.type = "button"; up.title = "Excel con dos columnas: código y descripción (primera fila de títulos). Añade los nuevos y actualiza los existentes."; up.addEventListener("click", () => inp.click());
       bts.append(inp, up);
     }
@@ -1315,7 +1316,7 @@ async function subirPlazos(file, inp, pinta){
 // ---------------- Tabla CP → municipio (INE) ----------------
 async function cargarCP(msg){
   if (!confirm("Se cargará la tabla de códigos postales y municipios del INE (unas 14.000 filas, «spain-postal-codes» 1.0.1, datos INE CC BY 4.0) y sustituirá la actual. ¿Continuar?")) return;
-  const set = t => { msg.textContent = t; };
+  const set = t => { msg.textContent = t; pasoEspera(t); };
   try{
     set("Descargando la tabla del INE…");
     const txt = await (await fetch(CP_URL, { cache:"no-store" })).text();

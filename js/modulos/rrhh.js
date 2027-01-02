@@ -3,6 +3,7 @@
 // Permisos: «rrhh» para los costes; «datos» (o «rrhh») para las fichas de personas y la estructura de departamentos.
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, sheet, saveXlsx, stamp, exportarVista, ddMulti, DD_NINGUNO, XL_EST } from "../util.js";
+import { conEspera, pasoEspera } from "../espera.js";
 import { cargarCal, crearCalc, calDe, CAL_NOM, tarjetaVac } from "./vaccal.js";
 
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -110,7 +111,7 @@ export function renderRrhh(app){
   if (puedeCostes()){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xls"; inp.hidden = true; inp.multiple = true;
     const up = el("button","btn primary small","Cargar nómina (imputación de costes)"); up.title = "Fichero mensual «Imputación de costes» (o el de paga extra)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", async () => { await cargarNominas([...inp.files]); inp.value = ""; });
+    inp.addEventListener("change", async () => { if (inp.files.length) await conEspera(() => cargarNominas([...inp.files])); inp.value = ""; });
     acc.append(up, inp);
   }
   nav.append(acc); box.append(nav);
@@ -2235,7 +2236,7 @@ async function leerImputacion(file){
   return { file, periodo, extra, ids, nom, acc, conceptos, secc: seccionesFichero(wb), total: acc.reduce((s, a) => s + a.coste_empresa, 0) };
 }
 async function cargarNominas(files){
-  const set = t => { R.msg.textContent = t; };
+  const set = t => { R.msg.textContent = t; pasoEspera(t); };
   if (!files.length) return;
   try{
     set(`Leyendo ${files.length} fichero(s)…`);

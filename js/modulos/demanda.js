@@ -8,6 +8,7 @@
 // La carga del Excel Diario_Demanda_Cartera (pedidos y cartera pendiente) es la misma de siempre.
 import { sb, ctx, render, nivel } from "../app.js";
 import { el, toast, exportarVista, dLong, parseKey, fmtM } from "../util.js";
+import { conEspera, pasoEspera } from "../espera.js";
 
 const MOD = "demanda";
 const puedeEd = () => nivel(MOD) === "editar";
@@ -190,7 +191,7 @@ export function renderDemanda(app){
   if (puedeEd()){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
     const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.title = "Subir el fichero Diario_Demanda_Cartera de un año (pedidos y cartera pendiente)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], S.msg, inp); });
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], S.msg, inp)); });
     nav.append(up, inp);
   }
   box.append(nav);
@@ -978,7 +979,7 @@ function cargaBox(box, abierto){
   d.append(el("p","hint","Elige el Excel de un año. Se sustituyen todas las líneas de ese año y, si el fichero trae la hoja CarteraPendiente, también la cartera pendiente (la que se ve en la ficha del cliente del CRM). El fichero es grande: la lectura puede tardar unos segundos."));
   const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm";
   const msg = el("p","hint");
-  inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], msg, inp); });
+  inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
   d.append(inp, msg);
   if (INFO && INFO.cargas.length){ const ul = el("ul"); ul.style.cssText = "font-size:13px;color:var(--ink-2)"; for (const c of INFO.cargas.slice(0,6)) ul.append(el("li",null,`${c.tipo === "cartera" ? "Cartera" : "Pedidos " + c.periodo}: ${c.fichero}, cargado el ${dLong(parseKey(c.cargado_en.slice(0,10)))}`)); d.append(ul); }
   box.append(d);
@@ -991,7 +992,7 @@ const colCP = filas => filas.length ? Object.keys(filas[0]).find(k => /^(DELIVER
 const conCP = (o, r, c) => { if (c) o.cp_envio = Sx(r[c]); return o; };
 const TS = v => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); if (isNaN(d)) return null; const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 async function cargarFichero(file, msg, inp){
-  const set = t => { msg.textContent = t; };
+  const set = t => { msg.textContent = t; pasoEspera(t); };
   let paso = "leer el fichero", nuevaCarga = null, y = null;
   try{
     set("Leyendo el fichero…"); inp.disabled = true;

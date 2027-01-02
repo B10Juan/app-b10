@@ -5,6 +5,7 @@
 // dos a dos (o con el vigente): PyG analítica, balance según el PGC y asientos que cambian. Migración 100.
 // =====================================================================
 import { el, toast } from "../util.js";
+import { conEspera } from "../espera.js";
 import { MESES, MESES_L, PYG_GRUPOS, PYG_CALC, pygAnio, calcColumna, suma, balanceAnio } from "./cierres_calc.js";
 import { BAL, balancePGC } from "./cierres_pgc.js";
 
@@ -82,7 +83,7 @@ export function renderProv(box, info, x){
   if (x.puedeEd()){
     const bs = el("button","btn primary","Subir cierre provisional"); bs.type = "button"; bs.title = "Elige un fichero «Cierre AAAA.xlsx»: se guarda como provisional, sin tocar el cierre vigente";
     bs.addEventListener("click", () => inp.click()); acc.append(bs, inp);
-    inp.addEventListener("change", () => { if (inp.files[0]) x.cargarFichero(inp.files[0], msg, inp, { prov:true, fin: anio => { provOlvidar(); P.anio = anio; P.a = P.b = P.hasta = null; } }); });
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => x.cargarFichero(inp.files[0], msg, inp, { prov:true, fin: anio => { provOlvidar(); P.anio = anio; P.a = P.b = P.hasta = null; } })); });
   }
   for (const [k, c] of [["prov-a", cA], ["prov-b", cB]]){ const s2 = ctl.querySelector(`[data-k="${k}"]`); if (s2 && c) s2.title = etiqueta(c); }
   ctl.append(acc); box.append(ctl);

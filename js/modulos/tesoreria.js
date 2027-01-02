@@ -2,6 +2,7 @@
 // Sigue aceptando el formato antiguo (hoja «Proveedores» de Tesoreria.xlsx).
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, dLong, parseKey, xDate, sheet, saveXlsx, stamp } from "../util.js";
+import { conEspera, pasoEspera } from "../espera.js";
 
 const T = { expV:true, expN:true, rows:null, loading:false, formas:{}, carga:null, abiertos:new Set(), q:"", formasSel:[], soloVencidas:false, verAbonos:true };
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -54,7 +55,7 @@ export function renderTesoreria(app){
   if (nivel("tesoreria_prov") === "editar"){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
     const up = el("button","btn primary","Actualizar con Excel"); up.title = "Subir b10_transacciones_proveedores_abiertas_v1.xlsx (se lee la hoja «VENDTRANSOPEN»)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], T.msg, inp); });
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], T.msg, inp)); });
     acc.append(up, inp);
   }
   const fmb = el("button","btn","Descargar formato"); fmb.title = "Excel con el formato de la hoja «VENDTRANSOPEN» (columnas e instrucciones) y los datos actuales"; fmb.addEventListener("click", descargarFormato); acc.prepend(fmb);
@@ -147,7 +148,7 @@ function cargaBox(box){
   const d = el("details","card cargas"); d.style.marginTop = "18px"; d.append(el("summary",null,"Actualizar datos (fichero b10_transacciones_proveedores_abiertas_v1.xlsx)"));
   d.append(el("p","hint","Elige el Excel de transacciones abiertas de proveedores. Se lee la hoja «VENDTRANSOPEN» y se sustituyen todos los datos anteriores."));
   const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; const msg = el("p","hint");
-  inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], msg, inp); });
+  inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
   d.append(inp, msg); box.append(d);
 }
 const S = v => { if (v == null) return null; const s = String(v).trim(); return s && s !== "nan" ? s : null; };
@@ -256,7 +257,7 @@ function descargarFormato(){
   saveXlsx(wb, `Tesoreria_formato_VENDTRANSOPEN_${stamp()}.xlsx`);
 }
 async function cargarFichero(file, msg, inp){
-  const set = t => { msg.textContent = t; };
+  const set = t => { msg.textContent = t; pasoEspera(t); };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); inp.disabled = false; inp.value = ""; };
   try{
     inp.disabled = true; set("Comprobando el fichero…");

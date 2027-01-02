@@ -2591,3 +2591,15 @@ dialog.pv-cldlg .pv-tbl .up{color:var(--arrive)}dialog.pv-cldlg .pv-tbl .down{co
 /* v0.94.3 · Análisis de consumos del cliente: Demanda / Facturación, separado de Valor / Unidades */
 .crmc-fuente{margin-right:14px}
 .crmc-fuente button[aria-pressed="true"]{font-weight:600}
+
+/* ---------- Aviso de «cargando» en el centro de la pantalla (js/espera.js) ---------- */
+.espera{display:none;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:16px;border:0;background:rgba(28,26,24,.45);z-index:2000;align-items:center;justify-content:center}
+.espera.on{display:flex}
+.espera-caja{background:var(--surface);color:var(--ink);border-radius:12px;padding:28px 36px;min-width:min(320px,100%);max-width:440px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.espera-giro{width:56px;height:56px;margin:0 auto 16px;border-radius:50%;border:5px solid var(--line);border-top-color:var(--ink);animation:esperaGira 1s linear infinite;will-change:transform}
+.espera-caja p{margin:0}
+.espera-caja .espera-tit{font-size:18px;font-weight:700}
+.espera-caja .espera-paso{margin-top:6px;font-size:14px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.espera-caja .espera-nota{margin-top:12px;font-size:12.5px;color:var(--ink-3)}
+@keyframes esperaGira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.espera-giro{animation-duration:4s}}

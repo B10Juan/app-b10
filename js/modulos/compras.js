@@ -1,6 +1,7 @@
 // APP B10 · Compras: análisis por proveedor de las facturas de compra (tabla ax.facturas_compras_lineas)
 import { sb, ctx, render, cabecera, isAdmin } from "../app.js";
 import { el, toast, ddMulti, dLong, parseKey, xDate, fmtE, fmtN, fmtM, sheet, saveXlsx, safe, stamp } from "../util.js";
+import { conEspera, pasoEspera } from "../espera.js";
 
 const A = { agrupar:"ref", openFac:new Set(), origen:"", prov:"", refs:[], gran:"mes", medida:"uds", moneda:"div", anio:"", per:null, openGroups:new Set(), _last:null };
 const D = { provs:null, cargandoProvs:false, lineas:{}, cargando:{} };
@@ -260,7 +261,7 @@ function pestanas(app, activa){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
     const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.style.marginLeft = "auto";
     up.title = "Subir el fichero Lineas_facturas_compras de AX (hoja «Datos»)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) cargarFicheroFacturas(inp.files[0], inp); });
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFicheroFacturas(inp.files[0], inp)); });
     nav.append(up, inp);
   }
   app.append(nav);
@@ -295,7 +296,7 @@ const N = v => { if (v == null || v === "") return null; const x = typeof v === 
 const DT = v => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); if (isNaN(d) || d.getFullYear() < 1950) return null; const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
 const errTxt = e => !e ? "error desconocido" : [e.message, e.details, e.hint].filter(Boolean).join(" · ") + (e.code ? ` (código ${e.code})` : "");
 async function cargarFicheroFacturas(file, inp){
-  const set = t => { FI.msg = t; render(); };
+  const set = t => { FI.msg = t; pasoEspera(t); render(); };
   let paso = "leer el fichero";
   try{
     inp.disabled = true; set("Leyendo el fichero…");

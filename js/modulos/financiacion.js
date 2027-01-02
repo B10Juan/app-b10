@@ -5,6 +5,7 @@
 // proyecciones). Datos: migración 80. Permiso: «cierres».
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, exportarVista, ddMulti } from "../util.js";
+import { conEspera } from "../espera.js";
 
 const F = { abBco:new Set(), opCua:null, gDet:null, datos:null, loading:false, tab:"pool", abierta:null, verCuadro:new Set(), pEnt:[], pLin:[], pVer:"limite", pAb:null, pSel:null, cAb:null };
 const fz = () => sb.schema("finanzas");
@@ -678,7 +679,7 @@ function dlgOperacion(op, pre){
 function elegirExcel(op){
   const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xls,.xlsm";
   inp.addEventListener("change", async () => { const file = inp.files[0]; if (!file) return;
-    try { const wb = XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true }); const B = leerBloques(wb);
+    try { const B = await conEspera(async () => leerBloques(XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true })));
       if (!B.length) return toast("No encuentro ningún cuadro: hace falta una columna de fechas (Vencimiento o Fecha) y otra de capital");
       dlgCarga(B, op, file.name); } catch(e){ console.error(e); toast("No se ha podido leer el Excel"); } });
   inp.click();

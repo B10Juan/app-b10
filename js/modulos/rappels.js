@@ -5,6 +5,7 @@
 // y la exportación a Excel en el formato que se comunica al cliente.
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, safe, stamp } from "../util.js";
+import { conEspera, pasoEspera } from "../espera.js";
 import { calcular, valorColumna, escalon, CAMPOS, OPERADORES, EFECTOS, BASES, ID_CAMPOS } from "./rappels_calc.js";
 
 const MOD = "rappels";
@@ -154,7 +155,7 @@ export function renderRappels(app){
     const nf = el("button","btn","Nueva ficha"); nf.addEventListener("click", nuevaFicha); acc.append(nf);
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
     const up = el("button","btn primary","Actualizar facturas con Excel"); up.title = "Subir b10_lineas_de_factura_anual_AAAA (hoja «AC.Facturas»). Sustituye las facturas de ese año.";
-    up.addEventListener("click", () => inp.click()); inp.addEventListener("change", () => { if (inp.files[0]) cargarFichero(inp.files[0], inp); });
+    up.addEventListener("click", () => inp.click()); inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], inp)); });
     acc.append(up, inp);
   }
   top.append(acc); box.append(top);
@@ -701,7 +702,7 @@ const Dt = v => { if (!v) return null; let d = v;
   if (isNaN(d)) return null; return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`; };
 
 async function cargarFichero(file, inp){
-  const msg = R.msg, set = t => { msg.textContent = t; };
+  const msg = R.msg, set = t => { msg.textContent = t; pasoEspera(t); };
   const fin = () => { inp.disabled = false; inp.value = ""; };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); fin(); };
   try{

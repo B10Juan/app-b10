@@ -9,6 +9,7 @@
 // Datos: comercial.zonas_paises, zonas_provincias, zonas_cp, zonas_uso() y zonas_uso_cp() — migraciones 65 y 66.
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, sheet, saveXlsx, stamp } from "../util.js";
+import { conEspera } from "../espera.js";
 import { tabAgentes } from "./maestro_agentes.js";
 import { tabEstructura } from "./maestro_estructura.js";
 import { tabClientes } from "./maestro_clientes.js";
@@ -113,7 +114,7 @@ function tabZonas(box){
   const ex = el("button","btn small","Exportar a Excel"); ex.type = "button"; ex.title = "Todas las provincias y reglas de código postal de todos los países, para revisar o rellenar las zonas y volver a subirlo"; ex.addEventListener("click", exportar); acc.append(ex);
   if (ed()){
     const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xls"; inp.hidden = true;
-    inp.addEventListener("change", () => { if (inp.files[0]) subir(inp.files[0], inp); });
+    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => subir(inp.files[0], inp)); });
     const up = el("button","btn small","Actualizar con Excel"); up.type = "button"; up.title = "El mismo Excel de «Exportar a Excel» (hojas «Zonas por provincia» y «Zonas por CP»). Añade lo nuevo y actualiza lo existente; lo que no viene no se toca."; up.addEventListener("click", () => inp.click());
     acc.append(inp, up);
     if (PA && !porCP){ const nu = el("button","btn small primary","＋ Añadir provincia"); nu.type = "button"; nu.addEventListener("click", () => dlgNueva({ pais_cod:T.pais })); acc.append(nu); }
