@@ -1769,7 +1769,8 @@ select.inv-estsel{font:inherit;font-size:11.5px;font-weight:600;color:var(--c);b
 .inv-pctcell input::placeholder{color:var(--ink-2);font-weight:600;opacity:1}
 
 /* ---- Comercial › Maestro datos (zonas comerciales) ---- */
-.mz nav.tabs{margin-bottom:14px}
+.mz nav.tabs{margin-bottom:14px;overflow-x:auto}
+.mz nav.tabs a{white-space:nowrap}
 .mz .mz-q{min-width:220px}
 .mz .tblwrap.mz-wrap{display:inline-block;max-width:100%;vertical-align:top}
 .mz table.mz-tbl{width:auto}
@@ -1794,6 +1795,22 @@ dialog.mz-dlg .mz-bts{justify-content:flex-end}
 .mz .mz-alta .btn{height:36px}
 .mz .mz-tbl td.mz-ej{color:var(--ink-2);font-size:13px}
 dialog.mz-dlgp{max-width:680px}
+.mz .mz-lnk{border:0;background:none;padding:0;font:inherit;color:var(--steel);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.mz .mz-tbl td.c,.mz .mz-tbl th.c{text-align:center}
+.mz .mz-tbl td.mz-mv,.mz .mz-tbl td.n,.mz .mz-tbl td.mz-acc{white-space:nowrap}
+.mz .mz-tbl td.mz-mv .mz-cod{display:inline-block;min-width:18px;font-weight:600}
+.mz .mz-tbl td.mz-regla{max-width:520px;white-space:normal}
+.mz .mz-tbl .mz-nota{font-size:12.5px;color:var(--ink-3)}
+.mz .mz-tbl tr.mz-off td{color:var(--ink-3)}
+.mz .mz-tbl tr.mz-tot td{font-weight:700;border-top:1px solid var(--line-strong)}
+.mz .mz-tbl tr.mz-pie td{color:var(--ink-2)}
+.mz .mz-desde{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink-2)}
+.mz .mz-hall{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+dialog.mz-dlgi{max-width:900px}
+dialog.mz-dlg .mz-chks{border:1px solid var(--line);border-radius:6px;padding:6px 10px;display:flex;flex-wrap:wrap;gap:14px}
+dialog.mz-dlg .mz-chks legend{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+dialog.mz-dlg .mz-form label.chk{display:flex;align-items:center;gap:6px;font-weight:400;font-size:14px}
+dialog.mz-dlg .mz-form small{font-weight:400;color:var(--ink-3)}
 dialog.mz-dlgp h3{margin:14px 0 6px;font-size:15px}
 dialog.mz-dlgp select{border:1px solid var(--line-strong);border-radius:6px;padding:4px 8px;background:var(--surface-2);font:inherit;font-size:13.5px}
 dialog.mz-dlg .mz-form3{grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end}

@@ -12,6 +12,7 @@ import { el, toast, sheet, saveXlsx, stamp } from "../util.js";
 import { tabAgentes } from "./maestro_agentes.js";
 import { tabEstructura } from "./maestro_estructura.js";
 import { tabClientes } from "./maestro_clientes.js";
+import { tabIncoterm } from "./maestro_incoterm.js";
 
 const MOD = "maestro_comercial";
 const ed = () => nivel(MOD) === "editar";
@@ -74,7 +75,7 @@ export function renderMaestro(app){
   const box = el("div","pad mz"); box.style.paddingBottom = "32px"; app.append(box);
 
   const nav = el("nav","tabs");
-  for (const [k, t] of [["estructura","Estructura comercial"],["zonas","Zonas comerciales"],["agentes","Gestión de agentes"],["clientes","Clientes agrupados"]]){
+  for (const [k, t] of [["estructura","Estructura comercial"],["zonas","Zonas comerciales"],["agentes","Gestión de agentes"],["clientes","Clientes agrupados"],["incoterm","Incoterm"]]){
     const a = el("a",null,t); a.href = "#maestro-comercial"; if (T.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); T.tab = k; render(); }); nav.append(a);
   }
@@ -82,6 +83,7 @@ export function renderMaestro(app){
   if (T.tab === "agentes"){ tabAgentes(box); return; }
   if (T.tab === "estructura"){ tabEstructura(box); return; }
   if (T.tab === "clientes"){ tabClientes(box); return; }
+  if (T.tab === "incoterm"){ tabIncoterm(box); return; }
 
   if (T.error){ box.append(el("p","err-msg", faltaMig(T.error) ? "Falta ejecutar en Supabase las migraciones 65 y 66 (65_comercial_maestro_zonas.sql y 66_zonas_por_codigo_postal.sql)." : "No se han podido leer los datos: " + errTxt(T.error))); return; }
   if (!T.datos){ if (!T.loading) cargar(); box.append(el("div","card empty","Cargando…")); return; }

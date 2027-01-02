@@ -322,3 +322,7 @@ v0.94.1 (01/01/2027, sin migraciones): Análisis facturación con los gráficos 
 
 v0.94.2 (01/01/2027, sin migraciones): Análisis facturación sin las tarjetas «En riesgo» e «Inactivo» (`ESTADO_CLIENTES` en facturacion.js). Las consultas que
 pasan de 1.000 filas se piden por páginas (`PAGINADAS` en demanda.js): el estado de los clientes, el filtro Cliente y la cartera de la demanda salían cortados.
+
+v0.95.0 (02/01/2027, migración 110): Maestro datos › **Incoterm** (`js/modulos/maestro_incoterm.js`). Reglas editables que corrigen el Incoterm de AX solo en la app
+(`comercial.incoterm_reglas`, `incoterm_excepciones`, `incoterm_config`), con el efecto en euros antes de guardar, y lista de errores de las facturas nuevas. La carga de facturas
+(Rappels) guarda además DLVTERM, DLVMODE, comisión, promoción y transporte: hay que volver a subir 2025 y 2026. Cálculo por línea: `comercial._incoterm_calc()`.

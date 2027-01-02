@@ -684,8 +684,14 @@ const COLS = [
   ["UEN", false, "uen"], ["FAMILIA", false, "familia"], ["PRODUCTO", true, "producto"], ["ITEMNAME", true, "articulo_nombre"], ["PAIS", false, "pais"], ["Zona", false, "zona"],
   ["NAC / EXT", false, "mercado"], ["Nombre Agente", false, "agente"], ["Nombre Comercial b10", false, "comercial"], ["Ab/Fr", false, "tipo_doc"],
   ["SHOPGroup Rappel", false, "pct_rappel_ax"], ["Importe SHG Rappel", false, "importe_rappel_ax"], ["Provincia Customer", false, "provincia"],
+  // Incoterm y costes variables (migración 110)
+  ["DLVTERM", false, "incoterm_ax"], ["DLVMODE", false, "modo_entrega"], ["Art Comisiona", false, "comisiona"], ["%Comision", false, "pct_comision_ax"], ["Importe Comisión", false, "importe_comision_ax"],
+  ["SHOPGroup Comision", false, "pct_comision_shg_ax"], ["Importe SHG Comision", false, "importe_comision_shg_ax"], ["%  Transporte", false, "pct_transporte_ax"], ["Importe Transporte", false, "importe_transporte_ax"],
+  ["SHOPGroup Promo", false, "pct_promo_ax"], ["Importe SHG Promo", false, "importe_promo_ax"],
 ];
-const NUM = new Set(["linea","cantidad","precio","dto_pct","importe_mst","dpp_pct","dpp_importe","importe","pct_rappel_ax","importe_rappel_ax"]);
+const VACIO = new Set(["incoterm_ax","modo_entrega"]);   // si la columna viene pero la celda está vacía se guarda '' (null = no cargado)
+const NUM = new Set(["linea","cantidad","precio","dto_pct","importe_mst","dpp_pct","dpp_importe","importe","pct_rappel_ax","importe_rappel_ax",
+  "pct_comision_ax","importe_comision_ax","pct_comision_shg_ax","importe_comision_shg_ax","pct_transporte_ax","importe_transporte_ax","pct_promo_ax","importe_promo_ax"]);
 const nrm = x => String(x ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ").trim();
 const S = v => { if (v == null) return null; const s = String(v).trim(); return s && s !== "nan" && !/^#(N\/D|N\/A|¡?REF!|VALOR!|VALUE!)/i.test(s) ? s : null; };
 const N = v => { if (v == null || v === "") return null; if (typeof v === "number") return isFinite(v) ? v : null;
@@ -716,7 +722,7 @@ async function cargarFichero(file, inp){
     R0.forEach((r, i) => {
       if (!S(r[m.INVOICEID]) && !S(r[m.NAME])) return;
       const o = {};
-      for (const [c, , k] of COLS){ const v = m[c] ? r[m[c]] : null; o[k] = k === "fecha" ? Dt(v) : NUM.has(k) ? N(v) : S(v); }
+      for (const [c, , k] of COLS){ const v = m[c] ? r[m[c]] : null; o[k] = k === "fecha" ? Dt(v) : NUM.has(k) ? N(v) : S(v) ?? (VACIO.has(k) && m[c] ? "" : null); }
       const cod = r[m.ORDERACCOUNT]; if (typeof cod === "number") o.cliente_cod = String(cod).padStart(5, "0");
       if (!o.fecha) errores.push(`fila ${i + 2}: «INVOICEDATE» no es una fecha`);
       if (o.importe == null) errores.push(`fila ${i + 2}: «LINEAMOUNTsinDPP» no es un número`);
@@ -730,7 +736,7 @@ async function cargarFichero(file, inp){
     const fuera = rows.filter(r => +r.fecha.slice(0, 4) !== anio).length;
     const ult = rows.reduce((mx, r) => r.fecha > mx ? r.fecha : mx, "");
     const total = rows.reduce((s, r) => s + r.importe, 0);
-    if (!confirm(`Fichero correcto (hoja «${nombre}»): ${rows.length.toLocaleString("es-ES")} líneas de factura de ${anio}, la última del ${fec(ult)}; total ${eur(total, 0)} €.${fuera ? `\n(${fuera} líneas tienen fecha de otro año: se guardan con su fecha.)` : ""}\n\nSe sustituirán las facturas de ${anio} que hay en la app. ¿Continuar?`)){ set(""); fin(); return; }
+    if (!confirm(`Fichero correcto (hoja «${nombre}»): ${rows.length.toLocaleString("es-ES")} líneas de factura de ${anio}, la última del ${fec(ult)}; total ${eur(total, 0)} €.${fuera ? `\n(${fuera} líneas tienen fecha de otro año: se guardan con su fecha.)` : ""}${m.DLVTERM ? "" : "\n(No trae la columna DLVTERM: las reglas de Incoterm no podrán usar estas facturas.)"}\n\nSe sustituirán las facturas de ${anio} que hay en la app. ¿Continuar?`)){ set(""); fin(); return; }
     const c = await sb.schema("core").from("cargas").insert({ tipo:"facturas_venta", fichero:file.name, periodo:String(anio), filas:rows.length, importe_total:Math.round(total * 100) / 100,
       fecha_datos:new Date(ult + "T12:00:00").toISOString(), notas:"Carga desde la app (Comercial › Rappels)" }).select("id").single();
     if (c.error) throw c.error;
