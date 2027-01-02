@@ -2626,3 +2626,22 @@ dialog.pv-cldlg .pv-tbl .up{color:var(--arrive)}dialog.pv-cldlg .pv-tbl .down{co
 .dato-a{white-space:nowrap}
 span.dato-a{font-size:13px;color:var(--ink-3);align-self:center}
 span.dato-a:empty{display:none}
+/* Análisis facturación › Costes de transporte */
+.dem2 .ftr-w{overflow:auto;max-height:78vh;width:fit-content;max-width:100%}
+.dem2 table.ftr{font-size:13px;width:max-content;border-collapse:separate;border-spacing:0}
+.dem2 .ftr th,.dem2 .ftr td{padding:5px 8px;white-space:nowrap}
+.dem2 .ftr thead th{position:sticky;top:0;z-index:2;background:var(--surface-2)}
+.dem2 .ftr th:first-child,.dem2 .ftr td.ftr-n{position:sticky;left:0;z-index:1;background:var(--surface);max-width:400px;overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--line-strong)}
+.dem2 .ftr thead th:first-child{z-index:3;background:var(--surface-2)}
+.dem2 .ftr .ftr-p{color:var(--ink-2);font-size:12px;border-right:1px solid var(--line)}
+.dem2 .ftr tr.ftr-b td,.dem2 .ftr tr.ftr-b td.ftr-n{background:var(--surface-2);font-weight:700;border-top:1px solid var(--line-strong)}
+.dem2 .ftr tr.ftr-b small{font-weight:400;color:var(--ink-2)}
+.dem2 .ftr tr.ftr-a td{font-weight:600}
+.dem2 .ftr tr.ftr-d td{font-style:italic;color:var(--ink-2)}
+.dem2 .ftr tr.ftr-c td{color:var(--ink-2)}
+.dem2 .ftr td.ftr-t,.dem2 .ftr th.ftr-t{font-weight:700}
+.dem2 .ftr td.ftr-e{font-style:italic;color:var(--ink-2)}
+.dem2 .ftr-x{width:auto;font-size:14px}
+.dem2 .tblwrap:has(>.ftr-x){width:fit-content;max-width:100%}
+.dem2 .ftr-x tr.ftr-tx td{font-weight:700;border-top:1px solid var(--line-strong)}
+@media (max-width:700px){.dem2 .ftr th:first-child,.dem2 .ftr td.ftr-n{max-width:170px}}

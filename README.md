@@ -333,3 +333,6 @@ v0.95.0 (02/01/2027, migración 110): Maestro datos › **Incoterm** (`js/modulo
 > v0.96.0 (02/01/2027, migración 111): **un único sitio para subir ficheros**, Administración › Actualización de datos (`js/subidas.js`). Los módulos ya no tienen botón de subida: enseñan
 > `datosA("id")` (`js/datos_a.js`), «Datos a (fecha) · Actualizar ›». Lo ve quien puede editar algún módulo con fichero. Aviso en Inicio si una carga automática no entra.
 > Al añadir una carga: ficha en `js/cargas.js` (con `permiso` y, si es automática, `auto`), entrada en `TIPOS` de `js/subidas.js` y `datosA("id")` en la pantalla del módulo.
+
+v0.97.0 (02/01/2027, migración 112): Análisis facturación › **Costes de transporte** (`js/modulos/facturacion_transporte.js`). Ventas por bloque de Incoterm corregido (`fact_transporte`) y coste de las cuentas 624
+de los cierres en la PyG (con periodificaciones, `x`) y real por mes de la factura (`fact_coste_transporte`, mes del texto con `_mes_texto` o del asiento citado), con la variación repartida en tipo de venta, coste de envío y desfase. Los meses sin cierre se estiman en `costes()`.

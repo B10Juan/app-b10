@@ -7,6 +7,7 @@ import { ctx, render } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { datosA } from "../datos_a.js";
 import { graficoComparativo, tablaCierres, rpc } from "./demanda.js";
+import { tabTransporte } from "./facturacion_transporte.js";
 
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
 const FILTROS = [["agente","Agente"],["tipo_cliente","Grupo de cliente"],["pais","País"],["delegado_app","Delegado APP"],["uen","UEN"],
@@ -23,7 +24,7 @@ const ETQ = { activo:["Activo","ok"], riesgo:["En riesgo","riesgo"], inactivo:["
 const CLIENTES_NR = false;
 // Tarjetas «En riesgo» e «Inactivo» y columna «Estado» del ranking de clientes: ocultas y sin calcular (mismo motivo). true = activar.
 const ESTADO_CLIENTES = false;
-const TABS = [["inicio","Inicio"], ...(CLIENTES_NR ? [["nuevos","Clientes nuevos"],["recuperados","Recuperados"],["sin","Dejan de facturar"]] : [])];
+const TABS = [["inicio","Análisis de facturación"],["transporte","Costes de transporte"], ...(CLIENTES_NR ? [["nuevos","Clientes nuevos"],["recuperados","Recuperados"],["sin","Dejan de facturar"]] : [])];
 
 const S = { tab:"inicio", per:"acum", desde:"", hasta:"", f:Object.fromEntries(FILTROS.map(([k]) => [k, []])), med:"imp", grp:"agente", abiertas:new Set(), estado:null, verTodo:new Set(), ord:{} };
 const C = new Map();   // caché de consultas
@@ -110,7 +111,7 @@ export function renderFacturacion(app){
   const box = el("div","pad cie inc dem2 fac"); box.style.paddingBottom = "32px"; app.append(box);
   if (!INFO){ if (!infoLoading) cargarInfo(); box.append(el("div","card empty","Cargando datos…")); return; }
   if (INFO.error){ box.append(el("p","err-msg","No se han podido leer las facturas: " + INFO.error)); return; }
-  if (!INFO.anios.length){ box.append(el("div","card empty","Todavía no hay facturas cargadas. Se suben en Comercial › Rappels de clientes, con el Excel b10_lineas_de_factura_anual de un año.")); return; }
+  if (!INFO.anios.length){ box.append(el("div","card empty","Todavía no hay facturas cargadas. Se suben en Administración › Actualización de datos, con el Excel b10_lineas_de_factura_anual de un año.")); return; }
   const P = periodo(), cont = el("div","inc-cont"), nav = el("nav","tabs dem-secs");
   if (TABS.length > 1) for (const [k, t] of TABS){ const a = el("a",null,t); a.href = "#facturacion"; if (S.tab === k) a.setAttribute("aria-current","page"); a.addEventListener("click", e => { e.preventDefault(); S.tab = k; ctx.ui.dd = null; render(); }); nav.append(a); }
   const ex = boton("Exportar a Excel", () => exportarVista(cont, `Facturación ${TABS.find(x => x[0] === S.tab)[1]} ${P.txt.replace(/\//g, "-")}`)); ex.style.marginLeft = "auto";
@@ -118,6 +119,11 @@ export function renderFacturacion(app){
     const md = el("div","seg dem-med"); md.style.marginLeft = "auto"; ex.style.marginLeft = "";
     for (const [k, t] of [["imp","Importe (€)"],["uds","Unidades"]]){ const b = boton(t, () => { S.med = k; render(); }, null); b.setAttribute("aria-pressed", String((S.med === "uds") === (k === "uds"))); md.append(b); }
     nav.append(md);
+  }
+  if (S.tab === "transporte"){
+    if (prodSel()) nav.querySelector(".dem-med").remove();
+    box.append(nav, cont); tabTransporte(cont, { INFO, cached, params, hastaDe, errTxt, filtros });
+    return;
   }
   nav.append(ex, datosA("facturas_venta")); box.append(nav);
   cabecera(box, P); box.append(cont);
@@ -147,9 +153,13 @@ function cabecera(box, P){
   const sp = el("select"); for (const [v, t] of periodos()) sp.append(new Option(t, v)); sp.value = S.per; sp.dataset.k = "fac-per";
   sp.addEventListener("change", () => { S.per = sp.value; if (S.per === "pers" && !S.desde){ S.desde = P.d1; S.hasta = P.h1; } render(); }); fl.append(fld("Periodo", sp));
   if (S.per === "pers") for (const [k, lab] of [["desde","Desde"],["hasta","Hasta"]]){ const i = el("input"); i.type = "date"; i.value = S[k]; i.min = INFO.desde; i.max = INFO.hasta; i.dataset.k = "fac-" + k; i.addEventListener("change", () => { S[k] = i.value; render(); }); fl.append(fld(lab, i)); }
-  for (const [k, lab] of FILTROS) fl.append(desplegable(k, lab));
-  if (FILTROS.some(([k]) => S.f[k].length)) fl.append(boton("Quitar filtros", () => { for (const [k] of FILTROS) S.f[k] = []; render(); }));
+  fl.append(...filtros());
   top.append(tit, fl); box.append(top);
+}
+function filtros(){
+  const L = FILTROS.map(([k, lab]) => desplegable(k, lab));
+  if (FILTROS.some(([k]) => S.f[k].length)) L.push(boton("Quitar filtros", () => { for (const [k] of FILTROS) S.f[k] = []; render(); }));
+  return L;
 }
 // Desplegable con «Seleccionar todo», igual que en la demanda. Sin selección = todo marcado.
 function desplegable(k, label){
