@@ -1426,6 +1426,10 @@ dialog.crmc-dlgobj{max-width:700px;width:94vw}
 /* ---------- Administración › Actualización de datos ---------- */
 .act .kpi.kclick{cursor:pointer}
 .act .kpi.kclick:hover{border-color:var(--steel)}
+.act-anio,.act-cargas{margin-top:16px}
+.act-anio>summary,.act-cargas>summary{cursor:pointer;font-size:16px;margin-bottom:4px}
+.act-anio>summary small,.act-cargas>summary small{color:var(--ink-3)}
+.act-cargas>.kpis{margin:12px 0}
 .act-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
 .act-tbl{font-size:13.5px}
 .act-tbl th small{font-weight:400;color:var(--ink-3)}

@@ -192,12 +192,17 @@ export function renderActualizacion(app){
   if (S.error){ box.append(el("div","card empty","No se han podido leer los registros de carga: " + S.error)); const b = el("button","btn","Reintentar"); b.type = "button"; b.addEventListener("click", cargar); box.append(b); return; }
   if (!S.datos) return;
 
-  if (FOCO.id){ const c = CARGAS.find(x => x.id === FOCO.id), id = FOCO.id; FOCO.id = null; S.filtro = "todas"; S.q = ""; S.plegadas.delete(c.area); S.abiertas.add(id); setTimeout(() => { const f = document.querySelector(`[data-carga="${id}"]`); if (f) f.scrollIntoView({ block:"center" }); }, 60); }
+  if (FOCO.id){ const c = CARGAS.find(x => x.id === FOCO.id), id = FOCO.id; FOCO.id = null; S.verCargas = true; S.filtro = "todas"; S.q = ""; S.plegadas.delete(c.area); S.abiertas.add(id); setTimeout(() => { const f = document.querySelector(`[data-carga="${id}"]`); if (f) f.scrollIntoView({ block:"center" }); }, 60); }
   zonaSubida(box, cargar);
   const V = CARGAS.filter(c => isAdmin() || puedeSubir(c));   // cada uno ve los ficheros que puede subir
   const R = V.map(evaluar), cuenta = e => R.filter(r => r.estado === e).length;
   const pend = R.filter(r => ["rev","atr","sin"].includes(r.estado));
 
+  if (isAdmin()) tarjetaAnio(box);
+  // Las cargas van en su propio recuadro (como «Preparar el año nuevo»), con sus filtros e indicadores dentro
+  const dc = el("details","card act-cargas"); dc.open = S.verCargas !== false || !!S.q;
+  dc.addEventListener("toggle", () => { S.verCargas = dc.open; });
+  const sc = el("summary"); sc.append(el("b",null,"Cargas de ficheros"), el("small",null, pend.length ? ` · ${pend.length} por actualizar` : " · todo al día")); dc.append(sc);
   // Barra: filtro, búsqueda, recargar y exportar
   const ctl = el("div","ctrl");
   const fs = el("div","fld"), seg = el("div","seg");
@@ -209,7 +214,7 @@ export function renderActualizacion(app){
   q.addEventListener("input", () => { S.q = q.value; render(); }); qd.append(el("span",null,"Buscar"), q); ctl.append(qd);
   const rb = el("button","btn small", S.cargando ? "Actualizando…" : "Volver a leer"); rb.type = "button"; rb.disabled = S.cargando; rb.addEventListener("click", cargar);
   const ex = el("button","btn small","Exportar a Excel"); ex.type = "button"; ex.addEventListener("click", () => exportarVista(box, "Actualizacion_de_datos_APP_B10"));
-  ctl.append(rb, ex); box.append(ctl);
+  ctl.append(rb, ex); dc.append(ctl);
 
   // KPI: valores absolutos
   const k = el("div","kpis"), kp = (t, v, s, cl, f) => { const d = el("div","kpi" + (cl ? " " + cl : "")); d.append(el("small",null,t), el("b",null,String(v))); if (s) d.append(el("span","delta",s));
@@ -218,9 +223,8 @@ export function renderActualizacion(app){
     kp("Al día", cuenta("ok"), null, ""),
     kp("Toca actualizar", cuenta("rev"), "revisar", cuenta("rev") ? "warn" : "", cuenta("rev") ? "pend" : null),
     kp("Atrasadas o sin datos", cuenta("atr") + cuenta("sin"), cuenta("sin") ? `${cuenta("sin")} sin ninguna carga` : null, cuenta("atr") + cuenta("sin") ? "bad" : "", cuenta("atr") + cuenta("sin") ? "pend" : null));
-  box.append(k);
-  if (isAdmin()) tarjetaAnio(box);
-  if (S.datos.avisos.length) box.append(el("p","hint","No se han podido leer los registros de: " + S.datos.avisos.join(", ") + "."));
+  dc.append(k); box.append(dc);
+  if (S.datos.avisos.length) dc.append(el("p","hint","No se han podido leer los registros de: " + S.datos.avisos.join(", ") + "."));
 
   // Tabla agrupada por área (grupos plegables)
   const qq = nrm(S.q.trim());
@@ -268,8 +272,8 @@ export function renderActualizacion(app){
     }
   }
   if (!L.length){ const tr = el("tr"), td = el("td","empty", S.filtro === "pend" ? "Todo está al día." : "No hay cargas con esta búsqueda."); td.colSpan = NC; tr.append(td); tb.append(tr); }
-  t.append(tb); tw.append(t); box.append(tw);
-  box.append(el("p","hint",
+  t.append(tb); tw.append(t); dc.append(tw);
+  dc.append(el("p","hint",
     "Pulsa un área para agruparla o desplegarla y una carga para ver su detalle y las últimas subidas. «Copiar» copia el nombre del fichero. " +
     `Semáforo: en las cargas semanales, ámbar a partir de ${UMBRALES.semanal[0]} días y rojo a partir de ${UMBRALES.semanal[1]}; en las mensuales por fecha, ${UMBRALES.mensual[0]} y ${UMBRALES.mensual[1]} días. ` +
     "Las automáticas salen atrasadas si la última no ha entrado. En las que van por meses (cierres, márgenes, nóminas) cuenta el último mes con datos: está al día si tiene el mes anterior (o el de hace dos meses hasta el día 20). " +
