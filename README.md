@@ -336,3 +336,5 @@ v0.95.0 (02/01/2027, migración 110): Maestro datos › **Incoterm** (`js/modulo
 
 v0.97.0 (02/01/2027, migración 112): Análisis facturación › **Costes de transporte** (`js/modulos/facturacion_transporte.js`). Ventas por bloque de Incoterm corregido (`fact_transporte`) y coste de las cuentas 624
 de los cierres en la PyG (con periodificaciones, `x`) y real por mes de la factura (`fact_coste_transporte`, mes del texto con `_mes_texto` o del asiento citado), con la variación repartida en tipo de venta, coste de envío y desfase. Los meses sin cierre se estiman en `costes()`.
+
+v0.97.2 (02/01/2027, sin migraciones): Costes de transporte en dos cuadros con las mismas columnas: tipología de la facturación (total de ventas arriba) y costes de transporte sobre ventas. Fuera la línea «Coste real» y el «desfase contable»: LM y BCM pueden facturar transporte de otro mes (Juan).

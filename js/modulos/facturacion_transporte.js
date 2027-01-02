@@ -1,9 +1,8 @@
 // APP B10 · Comercial › Análisis facturación › Costes de transporte
 // Ventas según quién paga el transporte (Incoterm corregido con las reglas de Maestro datos › Incoterm) y coste de transporte
-// de la contabilidad, para saber si una variación en la PyG viene del tipo de venta, de lo que cuesta enviar o de cargos
-// contabilizados en otro mes. Estructura de Juan (02/01/2027). Datos: fact_transporte y fact_coste_transporte — migración 112.
+// de la contabilidad, para saber si una variación en la PyG viene del tipo de venta o de lo que cuesta enviar. Estructura de Juan (02/01/2027). Datos: fact_transporte y fact_coste_transporte — migración 112.
 import { render } from "../app.js";
-import { el, exportarVista } from "../util.js";
+import { el, exportarVista, guardarLibro } from "../util.js";
 import { rpc } from "./demanda.js";
 
 const MES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"], MESL = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
@@ -80,7 +79,6 @@ export function tabTransporte(cont, o){
     K = filtro ? null : costes(ek.data, T, TE, anios, Um), vacio = { v:doce(), b:{} }, de = y => T.get(y) || vacio;
   const nc = (comp || V.per === "anio" ? anios : [Y]).filter(y => de(y).b.nc); if (nc.length){ const c = el("div","card"), a = el("a",null,"Actualización de datos"); a.href = "#actualizacion"; c.append(document.createTextNode(`Las facturas de ${nc.join(" y ")} no tienen cargado el Incoterm y salen sin clasificar. Vuelve a subir su Excel en `), a, document.createTextNode(".")); cont.append(c); }
   if (comp && !A.includes(Yp)) cont.append(el("p","hint",`No hay facturas cargadas de ${Yp}: la comparación sale vacía.`));
-  if (comp && K) explicacion(cont, y => TE.get(y) || vacio, K, Y, Yp);
 
   // Año en curso: el coste del año anterior se corta en el mismo mes; si el mes va a medias, en proporción a sus ventas con coste
   if (corte && K && K.get(Yp)){ const x = K.get(Yp), h = Um(Y), q = M => ((M.get(Yp) || { b:{} }).b.con || { v:doce() }).v[h - 1], f = q(TE) ? q(T) / q(TE) : 1, rec = a => a.map((v, i) => i >= h ? 0 : i === h - 1 ? v * f : v);
@@ -89,22 +87,29 @@ export function tabTransporte(cont, o){
   const U = INFO.hasta, parcial = corte && +U.slice(8,10) < new Date(Date.UTC(Y, Um(Y), 0)).getUTCDate();
   const nCol = V.per === "mes" ? 12 : V.per === "tri" ? 4 : A.length, MM = i => V.per === "mes" ? [i] : [i * 3, i * 3 + 1, i * 3 + 2];
   const H = comp || V.per !== "anio" ? Um(Y) : 12, hay = i => V.per === "anio" || MM(i)[0] < H;
-  const card = el("div","card dem-card"), hd = el("div","dem-ch"), ht = el("div"), w = el("div","tblwrap ftr-w"), t = el("table","tbl ftr"), hr = el("tr"), tb = el("tbody");
-  ht.append(el("h3",null, comp ? `Comparativo ${Yp} – ${Y}` : V.per === "anio" ? "Comparativo por años" : `Año ${Y}`), el("p","dem-sub","Ventas: % sobre el total de ventas del periodo. Coste: % sobre las ventas con coste de transporte. Pulsa ▸ para ver grupos y clientes."));
-  hd.append(ht, boton("Exportar a Excel", () => exportarVista(w, `Ventas por transporte ${V.per === "anio" ? "años" : comp ? `${Yp}-${Y}` : Y}`))); card.append(hd, w); cont.append(card);
-  w.append(t); hr.append(el("th",null,"Tipo de transporte"));
-  const conTot = V.per !== "anio";
-  for (let i = 0; i < nCol; i++) hr.append(el("th","n", V.per === "mes" ? MES[i] + (parcial && i === H - 1 ? "*" : "") : V.per === "tri" ? `${i + 1}T` : String(A[i])), el("th","n ftr-p","%"));
-  if (conTot) hr.append(el("th","n ftr-t","Total"), el("th","n ftr-p ftr-t","%")); t.createTHead().append(hr); t.append(tb);
+  // Dos cuadros con las mismas columnas (Juan, 02/01/2027): qué se vende y, debajo, lo que cuesta el transporte sobre esas ventas
+  const conTot = V.per !== "anio", anchos = V.per !== "mes" ? [330, 92, 74, 96] : comp ? [250, 66, 64, 76] : [222, 53, 48, 66];
+  const cuadros = el("div"), perTxt = comp ? `${Yp} – ${Y}` : V.per === "anio" ? "por años" : String(Y); let card, tb; cont.append(cuadros);
+  const cuadro = (tit, sub, cab, btn) => {
+    const hd = el("div","dem-ch"), ht = el("div"), w = el("div","tblwrap ftr-w"), t = el("table","tbl ftr"), hr = el("tr"), cg = el("colgroup"); card = el("div","card dem-card"); tb = el("tbody");
+    const ancho = x => { const c = el("col"); c.style.width = x + "px"; cg.append(c); return x; }; let tot = ancho(anchos[0]);
+    ht.append(el("h3",null,tit), el("p","dem-sub",sub)); hd.append(ht); if (btn) hd.append(btn); card.append(hd, w); cuadros.append(card); hr.append(el("th",null,cab));
+    for (let i = 0; i < nCol; i++){ tot += ancho(anchos[1]) + ancho(anchos[2]); hr.append(el("th","n", V.per === "mes" ? MES[i] + (parcial && i === H - 1 ? "*" : "") : V.per === "tri" ? `${i + 1}T` : String(A[i])), el("th","n ftr-p","%")); }
+    if (conTot){ tot += ancho(anchos[3]) + ancho(anchos[2]); hr.append(el("th","n ftr-t","Total"), el("th","n ftr-p ftr-t","%")); }
+    t.style.width = tot + "px"; if (V.per === "mes" && !comp) t.classList.add("ftr-j"); t.append(cg); t.createTHead().append(hr); t.append(tb); w.append(t);
+  };
+  cuadro(`Tipología de la facturación ${perTxt}`, "% sobre el total de ventas del periodo. Pulsa ▸ para ver grupos y clientes.", "Ventas", boton("Exportar a Excel", () => {
+    const wb = XLSX.utils.book_new(), usados = new Set(); [...cuadros.querySelectorAll(".ftr-w")].forEach((x, i) => exportarVista(x, "", { wb, usados, prefijo:i ? "Costes de transporte" : "Tipología facturación" }));
+    guardarLibro(wb, `Ventas y costes de transporte ${V.per === "anio" ? "años" : comp ? `${Yp}-${Y}` : Y}`); }));
   // serie de 12 meses → columnas (y total). En la vista por años cada columna es un año: f(año)
   const cols = a => { const c = []; for (let i = 0; i < nCol; i++) c.push(hay(i) ? suma(MM(i).map(m => a[m])) : null); c.push(suma(a)); return c; };
   const S = f => V.per === "anio" ? [...A.map(y => suma(f(y))), null] : null;   // por años
   const fila = (lab, x, base, c = {}) => {
     const tr = el("tr", c.cls || ""), td = el("td", "ftr-n"); td.style.paddingLeft = 10 + (c.niv || 0) * 18 + (c.key ? 0 : 24) + "px";
     if (c.key){ const ab = V.ab.has(c.key), b = boton(ab ? "▾" : "▸", () => { ab ? V.ab.delete(c.key) : V.ab.add(c.key); render(); }, "pto-tog"); b.title = ab ? "Agrupar" : "Desplegar"; b.setAttribute("aria-expanded", String(ab)); td.append(b); }
-    td.append(document.createTextNode(lab)); if (c.sub) td.append(el("small","noexp", " " + c.sub)); tr.append(td);
+    td.append(document.createTextNode(lab)); td.title = lab; if (c.sub) td.append(el("small","noexp", " " + c.sub)); tr.append(td);
     for (let i = 0; i < nCol + (conTot ? 1 : 0); i++){ const v = x ? x[i] : null, q = i === nCol ? " ftr-t" : "";
-      const es = c.est && c.est(i) ? " ftr-e" : ""; tr.append(el("td","n" + q + es, v == null || c.soloPct ? "" : Math.abs(v) < 0.5 ? "–" : c.dif ? sg(v) : ent(v)), el("td","n ftr-p" + q + es, v == null || !base ? "" : c.dif ? pp(base[i]) : base[i] ? pct(v / base[i], c.dec || 1) : "")); }
+      const es = c.est && c.est(i) ? " ftr-e" : ""; tr.append(el("td","n" + q + es, v == null || c.soloPct ? "" : Math.abs(v) < 0.5 ? "–" : c.dif ? sg(v) : ent(v)), el("td","n ftr-p" + q + es, v == null || !base ? "" : c.dif ? pp(base[i]) : base[i] ? v === base[i] ? "100 %" : pct(v / base[i], c.dec || 1) : "")); }
     tb.append(tr); return V.ab.has(c.key);
   };
   const resta = (a, b) => a.map((v, i) => v == null || b[i] == null ? null : v - b[i]), cuota = (a, b) => a.map((v, i) => v == null || !b[i] ? null : v / b[i]);
@@ -125,25 +130,29 @@ export function tabTransporte(cont, o){
   const vis = BLOQ.filter(([b]) => (comp || V.per === "anio" ? anios : [Y]).some(y => de(y).b[b]) || ["sin","exw","con"].includes(b)), bv = (y, b) => (de(y).b[b] || { v:doce() }).v;
   if (comp){
     const tot = { [Y]:cols(de(Y).v), [Yp]:cols(de(Yp).v) };
+    titulo("Total ventas"); for (const y of [Yp, Y]) fila(String(y), tot[y], tot[y], { cls:"ftr-a" }); diff(tot[Y], tot[Yp].map(() => null), tot[Yp], tot[Yp].map(() => null));
     for (const [b, n, s] of vis){ titulo(n, s);
       for (const y of [Yp, Y]) if (fila(String(y), cols(bv(y, b)), tot[y], { key:`c|${b}|${y}`, cls:"ftr-a" })) desglose(`c|${b}|${y}`, y, b, tot[y], 1);
       diff(cols(bv(Y, b)), tot[Y], cols(bv(Yp, b)), tot[Yp]); }
-    titulo("Total ventas"); for (const y of [Yp, Y]) fila(String(y), tot[y], tot[y], { cls:"ftr-a" }); diff(tot[Y], tot[Yp].map(() => null), tot[Yp], tot[Yp].map(() => null));
-    if (K) costeComp();
+    notaParcial(); if (K) costeComp();
   } else {
     const tot = col(z => de(z ?? Y).v);
-    for (const [b, n, s] of vis) if (fila(n, col(z => bv(z ?? Y, b)), tot, { key:"u|" + b, cls:"ftr-b", sub:s })) desglose("u|" + b, Y, b, tot, 1);
     fila("Total ventas", tot, tot, { cls:"ftr-b ftr-tv" });
-    if (K) costeUno(tot);
+    for (const [b, n, s] of vis) if (fila(n, col(z => bv(z ?? Y, b)), tot, { key:"u|" + b, cls:"ftr-b", sub:s })) desglose("u|" + b, Y, b, tot, 1);
+    if (K) costeUno();
   }
+  if (comp && K) explicacion(cuadros, y => TE.get(y) || vacio, K, Y, Yp);
   // ---------- Coste de transporte ----------
+  function notaParcial(){ if (parcial) card.append(el("p","dem-sub","* Mes en curso: el año anterior, hasta el mismo día.")); }
+  function cuadroCoste(){ cuadro(`Costes de transporte sobre ventas ${perTxt}`, "% sobre las ventas con coste de transporte (CPT y DAP). La última línea, sobre el total de ventas, como en la PyG.", "Coste de transporte"); }
   // Hasta donde hay facturación: los meses sin cierre van estimados (en cursiva)
   function estCol(y){ const e = (K.get(y) || {}).est || []; return i => V.per === "anio" ? ((K.get(A[i]) || {}).est || []).length > 0 : i < nCol && MM(i).some(m => e.includes(m)); }
   function vale(y){ const x = K.get(y); return x && x.vale && (x.cerrado || (x.est || []).length); }
   function colsK(y, a){ const c = cols(a), x = K.get(y), h = vale(y) ? Math.min(x.corta || 12, Math.max(x.cerrado, (x.est || []).length ? Um(y) : 0)) : 0; for (let i = 0; i < nCol; i++) if (MM(i)[0] >= h) c[i] = null; if (!h) c[nCol] = null; return c; }
   function costeComp(){
     const ys = [Yp, Y].filter(vale), dos = ys.length === 2; if (!ys.length){ sinCoste([Y]); return; }
-    for (const [k, kc, n, s] of [["c","cc","Coste de transporte en la PyG","Con las provisiones del cierre"],["d","dc","Coste real de transporte","Por el mes al que corresponde la factura"]]){ titulo(n, s); const r = {};
+    cuadroCoste(); titulo("Ventas con coste de transporte","Base del %"); { const q = Object.fromEntries(ys.map(y => [y, colsK(y, bv(y, "con"))])); for (const y of ys) fila(String(y), q[y], null, { cls:"ftr-a" }); if (dos) fila("Diferencia", resta(q[Y], q[Yp]), null, { cls:"ftr-d", niv:1, dif:true }); }
+    for (const [k, kc, n, s] of [["c","cc","Coste de transporte en la PyG","Con las provisiones del cierre"]]){ titulo(n, s); const r = {};
       for (const y of ys){ const c = K.get(y) || { c:doce(), d:doce(), cc:new Map(), dc:new Map() }, x = colsK(y, c[k]), b = colsK(y, bv(y, "con")); r[y] = [x, b];
         if (fila(String(y), x, b, { key:`k|${k}|${y}`, cls:"ftr-a", dec:2, est:estCol(y) })) for (const [q, a] of [...c[kc]].sort((m, z) => suma(z[1]) - suma(m[1]))) fila(q, colsK(y, a), b, { niv:1, cls:"ftr-c", dec:2, est:estCol(y) }); }
       if (dos) diff(...r[Y], ...r[Yp]); }
@@ -157,17 +166,17 @@ export function tabTransporte(cont, o){
     if (V.per !== "anio" && !vale(Y)){ sinCoste([Y]); return; }
     const f = (k, y) => (K.get(y) || { c:doce(), d:doce() })[k], cK = g => V.per === "anio" ? [...A.map(y => vale(y) ? suma(g(y)) : null), null] : colsK(Y, g(Y)), est = estCol(Y);
     const con = cK(y => bv(y, "con")), tv = cK(y => de(y).v);
-    for (const [k, kc, n, s] of [["c","cc","Coste de transporte en la PyG","Con provisiones"],["d","dc","Coste real de transporte","Por el mes de la factura"]]) if (fila(n, cK(y => f(k, y)), con, { key:"uk|" + k, cls:"ftr-b ftr-k", dec:2, sub:s, est })){
+    cuadroCoste(); fila("Ventas con coste de transporte", con, null, { cls:"ftr-b ftr-tv", sub:"Base del %" });
+    for (const [k, kc, n, s] of [["c","cc","Coste de transporte en la PyG","Con provisiones"]]) if (fila(n, cK(y => f(k, y)), con, { key:"uk|" + k, cls:"ftr-b ftr-k", dec:2, sub:s, est })){
       const q = new Set((V.per === "anio" ? A : [Y]).flatMap(y => [...(K.get(y) || { [kc]:new Map() })[kc].keys()])); for (const x of q) fila(x, cK(y => ((K.get(y) || { [kc]:new Map() })[kc].get(x)) || doce()), con, { niv:1, cls:"ftr-c", dec:2, est }); }
     fila("Coste en la PyG sobre el total de ventas", cK(y => f("c", y)), tv, { cls:"ftr-b", soloPct:true, dec:2, est });
     notaCoste(V.per === "anio" ? A.filter(vale) : [Y]); if (V.per === "anio") sinCoste(A);
   }
   function notaCoste(ys){
     const t = ys.map(y => { const h = (K.get(y) || {}).cerrado; return h ? `Contabilidad de ${y} cerrada hasta ${MESL[h - 1]}.` : `Sin cierre cargado de ${y}.`; }), e = ys.flatMap(y => ((K.get(y) || {}).est || []).map(i => `${MESL[i]} ${y}`));
-    if (e.length) t.push(`En cursiva, estimado hasta que se cierre la contabilidad (${e.join(", ")}): el % real de ${K.n === 1 ? "el último mes cerrado" : `los últimos ${K.n} meses cerrados`}, ${[["LM","LM"],["BCM","BCM"]].filter(([k]) => K.pc[k] != null).map(([k, n]) => `${pct(K.pc[k])} de la venta a ${n}`).join(", ")} y ${pct(K.pc.AG)} de todas las ventas con coste para agencias y mensajería.`);
-    t.push("En los dos últimos meses cerrados, si falta la factura de LM o BCM, el coste real toma lo provisionado."); card.append(el("p","dem-sub",t.join(" ")));
+    if (e.length) t.push(`En cursiva, estimado hasta que se cierre la contabilidad (${e.join(", ")}): el % de coste de ${K.n === 1 ? "el último mes cerrado" : `los últimos ${K.n} meses cerrados`}, ${[["LM","LM"],["BCM","BCM"]].filter(([k]) => K.pc[k] != null).map(([k, n]) => `${pct(K.pc[k])} de la venta a ${n}`).join(", ")} y ${pct(K.pc.AG)} de todas las ventas con coste para agencias y mensajería.`);
+    card.append(el("p","dem-sub",t.join(" ")));
   }
-  if (parcial) card.append(el("p","dem-sub","* Mes en curso: el año anterior, hasta el mismo día."));
   if (filtro) card.append(el("p","hint","Con filtros no se muestra el coste de transporte: la contabilidad no lo reparte por cliente."));
   else if (!K) card.append(el("p","hint","El coste de transporte solo se muestra a quien tiene permiso para ver los cierres."));
   if (K && V.per !== "anio"){ provision(cont, de, K, Y); fueraDeMes(cont, ek.data, Y); }
@@ -175,7 +184,7 @@ export function tabTransporte(cont, o){
 }
 
 // ---------- Por qué cambia el % de la PyG ----------
-// % s/ ventas = (ventas con coste / ventas) × (coste real / ventas con coste) + (coste en la PyG − coste real) / ventas
+// % s/ ventas = (ventas con coste / ventas) × (coste en la PyG / ventas con coste)
 function explicacion(cont, de, K, Y, Yp){
   const k1 = K.get(Y), k0 = K.get(Yp); if (!k1 || !k1.cerrado || !k1.vale) return; const ant = !!(k0 && k0.cerrado && k0.vale);
   const h = k1.cerrado; if (V.exp == null || V.exp > h) V.exp = 0;   // 0 = acumulado
@@ -190,15 +199,14 @@ function explicacion(cont, de, K, Y, Yp){
   const nom = (y, ms) => ms.length > 1 ? `ene–${MES[ms[ms.length - 1]].toLowerCase()} ${y}` : `${MESL[ms[0]]} ${y}`;
   const q = (y, ms) => { const k = K.get(y), a = de(y), t = x => suma(ms.map(i => x[i])); if (!k || !k.vale || ms.some(i => i >= k.cerrado)) return null; const v = t(a.v), c = t((a.b.con || { v:doce() }).v); return v && c ? { v, c, k:t(k.c), d:t(k.d) } : null; };
   const a = q(Y, mm), b = q(...M); if (!a || !b){ card.append(el("p","dem-sub",`Falta el cierre o las facturas de ${!a ? nom(Y, mm) : nom(...M)} para compararlo.`)); return; }
-  const mez = (a.c / a.v - b.c / b.v) * (b.d / b.c), tar = a.c / a.v * (a.d / a.c - b.d / b.c), des = (a.k - a.d) / a.v - (b.k - b.d) / b.v, tot = a.k / a.v - b.k / b.v;
+  const mez = (a.c / a.v - b.c / b.v) * (b.k / b.c), tar = a.c / a.v * (a.k / a.c - b.k / b.c), tot = a.k / a.v - b.k / b.v;
   ht.append(el("p","dem-sub",`${nom(Y, mm)} frente a ${nom(...M)}. Transporte en la PyG sobre el total de ventas: ${pct(a.k / a.v, 2)} frente a ${pct(b.k / b.v, 2)} (${pp(tot)}, unos ${sg(tot * a.v)} €).`));
   const L = [["Tipo de venta", mez, `Las ventas con coste de transporte son el ${pct(a.c / a.v)} del total (antes ${pct(b.c / b.v)})`],
-    ["Lo que cuesta enviar", tar, `Cada 100 € de venta con transporte cuestan ${(a.d / a.c * 100).toLocaleString("es-ES",{ maximumFractionDigits:2 })} € (antes ${(b.d / b.c * 100).toLocaleString("es-ES",{ maximumFractionDigits:2 })} €)`],
-    ["Desfase contable", des, `La PyG recoge ${sg(a.k - a.d)} € respecto al coste real del periodo (antes ${sg(b.k - b.d)} €)`]];
+    ["Lo que cuesta enviar", tar, `Cada 100 € de venta con transporte cuestan ${(a.k / a.c * 100).toLocaleString("es-ES",{ maximumFractionDigits:2 })} € (antes ${(b.k / b.c * 100).toLocaleString("es-ES",{ maximumFractionDigits:2 })} €)`]];
   const mx = L.reduce((x, y) => Math.abs(y[1]) > Math.abs(x[1]) ? y : x), t = el("table","tbl ftr-x"), r = el("tr"), tb = el("tbody"); for (const [x, c] of [["Causa",""],["Efecto","n"],["En euros","n"],["Detalle",""]]) r.append(el("th",c,x)); t.createTHead().append(r); t.append(tb);
   for (const x of L){ const tr = el("tr"); tr.append(el("td",null), el("td","n",pp(x[1])), el("td","n",sg(x[1] * a.v) + " €"), el("td",null,x[2])); tr.cells[0].append(x === mx && Math.abs(tot) > 0.0005 ? el("b",null,x[0]) : document.createTextNode(x[0])); tb.append(tr); }
   const tr = el("tr","ftr-tx"); tr.append(el("td",null,"Total"), el("td","n",pp(tot)), el("td","n",sg(tot * a.v) + " €"), el("td",null, Math.abs(tot) > 0.0005 ? `Pesa más: ${mx[0].toLowerCase()}` : "Sin variación relevante")); tb.append(tr);
-  const w = el("div","tblwrap"); w.append(t); card.append(w, el("p","dem-sub","Desfase contable: lo que la PyG recoge de más o de menos frente al coste real de esos meses, después de provisiones. Las facturas de agencias sin provisión (DSV, Dachser, Moldtrans, Ontime…) no dicen a qué mes corresponden: si una se contabiliza tarde, sale en «Lo que cuesta enviar»."));
+  const w = el("div","tblwrap"); w.append(t); card.append(w, el("p","dem-sub","Coste de la PyG, con sus provisiones. Si una factura se contabiliza en otro mes sin provisionarla, sale en «Lo que cuesta enviar»."));
 }
 
 // ---------- Provisión de LM y BCM frente al coste real ----------
