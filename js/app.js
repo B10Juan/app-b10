@@ -104,6 +104,7 @@ function drawPantalla(){
   let app = $("#app"); app.classList.remove("con-lateral","menu-plegado","menu-movil");
   const sx = window.scrollX, sy = window.scrollY;
   const gw0 = document.querySelector(".gridwrap"), gx = gw0 ? gw0.scrollLeft : 0, gy = gw0 ? gw0.scrollTop : 0;
+  const nsc = document.querySelector(".lat-nav"), navTop = nsc ? nsc.scrollTop : 0;   // antes de vaciar la pantalla: después ya no está
   const ae = document.activeElement, aeKey = ae && ae.dataset ? ae.dataset.k : null;
   app.textContent = "";
   if (!ctx.ready){ app.append(el("div","loading","Cargando…")); return; }
@@ -118,11 +119,11 @@ function drawPantalla(){
   const RUTA_ANTIGUA = { tesoreria:"finanzas" };   // carpetas que han cambiado de nombre
   const carpeta = INICIO.find(x => x.tipo === "carpeta" && x.id === (RUTA_ANTIGUA[r] || r));
   if (carpeta){ menuAbrir(carpeta.id); history.replaceState(null, "", location.pathname + location.search); }
-  const nsc = document.querySelector(".lat-nav"); const navTop = nsc ? nsc.scrollTop : 0;
   app.classList.add("con-lateral"); app.classList.toggle("menu-plegado", menuPlegado()); app.classList.remove("menu-movil");
   app.append(lateral(carpeta ? "inicio" : r), barraMovil()); const fondo = el("div","lat-fondo"); fondo.addEventListener("click", () => $("#app").classList.remove("menu-movil")); app.append(fondo);
   const m = el("main","contenido"); app.append(m); app = m;
-  const nn = document.querySelector(".lat-nav"); if (nn) nn.scrollTop = navTop;
+  const nn = document.querySelector(".lat-nav"); if (nn){ nn.scrollTop = navTop;   // el menú se queda donde estaba; si la opción elegida no se ve, lo justo para verla
+    const on = nn.querySelector('a[aria-current="page"]'); if (on){ const a = on.getBoundingClientRect(), v = nn.getBoundingClientRect(); if (a.height && a.top < v.top) nn.scrollTop -= v.top - a.top + 8; else if (a.height && a.bottom > v.bottom) nn.scrollTop += a.bottom - v.bottom + 8; } }
   if (r === "compras" && nivel("compras")) renderCompras(app);
   else if (r === "compras-ref" && nivel("compras")) renderComprasRef(app);
   else if (esPlan && (nivel("planificador") || (r === "planificador" && nivel("pagos")))) renderPlanificador(app, r);
@@ -161,6 +162,8 @@ function drawPantalla(){
   else if (r === "datos" && (nivel("datos") || nivel("rrhh"))) renderDatos(app);
   else drawInicio(app);
   if (aeKey){ const n = document.querySelector(`[data-k="${CSS.escape(aeKey)}"]`); if (n) n.focus(); }
+  // Mientras se calculan los datos la pantalla es más corta: se le guarda la altura para que no salte hacia arriba
+  if (sy && [...m.querySelectorAll(".empty,.loading")].some(x => /^(Calculando|Cargando|Leyendo)/.test(x.textContent))) m.style.minHeight = sy + window.innerHeight + "px";
   window.scrollTo(sx, sy);
   const gw = document.querySelector(".gridwrap"); if (gw){ gw.scrollLeft = gx; gw.scrollTop = gy; }
 }

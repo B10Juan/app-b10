@@ -2645,3 +2645,6 @@ span.dato-a:empty{display:none}
 .dem2 .tblwrap:has(>.ftr-x){width:fit-content;max-width:100%}
 .dem2 .ftr-x tr.ftr-tx td{font-weight:700;border-top:1px solid var(--line-strong)}
 @media (max-width:700px){.dem2 .ftr th:first-child,.dem2 .ftr td.ftr-n{max-width:170px}}
+
+/* Demanda y facturación no llevan cabecera: mismo aire arriba que el resto de pantallas */
+.contenido>.dem2:first-child{padding-top:14px}
