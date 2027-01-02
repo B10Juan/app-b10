@@ -1,12 +1,15 @@
 // APP B10 · Administración › Actualización de datos
+// Único sitio desde el que se suben ficheros (zona de arriba: js/subidas.js).
 // Panel con todas las cargas de ficheros de la app: qué fichero subir (nombre y hoja), dónde está, en qué módulo
 // se sube, qué otros módulos lo usan y cuándo se subió por última vez, con un semáforo de lo que toca actualizar.
 // El catálogo está en js/cargas.js. Lee los registros de carga que ya guarda cada módulo
 // (core.cargas y finanzas.cierre_cargas / margen_cargas / real_cargas): no necesita migración.
-import { sb, render, cabecera } from "../app.js";
+import { sb, render, cabecera, isAdmin } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
 import { CARGAS, UMBRALES, NO_SE_SUBEN } from "../cargas.js";
 import { cargarCal } from "./vaccal.js";
+import { zonaSubida, elegir, tipoDeCarga } from "../subidas.js";
+import { puedeSubir, falloAuto, FOCO } from "../datos_a.js";
 
 const S = { an:{ anio:null, datos:null, cargando:false, abierta:null }, datos:null, cargando:false, error:null, filtro:"todas", q:"", plegadas:new Set(), abiertas:new Set() };
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -23,18 +26,20 @@ async function cargar(){
   S.cargando = true; S.error = null; render();
   try {
     const fz = () => sb.schema("finanzas"), tipos = CARGAS.filter(c => c.fuente.t === "cargas").map(c => c.fuente.tipo);
-    const [c, ci, ma, re, us] = await Promise.all([
+    const [c, ci, ma, re, us, iv] = await Promise.all([
       sb.schema("core").from("cargas").select("id,tipo,fichero,periodo,filas,fecha_datos,cargado_en,cargado_por").eq("estado","ok").in("tipo", tipos).order("cargado_en", { ascending:false }).limit(3000),
       fz().from("cierre_cargas").select("anio,fichero,hasta_mes,filas,cargado_en,cargado_por"),
       fz().from("margen_cargas").select("anio,fichero,hasta_mes,filas,cargado_en,cargado_por"),
       fz().from("real_cargas").select("anio,fichero,hasta_mes,filas,cargado_en"),
       sb.schema("core").from("usuarios").select("id,nombre,email"),
+      fz().from("inv_cierres").select("mes,fichero,filas,cargado_en,cargado_por"),
     ]);
     if (c.error) throw c.error;
     const anual = r => (r.error ? [] : r.data || []).map(x => ({ ...x, periodo:String(x.anio) })).sort((a, b) => b.anio - a.anio);
     S.datos = { cargas:c.data || [], cierre:anual(ci), margen:anual(ma), real:anual(re),
+      inventario:(iv.error ? [] : iv.data || []).map(x => ({ ...x, anio:+x.mes.slice(0,4), hasta_mes:+x.mes.slice(5,7), periodo:x.mes.slice(0,4) })).sort((a, b) => a.mes < b.mes ? 1 : -1),
       usuarios:new Map((us.data || []).map(u => [u.id, u.nombre || u.email])),
-      avisos:[ci.error && "cierres", ma.error && "márgenes", re.error && "real de presupuestos"].filter(Boolean) };
+      avisos:[ci.error && "cierres", ma.error && "márgenes", re.error && "real de presupuestos", iv.error && "inventario"].filter(Boolean) };
   } catch (e){ S.error = e.message || String(e); }
   S.cargando = false; render();
 }
@@ -53,7 +58,8 @@ function ultimoMes(c, H){
   return best;
 }
 function evaluar(c){
-  const H = historial(c), u = H[0] || null, hoy = new Date(), Y = hoy.getFullYear();
+  // En los ficheros por año manda el del año más reciente (volver a subir uno antiguo no lo cambia)
+  const H = historial(c), u = (c.porAnio ? [...H].sort((a, b) => String(b.periodo || "").localeCompare(String(a.periodo || "")))[0] : H[0]) || null, hoy = new Date(), Y = hoy.getFullYear();
   const r = { c, H, u, estado:"sin", motivo:"Nunca se ha subido desde la app.", ref:null, dias:null, mes:null, avisos:[] };
   if (!u) return r;
   // Por año: la carga que manda es la del año más reciente
@@ -81,6 +87,8 @@ function evaluar(c){
   if (c.porAnio && anios.length && anios[0] < Y && !(c.control === "mes" && r.mes && r.mes.anio === Y - 1 && r.mes.mes === 12)){
     r.avisos.push(`No hay fichero de ${Y}: el último es de ${anios[0]}.`); if (r.estado === "ok") r.estado = "rev";
   }
+  const fa = falloAuto(c, H[0].cargado_en, hoy);
+  if (fa){ r.estado = "atr"; r.motivo = `La carga automática del ${fec(fa)} (${c.auto.hora}) no ha entrado. Revisa el registro en Claude outputs\\Logs o súbelo a mano.`; }
   if (u.fichero && c.patron && !c.patron.test(u.fichero)) r.avisos.push(`El último fichero subido se llama «${u.fichero}», distinto del habitual.`);
   return r;
 }
@@ -177,14 +185,17 @@ function tarjetaAnio(box){
 
 export function renderActualizacion(app){
   document.title = "Actualización de datos: APP B10";
-  cabecera(app, "Actualización de datos", "Qué fichero hay que subir en cada módulo, con qué nombre y de qué hoja, y cuándo se subió por última vez.", { txt:"Administración" });
+  cabecera(app, "Actualización de datos", "El único sitio para subir ficheros a la app: qué fichero es cada uno, cuáles se cargan solos y cuándo se actualizaron por última vez.", { txt:"Administración" });
   const box = el("div","pad act"); app.append(box);
   if (!S.datos && !S.cargando && !S.error){ cargar(); }
   if (S.cargando && !S.datos){ box.append(el("div","card empty","Leyendo los registros de carga…")); return; }
   if (S.error){ box.append(el("div","card empty","No se han podido leer los registros de carga: " + S.error)); const b = el("button","btn","Reintentar"); b.type = "button"; b.addEventListener("click", cargar); box.append(b); return; }
   if (!S.datos) return;
 
-  const R = CARGAS.map(evaluar), cuenta = e => R.filter(r => r.estado === e).length;
+  if (FOCO.id){ const c = CARGAS.find(x => x.id === FOCO.id), id = FOCO.id; FOCO.id = null; S.filtro = "todas"; S.q = ""; S.plegadas.delete(c.area); S.abiertas.add(id); setTimeout(() => { const f = document.querySelector(`[data-carga="${id}"]`); if (f) f.scrollIntoView({ block:"center" }); }, 60); }
+  zonaSubida(box, cargar);
+  const V = CARGAS.filter(c => isAdmin() || puedeSubir(c));   // cada uno ve los ficheros que puede subir
+  const R = V.map(evaluar), cuenta = e => R.filter(r => r.estado === e).length;
   const pend = R.filter(r => ["rev","atr","sin"].includes(r.estado));
 
   // Barra: filtro, búsqueda, recargar y exportar
@@ -203,12 +214,12 @@ export function renderActualizacion(app){
   // KPI: valores absolutos
   const k = el("div","kpis"), kp = (t, v, s, cl, f) => { const d = el("div","kpi" + (cl ? " " + cl : "")); d.append(el("small",null,t), el("b",null,String(v))); if (s) d.append(el("span","delta",s));
     if (f){ d.classList.add("kclick"); d.title = "Ver solo las que tocan actualizar"; d.addEventListener("click", () => { S.filtro = f; render(); }); } return d; };
-  k.append(kp("Cargas de ficheros", R.length, `${R.filter(r => r.c.carpeta).length} en la carpeta Datos análisis`),
+  k.append(kp("Cargas de ficheros", R.length, `${R.filter(r => r.c.auto).length} se cargan solas`),
     kp("Al día", cuenta("ok"), null, ""),
     kp("Toca actualizar", cuenta("rev"), "revisar", cuenta("rev") ? "warn" : "", cuenta("rev") ? "pend" : null),
     kp("Atrasadas o sin datos", cuenta("atr") + cuenta("sin"), cuenta("sin") ? `${cuenta("sin")} sin ninguna carga` : null, cuenta("atr") + cuenta("sin") ? "bad" : "", cuenta("atr") + cuenta("sin") ? "pend" : null));
   box.append(k);
-  tarjetaAnio(box);
+  if (isAdmin()) tarjetaAnio(box);
   if (S.datos.avisos.length) box.append(el("p","hint","No se han podido leer los registros de: " + S.datos.avisos.join(", ") + "."));
 
   // Tabla agrupada por área (grupos plegables)
@@ -218,12 +229,12 @@ export function renderActualizacion(app){
   const L = R.filter(pasa);
   const tw = el("div","act-wrap"), t = el("table","tbl act-tbl");
   const th = el("thead"), hr = el("tr");
-  for (const [txt, sub, cls] of [["Datos","",""],["Fichero a subir","nombre y hoja",""],["Se sube en","módulo y botón",""],["Lo usan también","",""],["Frecuencia","",""],["Última carga","fecha de los datos",""],["Estado","",""]]){
+  for (const [txt, sub, cls] of [["Datos","",""],["Fichero","nombre y hoja",""],["Módulo","",""],["Lo usan también","",""],["Cómo se actualiza","",""],["Última carga","fecha de los datos",""],["Estado","",""],["","",""]]){
     const x = el("th",cls || null, txt); if (sub){ x.append(el("br"), el("small",null,sub)); } hr.append(x);
   }
   th.append(hr); t.append(th);
-  const tb = el("tbody"); const NC = 7;
-  const areas = [...new Set(CARGAS.map(c => c.area))];
+  const tb = el("tbody"); const NC = 8;
+  const areas = [...new Set(V.map(c => c.area))];
   for (const a of areas){
     const filas = L.filter(r => r.c.area === a); if (!filas.length) continue;
     const abierta = !S.plegadas.has(a), malas = filas.filter(r => ["rev","atr","sin"].includes(r.estado)).length;
@@ -234,15 +245,15 @@ export function renderActualizacion(app){
     if (!abierta) continue;
     for (const r of filas){
       const c = r.c, ab = S.abiertas.has(c.id);
-      const tr = el("tr","act-fila lv" + (ab ? " open" : "")); tr.title = ab ? "Ocultar el detalle" : "Ver el detalle y el historial de cargas";
+      const tr = el("tr","act-fila lv" + (ab ? " open" : "")); tr.dataset.carga = c.id; tr.title = ab ? "Ocultar el detalle" : "Ver el detalle y el historial de cargas";
       tr.addEventListener("click", e => { if (e.target.closest("a,button")) return; if (ab) S.abiertas.delete(c.id); else S.abiertas.add(c.id); render(); });
       const d0 = el("td","act-datos"); d0.append(el("span","chev", ab ? "▾" : "▸"), el("b",null,c.datos)); tr.append(d0);
       const d1 = el("td","act-fich"); const fn = el("code",null,c.fichero); d1.append(fn);
       const cp = el("button","act-copiar","Copiar"); cp.type = "button"; cp.title = "Copiar el nombre del fichero"; cp.addEventListener("click", () => copiar(c.fichero.replace(/ \(.*\)$/, ""))); d1.append(" ", cp);
       d1.append(el("small",null,[c.hoja && c.hoja !== "—" ? `Hoja «${c.hoja}»` : "", c.carpeta ? "" : "carpeta: no consta"].filter(Boolean).join(" · "))); tr.append(d1);
-      const d2 = el("td"); const lk = el("a",null,c.sube.txt); lk.href = "#" + c.sube.ruta; d2.append(lk, el("small",null,c.sube.boton)); tr.append(d2);
+      const d2 = el("td"); const lk = el("a",null,c.sube.txt); lk.href = "#" + c.sube.ruta; d2.append(lk); tr.append(d2);
       tr.append(el("td","act-usan", c.usan.length ? c.usan.join(" · ") : "—"));
-      tr.append(el("td",null, c.frecuencia[0].toUpperCase() + c.frecuencia.slice(1)));
+      const d4 = el("td"); d4.append(el("b",null, c.auto ? "Automática" : "A mano"), el("small",null, c.auto ? c.auto.txt : c.frecuencia)); tr.append(d4);
       const d5 = el("td","act-ult");
       if (r.u){
         if (c.control === "mes" && r.mes) d5.append(el("b",null,`Hasta ${MES[r.mes.mes - 1]} ${r.mes.anio}`), el("small",null,`subido el ${fec(r.u.cargado_en)}`));
@@ -251,6 +262,7 @@ export function renderActualizacion(app){
       } else d5.append(el("span","act-muted","—"));
       tr.append(d5);
       const d6 = el("td"); const [et, ec] = ESTADOS[r.estado]; d6.append(el("span","tag " + ec, et)); if (r.avisos.length) d6.append(el("span","act-av","⚠")); d6.title = [r.motivo, ...r.avisos].join(" "); tr.append(d6);
+      const d7 = el("td"), tp = tipoDeCarga(c.id); if (tp && puedeSubir(c)){ const b = el("button","btn small","Subir"); b.type = "button"; b.title = "Elegir el fichero: " + c.fichero; b.addEventListener("click", () => elegir(tp.id)); d7.append(b); } tr.append(d7);
       tb.append(tr);
       if (ab) tb.append(detalle(r, NC));
     }
@@ -258,9 +270,9 @@ export function renderActualizacion(app){
   if (!L.length){ const tr = el("tr"), td = el("td","empty", S.filtro === "pend" ? "Todo está al día." : "No hay cargas con esta búsqueda."); td.colSpan = NC; tr.append(td); tb.append(tr); }
   t.append(tb); tw.append(t); box.append(tw);
   box.append(el("p","hint",
-    "Pulsa un área para plegarla o desplegarla y una carga para ver su detalle y las últimas subidas. «Copiar» copia el nombre del fichero. " +
+    "Pulsa un área para agruparla o desplegarla y una carga para ver su detalle y las últimas subidas. «Copiar» copia el nombre del fichero. " +
     `Semáforo: en las cargas semanales, ámbar a partir de ${UMBRALES.semanal[0]} días y rojo a partir de ${UMBRALES.semanal[1]}; en las mensuales por fecha, ${UMBRALES.mensual[0]} y ${UMBRALES.mensual[1]} días. ` +
-    "En las que van por meses (cierres, márgenes, nóminas) cuenta el último mes con datos: está al día si tiene el mes anterior (o el de hace dos meses hasta el día 20). " +
+    "Las automáticas salen atrasadas si la última no ha entrado. En las que van por meses (cierres, márgenes, nóminas) cuenta el último mes con datos: está al día si tiene el mes anterior (o el de hace dos meses hasta el día 20). " +
     "La fecha de los datos es la de modificación del fichero cuando la app la guarda; si no, la de la subida."));
 
   // Ficheros que no se suben
@@ -280,7 +292,7 @@ function detalle(r, NC){
   const fila = (k, v) => { dl.append(el("dt",null,k), el("dd",null,v)); };
   fila("Carpeta", c.carpeta || "No consta");
   fila("Fichero", c.fichero); if (c.hoja && c.hoja !== "—") fila("Hoja", c.hoja);
-  fila("Se sube en", `${c.sube.txt} › ${c.sube.boton}`);
+  fila("Módulo", c.sube.txt); fila("Actualización", c.auto ? `Automática: ${c.auto.txt}` : `A mano, ${c.frecuencia}`);
   if (c.usan.length) fila("Lo usan también", c.usan.join(" · "));
   col1.append(dl);
   const col2 = el("div"); col2.append(el("p","act-etq","Últimas cargas"));

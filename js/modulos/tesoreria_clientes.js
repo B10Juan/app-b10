@@ -1,7 +1,8 @@
 // APP B10 · Tesorería: facturas de clientes pendientes de cobro (hoja «CustTransOpen» de transacciones abiertas de clientes de AX)
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, dLong, parseKey, xDate, sheet, saveXlsx, stamp, ddMulti, safe } from "../util.js";
-import { conEspera, pasoEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera } from "../espera.js";
 
 const MOD = "tesoreria_cli";
 const T = { rows:null, loading:false, carga:null, expV:true, expN:true, det:3, tog:new Map(), q:"", orden:"importe",
@@ -81,7 +82,7 @@ export function renderTesoreriaClientes(app){
   const box = el("div","pad tes tcli"); box.style.paddingBottom = "32px"; app.append(box);
   if (!T.rows){ if (!T.loading) cargar(); box.append(el("div","card empty","Cargando facturas…")); return; }
   if (T.carga) box.append(el("p","hint",`Datos del fichero «${T.carga.fichero}»${T.carga.fecha_datos ? ", informe del " + dLong(parseKey(T.carga.fecha_datos.slice(0,10))) : ""}. Una factura está vencida si su vencimiento es anterior a hoy (${fec(hoyKey)}). Los importes a cobrar van en positivo; los abonos y cobros a cuenta, en negativo.`));
-  else box.append(el("p","hint","Todavía no hay datos. Sube el Excel de transacciones abiertas de clientes con «Actualizar con Excel» (se lee la hoja «CustTransOpen»)."));
+  else box.append(el("p","hint","Todavía no hay datos. Sube el Excel de transacciones abiertas de clientes en Administración › Actualización de datos (se lee la hoja «CustTransOpen»)."));
 
   const F = T.f, rr = () => render(); const FE = F.estado || [];
   const pasa = (r, salvo) => (salvo === "estado" || !FE.length || FE.includes(r.estado))
@@ -107,14 +108,8 @@ export function renderTesoreriaClientes(app){
   const acc = el("div","acc");
   const fmb = el("button","btn","Descargar formato"); fmb.title = "Excel con las columnas de la hoja «CustTransOpen», instrucciones y los datos actuales"; fmb.addEventListener("click", descargarFormato); acc.append(fmb);
   const exb = el("button","btn","Exportar a Excel"); exb.addEventListener("click", exportar); acc.append(exb);
-  if (nivel(MOD) === "editar"){
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
-    const up = el("button","btn primary","Actualizar con Excel"); up.title = "Subir el Excel de transacciones abiertas de clientes (se lee la hoja «CustTransOpen»)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], T.msg, inp)); });
-    acc.append(up, inp);
-  }
+  acc.append(datosA("tesoreria_clientes"));
   top.append(acc); box.append(top);
-  if (!T.msg) T.msg = el("p","hint upmsg"); box.append(T.msg);
 
   // resto de filtros: todos los campos que se ven
   const ctl = el("div","ctrl");
@@ -412,13 +407,13 @@ function descargarFormato(){
   const I = [["Columna","Obligatoria","Qué contiene","Ejemplo"], ...COLS.map(([c,ob,d,e]) => [c, ob ? "Sí" : "No", d, e]), [],
     ["Cómo subirlo"], ["1. La hoja debe llamarse «CustTransOpen» y la primera fila llevar estos títulos (el orden da igual; las demás columnas se ignoran)."],
     ["2. Una fila por apunte abierto del cliente. Los de importe cero no se muestran."],
-    ["3. En la app: Finanzas › Tesorería › Facturas de clientes pendientes de cobro › Actualizar con Excel. Se sustituyen todos los datos."],
+    ["3. En la app: Administración › Actualización de datos. Se sustituyen todos los datos."],
     [`Formato descargado el ${p2(hoy.getDate())}/${p2(hoy.getMonth()+1)}/${hoy.getFullYear()} con ${(T.rows || []).length} apuntes.`]];
   XLSX.utils.book_append_sheet(wb, sheet(I, [26,11,80,20]), "Instrucciones");
   saveXlsx(wb, `Tesoreria_formato_Clientes_${stamp()}.xlsx`);
 }
 
-async function cargarFichero(file, msg, inp){
+export async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; pasoEspera(t); };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); inp.disabled = false; inp.value = ""; };
   try{

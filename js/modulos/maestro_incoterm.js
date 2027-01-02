@@ -111,7 +111,7 @@ export function tabIncoterm(box){
 
   const falta = A.filter(x => x.sin > 0);
   if (falta.length){ const c = el("div","card mz-aviso"), p = el("p",null,`No tienen cargado el Incoterm: ${falta.map(x => `${x.anio} (${num(x.sin)} líneas)`).join(", ")}. Vuelve a subir el Excel de facturas de cada año en `); p.style.margin = "0";
-    const l = el("a",null,"Rappels de clientes"); l.href = "#rappels"; p.append(l, document.createTextNode(", con «Actualizar facturas con Excel».")); c.append(p); box.append(c); }
+    const l = el("a",null,"Actualización de datos"); l.href = "#actualizacion"; p.append(l, document.createTextNode(".")); c.append(p); box.append(c); }
 
   if (a && a.con > 0) resumen(box);
   reglas(box, E); excepciones(box, E); errores(box, E);

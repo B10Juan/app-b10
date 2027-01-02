@@ -28,6 +28,7 @@ import { renderMaestro } from "./modulos/maestro.js";
 import { renderPresupuestoVentas } from "./modulos/presupuesto_ventas.js";
 import { renderExplicacion, syncAyuda } from "./modulos/explicacion.js";
 import { renderActualizacion } from "./modulos/actualizacion.js";
+import { puedeVerPanel, cargasFallidas } from "./datos_a.js";
 import { logo, conImagen, icono, MARCA } from "./marca.js";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -128,7 +129,7 @@ function drawPantalla(){
   else if (r === "pagos" && nivel("pagos")) renderPlanificador(app, r);
   else if (r === "usuarios" && isAdmin()) renderUsuarios(app);
   else if (r === "explicacion" && isAdmin()) renderExplicacion(app);
-  else if (r === "actualizacion" && isAdmin()) renderActualizacion(app);
+  else if (r === "actualizacion" && puedeVerPanel()) renderActualizacion(app);
   else if (r === "plan" && nivel("plan_accion")) drawPlan(app);
   else if (r === "demanda" && nivel("demanda")) renderDemanda(app);
   else if (r === "facturacion" && nivel("facturacion")) renderFacturacion(app);
@@ -262,7 +263,7 @@ function estructuraMenu(r){
     ]},
     { grupo:"admin", ic:"ajustes", txt:"Administración", items:[
       m("Usuarios y permisos", "#usuarios", isAdmin(), r === "usuarios"),
-      m("Actualización de datos", "#actualizacion", isAdmin(), r === "actualizacion"),
+      m("Actualización de datos", "#actualizacion", puedeVerPanel(), r === "actualizacion"),
       m("Explicación de la app", "#explicacion", isAdmin(), r === "explicacion"),
     ]},
   ];
@@ -390,6 +391,9 @@ function drawInicio(app){
   const pc = nivel("crm") ? contadorPendientes() : null;
   if (pc && (pc.hoy || pc.vencidas)){ const a = el("a","portada-pend" + (pc.vencidas ? " venc" : "")); a.href = "#crm-agenda";
     a.append(el("b",null, [pc.hoy && `${pc.hoy} ${pc.hoy === 1 ? "acción" : "acciones"} para hoy`, pc.vencidas && `${pc.vencidas} ${pc.vencidas === 1 ? "vencida" : "vencidas"}`].filter(Boolean).join(" · ")), el("span",null," · ver la agenda →")); t.append(a); }
+  // Cargas automáticas de la noche que no han entrado (administradores)
+  const cf = cargasFallidas();
+  if (cf.length){ const a = el("a","portada-pend venc"); a.href = "#actualizacion"; a.append(el("b",null, cf.length === 1 ? "No se han cargado los datos de " + cf[0] : `${cf.length} cargas automáticas no han entrado: ${cf.join(", ")}`), el("span",null," · ver Actualización de datos →")); t.append(a); }
   s.append(t); app.append(s);
 }
 

@@ -1,7 +1,8 @@
 // APP B10 · Compras: análisis por proveedor de las facturas de compra (tabla ax.facturas_compras_lineas)
 import { sb, ctx, render, cabecera, isAdmin } from "../app.js";
 import { el, toast, ddMulti, dLong, parseKey, xDate, fmtE, fmtN, fmtM, sheet, saveXlsx, safe, stamp } from "../util.js";
-import { conEspera, pasoEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera } from "../espera.js";
 
 const A = { agrupar:"ref", openFac:new Set(), origen:"", prov:"", refs:[], gran:"mes", medida:"uds", moneda:"div", anio:"", per:null, openGroups:new Set(), _last:null };
 const D = { provs:null, cargandoProvs:false, lineas:{}, cargando:{} };
@@ -257,20 +258,13 @@ function exportar(){
 function pestanas(app, activa){
   const nav = el("nav","tabs pad"); nav.style.marginBottom = "4px";
   for (const [h,t] of [["compras","Análisis por proveedor"],["compras-ref","Análisis por referencia"]]){ const a = el("a",null,t); a.href = "#"+h; if (h === activa) a.setAttribute("aria-current","page"); nav.append(a); }
-  if (isAdmin()){   // escribir en las facturas solo lo permite la seguridad de la base de datos a los administradores
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
-    const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.style.marginLeft = "auto";
-    up.title = "Subir el fichero Lineas_facturas_compras de AX (hoja «Datos»)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFicheroFacturas(inp.files[0], inp)); });
-    nav.append(up, inp);
-  }
+  const da = datosA("facturas_compra"); da.style.marginLeft = "auto"; nav.append(da);
   app.append(nav);
   // fecha del fichero cargado
   const info = el("p","hint pad"); info.style.cssText = "margin:0 0 12px;font-size:13px";
   if (!FI.info){ if (!FI.cargando) cargarInfoFacturas(); info.textContent = "Comprobando el fichero cargado…"; }
   else info.textContent = FI.info;
   app.append(info);
-  if (FI.msg) { const m = el("p","hint pad",FI.msg); m.style.cssText = "margin:-6px 0 12px;font-weight:600"; app.append(m); }
 }
 
 /* ===================== Fichero de facturas: fecha y actualización ===================== */
@@ -295,8 +289,9 @@ const S = v => { if (v == null) return null; if (v instanceof Date) return v.toI
 const N = v => { if (v == null || v === "") return null; const x = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
 const DT = v => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); if (isNaN(d) || d.getFullYear() < 1950) return null; const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
 const errTxt = e => !e ? "error desconocido" : [e.message, e.details, e.hint].filter(Boolean).join(" · ") + (e.code ? ` (código ${e.code})` : "");
-async function cargarFicheroFacturas(file, inp){
-  const set = t => { FI.msg = t; pasoEspera(t); render(); };
+export async function subirFacturasCompra(file, msg, inp){ await cargarFicheroFacturas(file, inp, msg); msg.textContent = FI.msg; FI.msg = ""; render(); }
+async function cargarFicheroFacturas(file, inp, msg){
+  const set = t => { FI.msg = msg.textContent = t; pasoEspera(t); };
   let paso = "leer el fichero";
   try{
     inp.disabled = true; set("Leyendo el fichero…");

@@ -7,7 +7,8 @@
 // Permiso: «incidencias». La ficha del cliente del CRM lee la misma tabla (pestaña Incidencias) con las funciones exportadas.
 import { sb, ctx, render, cabecera, nivel } from "../app.js";
 import { el, toast, ddMulti, exportarVista, sheet, saveXlsx, stamp } from "../util.js";
-import { conEspera, pasoEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera } from "../espera.js";
 
 const MOD = "incidencias";
 const puedeEd = () => nivel(MOD) === "editar";
@@ -148,8 +149,8 @@ export function renderIncidencias(app){
   cabecera(app, "Incidencias SAT", "Expedientes de incidencia de clientes y sus órdenes de trabajo: evolución, departamento responsable, motivo, producto, equipo del SAT y clientes.", { txt:"Comercial" }, MOD);
   const box = el("div","pad cie inc"); box.style.paddingBottom = "32px"; app.append(box);
   if (!S.rows){ if (!S.loading) cargar(); box.append(el("div","card empty","Cargando incidencias…")); return; }
-  if (S.error){ box.append(el("p","err-msg","No se han podido leer las incidencias: " + S.error)); cargaBox(box); return; }
-  if (!S.rows.length){ box.append(el("div","card empty","Todavía no hay incidencias cargadas. Sube el Excel b10_Incidencias (hoja «INCIDENCIAS») con «Actualizar con Excel».")); cargaBox(box, true); return; }
+  if (S.error){ box.append(el("p","err-msg","No se han podido leer las incidencias: " + S.error)); box.append(datosA("incidencias")); return; }
+  if (!S.rows.length){ box.append(el("div","card empty","Todavía no hay incidencias cargadas. Sube el Excel b10_Incidencias (hoja «INCIDENCIAS»).")); box.append(datosA("incidencias")); return; }
 
   // Pestañas
   const nav = el("nav","tabs");
@@ -157,15 +158,8 @@ export function renderIncidencias(app){
     const a = el("a",null,t); a.href = "#incidencias"; if (S.tab === k) a.setAttribute("aria-current","page");
     a.addEventListener("click", e => { e.preventDefault(); S.tab = k; ctx.ui.dd = null; S.lim = VER_MAX; render(); }); nav.append(a);
   }
-  if (puedeEd()){
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
-    const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.title = "Subir el Excel b10_Incidencias de AX (hoja INCIDENCIAS)"; up.style.marginLeft = "auto"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], S.msg, inp)); });
-    nav.append(up, inp);
-  }
+  const da = datosA("incidencias"); da.style.marginLeft = "auto"; nav.append(da);
   box.append(nav);
-  if (!S.msg) S.msg = el("p","hint upmsg");
-  box.append(S.msg);
 
   // Controles: año, periodo, mes y medida
   const anios = [...new Set(S.rows.map(x => x.anio))].sort((a, b) => b - a);
@@ -213,7 +207,6 @@ export function renderIncidencias(app){
     "Se cuentan expedientes distintos (un expediente puede tener varias órdenes de trabajo y artículos) y se suman sus unidades; por eso, en los repartos por motivo o solución, un expediente con dos motivos cuenta en los dos. " +
     "Periodo por fecha de creación del expediente. Retraso en el alta: días entre el aviso del cliente (fecha del correo o la llamada, «Fecha de apertura» en AX) y la fecha en que se introduce el expediente en el sistema («Fecha creación»); con retraso, si es 1 día o más. Abierto: expediente no cerrado. Particular: expediente con código de particular. " +
     "«(baja)»: código dado de baja en AX (en el Excel lleva @ delante). Semanas ISO, de lunes a domingo."));
-  cargaBox(box);
 }
 
 // ---------- KPI comunes ----------
@@ -701,18 +694,7 @@ export function procesarIncidencias(aoa){
   }
   return { rows, errores };
 }
-function cargaBox(box, abierto){
-  if (!puedeEd()) return;
-  const d = el("details","card cargas"); d.style.marginTop = "18px"; if (abierto) d.open = true;
-  d.append(el("summary",null,"Cómo se actualiza (Excel b10_Incidencias, hoja «INCIDENCIAS»)"));
-  d.append(el("p","hint","Sube el Excel b10_Incidencias_v200 de la carpeta Datos análisis con «Actualizar con Excel» (arriba a la derecha). Se lee la hoja «INCIDENCIAS» y se sustituyen todos los datos (el fichero trae el histórico completo desde 2024). Antes de cargar se comprueba que tiene las columnas necesarias; si algo falla, no se carga nada."));
-  if (!S.rows || !S.rows.length){
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; if (!S.msg) S.msg = el("p","hint upmsg");
-    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], S.msg, inp)); }); d.append(inp, S.msg);
-  }
-  box.append(d);
-}
-async function cargarFichero(file, msg, inp){
+export async function cargarFichero(file, msg, inp){
   const set = t => { if (msg) msg.textContent = t; pasoEspera(t); };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); inp.disabled = false; inp.value = ""; };
   try{

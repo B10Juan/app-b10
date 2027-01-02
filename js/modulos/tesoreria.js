@@ -2,7 +2,8 @@
 // Sigue aceptando el formato antiguo (hoja «Proveedores» de Tesoreria.xlsx).
 import { sb, render, cabecera, nivel } from "../app.js";
 import { el, toast, dLong, parseKey, xDate, sheet, saveXlsx, stamp } from "../util.js";
-import { conEspera, pasoEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera } from "../espera.js";
 
 const T = { expV:true, expN:true, rows:null, loading:false, formas:{}, carga:null, abiertos:new Set(), q:"", formasSel:[], soloVencidas:false, verAbonos:true };
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -52,15 +53,9 @@ export function renderTesoreria(app){
   const cb = (txt, key) => { const l = el("label","chk"); const i = el("input"); i.type = "checkbox"; i.checked = T[key]; i.addEventListener("change", () => { T[key] = i.checked; render(); }); l.append(i, " " + txt); return l; };
   ctl.append(cb("Solo vencidas","soloVencidas"), cb("Incluir abonos","verAbonos"));
   const acc = el("div","acc"); const exb = el("button","btn","Exportar a Excel"); exb.addEventListener("click", exportar); acc.append(exb);
-  if (nivel("tesoreria_prov") === "editar"){
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
-    const up = el("button","btn primary","Actualizar con Excel"); up.title = "Subir b10_transacciones_proveedores_abiertas_v1.xlsx (se lee la hoja «VENDTRANSOPEN»)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], T.msg, inp)); });
-    acc.append(up, inp);
-  }
+  acc.append(datosA("tesoreria_proveedores"));
   const fmb = el("button","btn","Descargar formato"); fmb.title = "Excel con el formato de la hoja «VENDTRANSOPEN» (columnas e instrucciones) y los datos actuales"; fmb.addEventListener("click", descargarFormato); acc.prepend(fmb);
   ctl.append(acc); box.append(ctl);
-  if (!T.msg) T.msg = el("p","hint upmsg"); box.append(T.msg);
 
   const qq = T.q.trim().toLowerCase();
   const L = T.rows.filter(r => (!T.formasSel.length || T.formasSel.includes(r.forma_pago || ""))
@@ -143,14 +138,6 @@ function exportar(){
   saveXlsx(wb, `Facturas_proveedores_pendientes_${stamp()}.xlsx`);
 }
 
-function cargaBox(box){
-  if (nivel("tesoreria_prov") !== "editar") return;
-  const d = el("details","card cargas"); d.style.marginTop = "18px"; d.append(el("summary",null,"Actualizar datos (fichero b10_transacciones_proveedores_abiertas_v1.xlsx)"));
-  d.append(el("p","hint","Elige el Excel de transacciones abiertas de proveedores. Se lee la hoja «VENDTRANSOPEN» y se sustituyen todos los datos anteriores."));
-  const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; const msg = el("p","hint");
-  inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
-  d.append(inp, msg); box.append(d);
-}
 const S = v => { if (v == null) return null; const s = String(v).trim(); return s && s !== "nan" ? s : null; };
 const N = v => { if (v == null || v === "") return null; const x = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
 const D = v => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); if (isNaN(d)) return null; const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
@@ -251,12 +238,12 @@ function descargarFormato(){
   const I = [["Columna","Obligatoria","Qué contiene","Ejemplo"], ...COLS_AX.map(([c,ob,d,e]) => [c, ob ? "Sí" : "No", d, e]), [],
     ["Cómo subirlo"], ["1. El fichero es b10_transacciones_proveedores_abiertas_v1.xlsx; la app lee la hoja «VENDTRANSOPEN» (primera fila con estos títulos; el orden da igual)."],
     ["2. Solo se cargan las partidas con vencimiento entre el 01/01/2025 y el 31/12/2049; si el vencimiento es 01/01/1900, se usa la fecha de la transacción. Las demás se revisan en contabilidad."],
-    ["3. En la app: Finanzas › Tesorería › Facturas de proveedores pendientes de pago › Actualizar con Excel. Se sustituyen todos los datos."],
+    ["3. En la app: Administración › Actualización de datos. Se sustituyen todos los datos."],
     [`Formato descargado el ${String(hoy.getDate()).padStart(2,"0")}/${String(hoy.getMonth()+1).padStart(2,"0")}/${hoy.getFullYear()} con ${(T.rows || []).length} partidas pendientes.`]];
   XLSX.utils.book_append_sheet(wb, sheet(I, [20,11,80,22]), "Instrucciones");
   saveXlsx(wb, `Tesoreria_formato_VENDTRANSOPEN_${stamp()}.xlsx`);
 }
-async function cargarFichero(file, msg, inp){
+export async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; pasoEspera(t); };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); inp.disabled = false; inp.value = ""; };
   try{

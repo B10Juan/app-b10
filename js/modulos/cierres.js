@@ -5,7 +5,8 @@
 // Datos en el esquema «finanzas» (migración 48). Permiso: «cierres».
 import { sb, render, cabecera, infoCabecera, nivel } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
-import { conEspera, pasoEspera, sinEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera, sinEspera } from "../espera.js";
 import { procesarCombinar, pygAnio, calcColumna, PYG_GRUPOS, PYG_CALC, suma, balanceAnio, MESES, MESES_L } from "./cierres_calc.js";
 import { BAL, PG, balancePGC, pygPGC } from "./cierres_pgc.js";
 import { eoaf, EOAF_ANC, EOAF_PN, EOAF_PNC, EOAF_AC, EOAF_PC } from "./cierres_eoaf.js";
@@ -14,7 +15,7 @@ import { tabRF } from "./cierres_rf.js";
 import { tabRVP } from "./cierres_rvp.js";
 import { conBalDesplegado } from "./pto_balance.js";
 import { avisosCuadros } from "./financiacion.js";
-import { renderProv } from "./cierres_prov.js";
+import { renderProv, provTrasCarga } from "./cierres_prov.js";
 
 const C = { cargas:null, loading:false, datos:new Map(), cargando:new Set(), tab:"pyg", tabM:{ internos:"pyg", oficiales:"pygpgc" }, anio:null, hasta:null, pctMes:false, cmpPer:"acum", inm:true,
   bancos:[], ab:new Map(), def:{}, msg:null, pgcVista:"acum", pgcVacias:false, reglas:null,
@@ -252,7 +253,7 @@ export function renderCierres(app, modo = "internos"){
   const box = el("div","pad cie"); box.style.paddingBottom = "32px"; app.append(box);
   if (!C.cargas){ if (!C.loading) cargarCargas(); box.append(el("div","card empty","Cargando…")); return; }
   if (modo === "provisionales"){
-    renderProv(box, info, { C, fz, paginar, puedeEd, fld, seg, kpi, eur, varf, tablaArbol, botonesPlegar, dialogo, render, cargarFichero,
+    renderProv(box, info, { C, fz, paginar, puedeEd, fld, seg, kpi, eur, varf, tablaArbol, botonesPlegar, dialogo, render,
       nomCta: c => { for (const a of [C.anio, C.anio - 1]){ const x = cta(a, c).nombre; if (x) return `${c} · ${x.trim()}`; } return c; },
       olvidarVigentes: () => { C.datos.clear(); C.cargas = null; } });
     return;
@@ -1367,12 +1368,10 @@ function cargaBox(box){
   if (!puedeEd()) return;
   const d = el("details","card cargas"); d.style.marginTop = "18px"; if (!C.cargas || !C.cargas.length) d.open = true;
   d.append(el("summary",null,"Años y actualización de datos (fichero «Cierre AAAA.xlsx», hoja Combinar1)"));
-  d.append(el("p","hint","Para añadir un año o actualizarlo, elige su fichero de cierre: el año sale de las fechas de los apuntes. Para quitar un año, pulsa «Eliminar» en la lista de abajo."));
-  d.append(el("p","hint","Elige el fichero de cierre de un año. Se lee la hoja «Combinar1» y se sustituyen todos los apuntes de ese año (los demás años no cambian). Los ejercicios cerrados (años anteriores ya cargados) quedan protegidos: para sustituirlos se pide confirmación. El fichero es grande: la lectura tarda unos segundos y la subida, uno o dos minutos. Se descarta el asiento «Cierre del ejercicio» y se marcan los asientos de la venta del inmueble."));
-  const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm,.xlsb";
+  d.append(el("p","hint","Para añadir un año o actualizarlo, sube su fichero de cierre en Administración › Actualización de datos: el año sale de las fechas de los apuntes. Para quitar un año, pulsa «Eliminar» en la lista de abajo."));
+  d.append(el("p","hint","Se lee la hoja «Combinar1» y se sustituyen todos los apuntes de ese año (los demás años no cambian). Los ejercicios cerrados (años anteriores ya cargados) quedan protegidos: para sustituirlos se pide confirmación. El fichero es grande: la lectura tarda unos segundos y la subida, uno o dos minutos. Se descarta el asiento «Cierre del ejercicio» y se marcan los asientos de la venta del inmueble."));
   const msg = C.msg || (C.msg = el("p","hint upmsg"));
-  inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
-  d.append(inp, msg);
+  d.append(datosA("cierres"), msg);
   reglasBox(d);
   gruposBox(d);
   if (C.cargas && C.cargas.length){
@@ -1586,6 +1585,14 @@ function dlgMesCerrado(anio, detectado, previa){
   });
 }
 // o.prov: cierre provisional (Cierres provisionales): se guardan sus apuntes y su clasificación aparte, sin tocar el cierre vigente
+// Subida desde Administración › Actualización de datos. Antes se leen los cierres cargados: protegen los ejercicios cerrados.
+export async function subirCierre(file, msg, inp, o = {}){
+  while (C.loading) await new Promise(r => setTimeout(r, 150));
+  if (!C.cargas || C.error){ C.error = false; await cargarCargas(); }
+  if (C.error) throw new Error("no se han podido leer los cierres ya cargados");
+  return cargarFichero(file, msg, inp, o);
+}
+export const subirCierreProvisional = (file, msg, inp) => subirCierre(file, msg, inp, { prov:true, fin:provTrasCarga });
 async function cargarFichero(file, msg, inp, o = {}){
   const set = t => { msg.textContent = t; pasoEspera(t); };
   let anio = null, carga = null;

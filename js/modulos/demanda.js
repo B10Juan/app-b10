@@ -8,7 +8,8 @@
 // La carga del Excel Diario_Demanda_Cartera (pedidos y cartera pendiente) es la misma de siempre.
 import { sb, ctx, render, nivel } from "../app.js";
 import { el, toast, exportarVista, dLong, parseKey, fmtM } from "../util.js";
-import { conEspera, pasoEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera } from "../espera.js";
 
 const MOD = "demanda";
 const puedeEd = () => nivel(MOD) === "editar";
@@ -166,8 +167,8 @@ export function renderDemanda(app){
   // Sin el título del módulo, para ganar espacio (la miga del menú lateral ya dice dónde estamos)
   const box = el("div","pad cie inc dem2"); box.style.paddingBottom = "32px"; app.append(box);
   if (!INFO){ if (!infoLoading) cargarInfo(); box.append(el("div","card empty","Cargando datos…")); return; }
-  if (INFO.error){ box.append(el("p","err-msg","No se han podido leer los pedidos: " + INFO.error)); cargaBox(box, true); return; }
-  if (!INFO.anios.length){ box.append(el("div","card empty","Todavía no hay pedidos cargados. Sube el Excel Diario_Demanda_Cartera de un año.")); cargaBox(box, true); return; }
+  if (INFO.error){ box.append(el("p","err-msg","No se han podido leer los pedidos: " + INFO.error)); box.append(datosA("pedidos_venta")); return; }
+  if (!INFO.anios.length){ box.append(el("div","card empty","Todavía no hay pedidos cargados. Sube el Excel Diario_Demanda_Cartera de un año.")); box.append(datosA("pedidos_venta")); return; }
 
   // Apartados (arriba) y acciones; debajo, las pestañas del apartado N / N-1
   const nav = el("nav","tabs dem-secs");
@@ -188,22 +189,14 @@ export function renderDemanda(app){
     ex.style.marginLeft = ""; md.style.marginLeft = "auto"; nav.append(md);
   }
   ex.addEventListener("click", () => exportarVista(cont, S.sec === "anios" ? "Demanda años anteriores" : S.tab === "cartera" ? `Cartera ${fec(hoyK())}` : `Demanda ${periodo().txt.replace(/\//g, "-")}`)); nav.append(ex);
-  if (puedeEd()){
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
-    const up = el("button","btn primary small","Actualizar con Excel"); up.type = "button"; up.title = "Subir el fichero Diario_Demanda_Cartera de un año (pedidos y cartera pendiente)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], S.msg, inp)); });
-    nav.append(up, inp);
-  }
+  nav.append(datosA("pedidos_venta"));
   box.append(nav);
   if (S.sec === "n1") box.append(nav2);
-  if (!S.msg) S.msg = el("p","hint upmsg");
-  box.append(S.msg);
-  if (S.sec === "anios"){ tabAnios(box, cont); cargaBox(box); return; }
-  if (S.tab === "cartera"){ tabCartera(box, cont); cargaBox(box); return; }
+  if (S.sec === "anios"){ tabAnios(box, cont); return; }
+  if (S.tab === "cartera"){ tabCartera(box, cont); return; }
   if (S.tab === "nuevos" || S.tab === "recuperados"){ tabClientesNR(box, cont, S.tab); return; }
   tabInicio(box, cont);
   box.append(el("p","hint", `Datos del ${fec(INFO.desde)} al ${fec(INFO.hasta)} (último pedido cargado). Importes en euros sin IVA, por fecha de creación de la línea de pedido; las líneas negativas (anulaciones y modificaciones) restan.`));
-  cargaBox(box);
 }
 
 // ================= Inicio =================
@@ -972,18 +965,6 @@ export function tablaCierres(a, b, Y, Yp, H, parcial, acum, o){
 }
 
 /* ---------------- Carga del Excel (la misma de siempre: pedidos del año y cartera pendiente) ---------------- */
-function cargaBox(box, abierto){
-  if (!puedeEd()) return;
-  const d = el("details","card cargas"); d.style.marginTop = "18px"; if (abierto) d.open = true;
-  d.append(el("summary",null,"Actualizar datos (fichero Diario_Demanda_Cartera de AX)"));
-  d.append(el("p","hint","Elige el Excel de un año. Se sustituyen todas las líneas de ese año y, si el fichero trae la hoja CarteraPendiente, también la cartera pendiente (la que se ve en la ficha del cliente del CRM). El fichero es grande: la lectura puede tardar unos segundos."));
-  const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm";
-  const msg = el("p","hint");
-  inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
-  d.append(inp, msg);
-  if (INFO && INFO.cargas.length){ const ul = el("ul"); ul.style.cssText = "font-size:13px;color:var(--ink-2)"; for (const c of INFO.cargas.slice(0,6)) ul.append(el("li",null,`${c.tipo === "cartera" ? "Cartera" : "Pedidos " + c.periodo}: ${c.fichero}, cargado el ${dLong(parseKey(c.cargado_en.slice(0,10)))}`)); d.append(ul); }
-  box.append(d);
-}
 const Sx = v => { if (v == null) return null; const s = String(v).trim(); return s && !["nan","Error","#N/A","None"].includes(s) ? s : null; };
 const N = v => { if (v == null || v === "") return null; const x = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
 // Columna del CP de la dirección de entrega (DELIVERYZIPCODE). Solo se envía si el Excel la trae: así la carga
@@ -991,7 +972,7 @@ const N = v => { if (v == null || v === "") return null; const x = typeof v === 
 const colCP = filas => filas.length ? Object.keys(filas[0]).find(k => /^(DELIVERYZIPCODE|CP ENV[IÍ]O|ZIPCODE ENV[IÍ]O)$/i.test(String(k).trim())) : null;
 const conCP = (o, r, c) => { if (c) o.cp_envio = Sx(r[c]); return o; };
 const TS = v => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); if (isNaN(d)) return null; const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
-async function cargarFichero(file, msg, inp){
+export async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; pasoEspera(t); };
   let paso = "leer el fichero", nuevaCarga = null, y = null;
   try{
@@ -1072,7 +1053,7 @@ async function cargarFichero(file, msg, inp){
     console.error(e);
     // si falló al guardar las líneas nuevas, se quitan las que llegaron a entrar para no duplicar
     if (nuevaCarga){ for (let m = 1; m <= 12; m++) await sb.schema("ax").from("pedidos_venta_diario").delete().eq("carga_id", nuevaCarga).eq("mes", m); await sb.schema("ax").from("pedidos_venta_diario").delete().eq("carga_id", nuevaCarga); }
-    set(`No se ha podido cargar (al ${paso}): ${errTxt(e)}.${nuevaCarga ? " Los datos anteriores se mantienen." : ""}`);
+    set(`No se ha podido cargar (al ${paso}): ${errTxt(e).replace(/\.$/, "")}.${nuevaCarga ? " Los datos anteriores se mantienen." : ""}`);
   }
   inp.disabled = false; inp.value = "";
 }

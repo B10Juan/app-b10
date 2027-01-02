@@ -3,7 +3,8 @@
 // Permisos: «rrhh» para los costes; «datos» (o «rrhh») para las fichas de personas y la estructura de departamentos.
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, sheet, saveXlsx, stamp, exportarVista, ddMulti, DD_NINGUNO, XL_EST } from "../util.js";
-import { conEspera, pasoEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera } from "../espera.js";
 import { cargarCal, crearCalc, calDe, CAL_NOM, tarjetaVac } from "./vaccal.js";
 
 const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -108,21 +109,15 @@ export function renderRrhh(app){
   const TAB_LAB = { resumen:"Resumen", puesto:"Imputacion por puesto", cuadre:"Cuadre y provision", asientos:"Asientos contables", empleado:"Por empleado", ett:"ETT" };
   const exv = el("button","btn small","Exportar vista a Excel"); exv.title = "Descarga las tablas que estás viendo en esta pestaña"; exv.addEventListener("click", () => exportarVista(box, "Costes " + TAB_LAB[R.tab]));
   const ex = el("button","btn small","Exportar todo"); ex.title = "Resumen, personas con retribución y coste por empleado"; ex.addEventListener("click", exportar); acc.append(exv, ex);
-  if (puedeCostes()){
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xls"; inp.hidden = true; inp.multiple = true;
-    const up = el("button","btn primary small","Cargar nómina (imputación de costes)"); up.title = "Fichero mensual «Imputación de costes» (o el de paga extra)"; up.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", async () => { if (inp.files.length) await conEspera(() => cargarNominas([...inp.files])); inp.value = ""; });
-    acc.append(up, inp);
-  }
+  acc.append(datosA("rrhh_nomina"));
   nav.append(acc); box.append(nav);
-  if (!R.msg) R.msg = el("p","hint upmsg"); box.append(R.msg);
 
   if (R.data.anios.length > 1){
     const c = el("div","ctrl"); const s = el("div","seg");
     for (const y of R.data.anios){ const b = el("button",null,String(y)); b.type = "button"; b.setAttribute("aria-pressed", String(y === R.anio)); b.addEventListener("click", () => { R.anio = y; render(); }); s.append(b); }
     const d = el("div","fld"); d.append(el("span",null,"Año"), s); c.append(d); box.append(c);
   }
-  if (!R.data.nomina.length){ box.append(el("div","card empty","Todavía no hay nóminas cargadas. Usa «Cargar nómina» con el fichero de imputación de costes del mes.")); return; }
+  if (!R.data.nomina.length){ box.append(el("div","card empty","Todavía no hay nóminas cargadas. Sube el fichero de imputación de costes del mes en Administración › Actualización de datos.")); return; }
   if (R.tab === "resumen") tabResumen(box);
   else if (R.tab === "puesto") tabCostePuesto(box);
   else if (R.tab === "cuadre") tabCuadre(box);
@@ -2235,8 +2230,13 @@ async function leerImputacion(file){
   }
   return { file, periodo, extra, ids, nom, acc, conceptos, secc: seccionesFichero(wb), total: acc.reduce((s, a) => s + a.coste_empresa, 0) };
 }
-async function cargarNominas(files){
-  const set = t => { R.msg.textContent = t; pasoEspera(t); };
+export async function subirNominas(files, msg){
+  if (!R.data) await cargar();   // hacen falta las fichas: altas nuevas, sección y meses ya cargados
+  if (!R.data) throw new Error("no se han podido leer las fichas de personas");
+  return cargarNominas(files, msg);
+}
+async function cargarNominas(files, msg){
+  const set = t => { msg.textContent = t; pasoEspera(t); };
   if (!files.length) return;
   try{
     set(`Leyendo ${files.length} fichero(s)…`);

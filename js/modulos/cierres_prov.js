@@ -5,13 +5,15 @@
 // dos a dos (o con el vigente): PyG analítica, balance según el PGC y asientos que cambian. Migración 100.
 // =====================================================================
 import { el, toast } from "../util.js";
-import { conEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
 import { MESES, MESES_L, PYG_GRUPOS, PYG_CALC, pygAnio, calcColumna, suma, balanceAnio } from "./cierres_calc.js";
 import { BAL, balancePGC } from "./cierres_pgc.js";
 
 const P = { lista:null, cargando:false, err:null, anio:null, a:null, b:null, hasta:null, vista:"pyg", solo:true, q:"",
   sal:new Map(), cue:new Map(), dif:new Map(), pend:new Set(), errDatos:new Map() };
 export const provEstado = () => P;
+// Tras subir un cierre provisional (Actualización de datos)
+export const provTrasCarga = anio => { provOlvidar(); P.anio = anio; P.a = P.b = P.hasta = null; };
 export const provOlvidar = () => { P.lista = null; P.sal.clear(); P.cue.clear(); P.dif.clear(); P.errDatos.clear(); };
 
 const fh = t => { if (!t) return ""; const d = new Date(t); return d.toLocaleDateString("es-ES", { day:"2-digit", month:"2-digit", year:"numeric" }) + " " + d.toLocaleTimeString("es-ES", { hour:"2-digit", minute:"2-digit" }); };
@@ -57,7 +59,7 @@ async function cargarDif(x, anio, a, b, h){
 
 // ---------------------------------------------------------------------------------------------
 export function renderProv(box, info, x){
-  info.append(el("p", null, "Cierres provisionales: se suben igual que el cierre normal (fichero «Cierre AAAA.xlsx», hoja Combinar1), pero no sustituyen al cierre vigente. Cada uno se guarda con su fecha de carga para compararlo con otro o con el vigente y ver qué ha cambiado: cuenta de resultados analítica, balance según el PGC y asientos que entran, salen o cambian de importe."));
+  info.append(el("p", null, "Cierres provisionales: se suben en Administración › Actualización de datos, eligiendo «Cierre provisional» (fichero «Cierre AAAA.xlsx», hoja Combinar1), pero no sustituyen al cierre vigente. Cada uno se guarda con su fecha de carga para compararlo con otro o con el vigente y ver qué ha cambiado: cuenta de resultados analítica, balance según el PGC y asientos que entran, salen o cambian de importe."));
   info.append(el("p", null, "Borra los que se queden viejos (ocupan espacio: cada uno guarda todos sus apuntes). Si uno queda bien, «Hacer vigente» lo convierte en el cierre del año sin volver a subirlo; el vigente que había se guarda como provisional."));
   if (!P.lista){ if (!P.cargando) cargarLista(x); box.append(el("div","card empty","Cargando los cierres provisionales…")); return; }
   const anios = [...new Set([...(x.C.cargas || []).map(c => c.anio), ...P.lista.map(p => p.anio)])].sort((p, q) => q - p);
@@ -79,15 +81,9 @@ export function renderProv(box, info, x){
     ctl.append(x.fld("Hasta el mes de", sel("prov-mes", Array.from({ length:12 }, (_, i) => [i + 1, MESES_L[i] + (i + 1 === Hmax ? " (último cerrado de los dos)" : "")]), H, v => { P.hasta = +v; x.render(); })));
   }
   const acc = el("div","acc");
-  const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm,.xlsb"; inp.hidden = true;
-  if (x.puedeEd()){
-    const bs = el("button","btn primary","Subir cierre provisional"); bs.type = "button"; bs.title = "Elige un fichero «Cierre AAAA.xlsx»: se guarda como provisional, sin tocar el cierre vigente";
-    bs.addEventListener("click", () => inp.click()); acc.append(bs, inp);
-    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => x.cargarFichero(inp.files[0], msg, inp, { prov:true, fin: anio => { provOlvidar(); P.anio = anio; P.a = P.b = P.hasta = null; } })); });
-  }
+  acc.append(datosA("cierres"));
   for (const [k, c] of [["prov-a", cA], ["prov-b", cB]]){ const s2 = ctl.querySelector(`[data-k="${k}"]`); if (s2 && c) s2.title = etiqueta(c); }
   ctl.append(acc); box.append(ctl);
-  const msg = x.C.msgProv || (x.C.msgProv = el("p","hint upmsg")); box.append(msg);
   if (P.err) box.append(el("p","cie-aviso", P.err));
 
   // Comparación

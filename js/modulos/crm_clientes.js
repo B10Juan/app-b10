@@ -9,6 +9,7 @@
 // e Incidencias (expedientes del SAT de comercial.incidencias, que se cargan en Comercial › Incidencias SAT: migración 58).
 import { sb, ctx, render, cabecera, nivel, isAdmin, esAgente } from "../app.js";
 import { el, toast, ddMulti, sheet, saveXlsx, stamp } from "../util.js";
+import { datosA } from "../datos_a.js";
 import { conEspera, pasoEspera } from "../espera.js";
 import { accionesTitular, actividadTitular } from "./crm_gestion.js";
 import { subirAcuerdo, abrirAcuerdo, descargarAcuerdo, botonesDoc, estadoDoc, txtVigencia, claseEstado } from "./crm.js";
@@ -112,7 +113,7 @@ async function buscar(mas){
 // ---------------- Pantalla ----------------
 export function renderCrmClientes(app){
   document.title = "CRM: maestro de clientes";
-  cabecera(app, "Maestro de clientes", "Clientes de AX con los datos de contacto, condiciones de pago y entrega. Se actualiza subiendo el Excel de la ficha de clientes.", { txt:"Comercial › CRM" }, MOD);
+  cabecera(app, "Maestro de clientes", "Clientes de AX con los datos de contacto, condiciones de pago y entrega. Se actualiza con el Excel de la ficha de clientes.", { txt:"Comercial › CRM" }, MOD);
   const box = el("div","pad crmc"); box.style.paddingBottom = "32px"; app.append(box);
   if (!T.res){ if (!T.loading) cargar(); box.append(el("div","card empty","Cargando…")); return; }
   const rr = () => render(), F = T.f, R = T.res;
@@ -120,12 +121,7 @@ export function renderCrmClientes(app){
   // Botones y estado de la última carga
   const top = el("div","ctrl crmc-top");
   const msg = el("span","hint crmc-msg");
-  if (ed()){
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xls,.xlsm"; inp.hidden = true;
-    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
-    const up = el("button","btn primary","Actualizar con Excel"); up.type = "button"; up.title = "Subir el Excel de la ficha de clientes de AX (hoja «clientes»). Se sustituyen todos los clientes."; up.addEventListener("click", () => inp.click());
-    top.append(inp, up);
-  }
+  top.append(datosA("clientes_ax"));
   const pl = el("button","btn","Condiciones de pago"); pl.type = "button"; pl.title = "Tabla de códigos de condiciones de pago y su descripción"; pl.addEventListener("click", dlgPlazos); top.append(pl);
   if (isAdmin()){ const cpb = el("button","btn", T.cpInfo ? "Códigos postales (INE)" : "Cargar códigos postales (INE)"); cpb.type = "button";
     cpb.title = T.cpInfo ? `Tabla CP → municipio: ${T.cpInfo.filas} filas, periodo ${T.cpInfo.periodo}. Pulsa para volver a cargarla.` : "Carga la tabla del INE para calcular el municipio a partir del código postal";
@@ -134,7 +130,7 @@ export function renderCrmClientes(app){
   const info = el("span","hint"); info.textContent = T.carga ? `Última carga: ${fec(T.carga.cargado_en.slice(0,10))} · ${T.carga.fichero || ""} · ${fmtN(T.carga.filas)} clientes` : "Todavía no se ha cargado ningún fichero.";
   top.append(info, msg); box.append(top);
   if (!T.cpInfo) box.append(el("p","err-msg", isAdmin() ? "Falta la tabla de códigos postales del INE: pulsa «Cargar códigos postales (INE)» para que se calcule el municipio." : "Falta la tabla de códigos postales del INE (la carga un administrador): el municipio se toma de la localidad de AX."));
-  if (!R.total){ box.append(el("div","card empty", R.error ? "No se ha podido leer el maestro de clientes." : ed() ? "No hay clientes. Pulsa «Actualizar con Excel» y elige el fichero de la ficha de clientes de AX." : "No hay clientes cargados.")); return; }
+  if (!R.total){ box.append(el("div","card empty", R.error ? "No se ha podido leer el maestro de clientes." : ed() ? "No hay clientes. Sube el fichero de la ficha de clientes de AX en Administración › Actualización de datos." : "No hay clientes cargados.")); return; }
 
   // KPIs (de toda la tabla; los avisos llegan un momento después)
   const k = el("div","kpis"); const kp = (t, v, s, cl, fn) => { const d = el("div","kpi" + (cl ? " " + cl : "")); d.append(el("small",null,t), el("b",null,v)); if (s) d.append(el("span","delta",s));
@@ -331,7 +327,7 @@ async function incidenciasCliente(r, box){
     ]);
     box.textContent = "";
   } catch(e){ console.error(e); box.textContent = ""; box.append(el("p","err-msg","No se han podido leer las incidencias: " + (e.message || "error") + ((e.message || "").match(/permission|does not exist|schema/i) ? ". Falta ejecutar la migración 58 en Supabase." : ""))); return; }
-  if (!carga && !L.length){ box.append(el("div","card empty","Todavía no se ha cargado el fichero de incidencias (Comercial › Incidencias SAT › Actualizar con Excel).")); return; }
+  if (!carga && !L.length){ box.append(el("div","card empty","Todavía no se ha cargado el fichero de incidencias (Administración › Actualización de datos).")); return; }
   // Año en curso hasta hoy frente al mismo periodo del año anterior
   const Y = +hoyK.slice(0,4), md = hoyK.slice(5);
   const hasta = (x, a) => x.anio === a && x.fecha_creacion.slice(5) <= md;
@@ -1209,7 +1205,7 @@ function localizar(wb){
   }
   return null;
 }
-async function cargarFichero(file, msg, inp){
+export async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; pasoEspera(t); };
   const fin = () => { inp.disabled = false; inp.value = ""; };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); fin(); };

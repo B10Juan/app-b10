@@ -2603,3 +2603,22 @@ dialog.pv-cldlg .pv-tbl .up{color:var(--arrive)}dialog.pv-cldlg .pv-tbl .down{co
 .espera-caja .espera-nota{margin-top:12px;font-size:12.5px;color:var(--ink-3)}
 @keyframes esperaGira{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.espera-giro{animation-duration:4s}}
+
+/* ---------- Actualización de datos: subir ficheros (js/subidas.js) y «Datos a…» en los módulos (js/datos_a.js) ---------- */
+.sub-zona{border:2px dashed var(--line-strong);margin-bottom:16px}
+.sub-zona.encima{border-color:var(--steel);background:var(--steel-soft)}
+.sub-cab{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.sub-cab b{display:block;font-size:16px}
+.sub-cab small{color:var(--ink-2);font-size:13.5px}
+.sub-lista{list-style:none;margin:14px 0 0;padding:0}
+.sub-lista li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.sub-nom{font-weight:600;flex:0 1 400px;min-width:220px;word-break:break-word}
+.sub-lista select{width:320px;max-width:100%;border:1px solid var(--line-strong);border-radius:6px;padding:6px 8px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
+.sub-lista select.falta{border-color:var(--amber)}
+.sub-msg{flex-basis:100%;font-size:13.5px;color:var(--ink-2)}
+.sub-msg:empty{display:none}
+.sub-pie{display:flex;align-items:center;gap:12px;margin-top:10px}
+.sub-aviso{color:var(--amber);font-weight:600;font-size:13.5px}
+.dato-a{white-space:nowrap}
+span.dato-a{font-size:13px;color:var(--ink-3);align-self:center}
+span.dato-a:empty{display:none}

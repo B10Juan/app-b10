@@ -329,3 +329,7 @@ v0.95.0 (02/01/2027, migración 110): Maestro datos › **Incoterm** (`js/modulo
 >
 > v0.95.1 (02/01/2027, sin migraciones): aviso «Cargando datos…» con círculo en el centro de la pantalla en todas las cargas de Excel (`js/espera.js`).
 > Al añadir una carga nueva: lanzarla con `conEspera(() => cargar(…))`, pasar los textos con `pasoEspera(t)` y abrir las ventanas intermedias con `sinEspera(() => dlg(…))`.
+>
+> v0.96.0 (02/01/2027, migración 111): **un único sitio para subir ficheros**, Administración › Actualización de datos (`js/subidas.js`). Los módulos ya no tienen botón de subida: enseñan
+> `datosA("id")` (`js/datos_a.js`), «Datos a (fecha) · Actualizar ›». Lo ve quien puede editar algún módulo con fichero. Aviso en Inicio si una carga automática no entra.
+> Al añadir una carga: ficha en `js/cargas.js` (con `permiso` y, si es automática, `auto`), entrada en `TIPOS` de `js/subidas.js` y `datosA("id")` en la pantalla del módulo.

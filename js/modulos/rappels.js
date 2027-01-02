@@ -5,7 +5,8 @@
 // y la exportación a Excel en el formato que se comunica al cliente.
 import { sb, render, cabecera, nivel, ctx } from "../app.js";
 import { el, toast, safe, stamp } from "../util.js";
-import { conEspera, pasoEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera } from "../espera.js";
 import { calcular, valorColumna, escalon, CAMPOS, OPERADORES, EFECTOS, BASES, ID_CAMPOS } from "./rappels_calc.js";
 
 const MOD = "rappels";
@@ -124,7 +125,7 @@ export function renderRappels(app){
   const cg = R.cargas.find(x => +x.periodo === R.anio), ult = R.ultima.get(R.anio);
   const ori = el("p","hint");
   if (cg) ori.textContent = `Facturas de venta ${R.anio}: fichero «${cg.fichero}», cargado el ${new Date(cg.cargado_en).toLocaleDateString("es-ES")} (${(cg.filas || 0).toLocaleString("es-ES")} líneas)${ult ? `; la última factura es del ${fec(ult)}` : ""}. Importe = LINEAMOUNTsinDPP (sin DPP), con los abonos en negativo.`;
-  else ori.textContent = `Todavía no hay facturas de venta de ${R.anio}. Súbelas con «Actualizar facturas con Excel» (fichero b10_lineas_de_factura_anual_AAAA, hoja «AC.Facturas»).`;
+  else ori.textContent = `Todavía no hay facturas de venta de ${R.anio}. Súbelas en Administración › Actualización de datos (fichero b10_lineas_de_factura_anual_AAAA, hoja «AC.Facturas»).`;
   box.append(ori);
 
   // controles
@@ -153,13 +154,9 @@ export function renderRappels(app){
   }
   if (ed()){
     const nf = el("button","btn","Nueva ficha"); nf.addEventListener("click", nuevaFicha); acc.append(nf);
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.hidden = true;
-    const up = el("button","btn primary","Actualizar facturas con Excel"); up.title = "Subir b10_lineas_de_factura_anual_AAAA (hoja «AC.Facturas»). Sustituye las facturas de ese año.";
-    up.addEventListener("click", () => inp.click()); inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], inp)); });
-    acc.append(up, inp);
   }
+  acc.append(datosA("facturas_venta"));
   top.append(acc); box.append(top);
-  if (!R.msg) R.msg = el("p","hint upmsg"); box.append(R.msg);
 
   if (!R.nombre){ box.append(el("div","card empty", ed() ? "No hay ninguna ficha. Crea la primera con «Nueva ficha»." : "No hay ninguna ficha de rappel.")); return; }
   if (!f){
@@ -552,7 +549,7 @@ function selGrupo(D){
 async function nuevaFicha(){
   let G;
   try { G = await cargarGrupos(R.anio); } catch(e){ console.error(e); toast("No se han podido leer los grupos de las facturas"); return; }
-  if (!G.length){ toast(`No hay facturas de ${R.anio - 1} ni de ${R.anio} con grupo (SHOPGROUPID). Sube primero las facturas con «Actualizar facturas con Excel».`); return; }
+  if (!G.length){ toast(`No hay facturas de ${R.anio - 1} ni de ${R.anio} con grupo (SHOPGROUPID). Sube primero las facturas en Administración › Actualización de datos.`); return; }
   const usados = new Set(R.fichas.filter(x => x.anio === R.anio && x.campo_id === "shopgroup").map(x => String(x.valor_id)));
   let dlg = document.getElementById("dlgRapNueva"); if (dlg) dlg.remove();
   dlg = el("dialog"); dlg.id = "dlgRapNueva"; document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove());
@@ -701,8 +698,8 @@ const Dt = v => { if (!v) return null; let d = v;
   if (!(v instanceof Date)){ const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(v).trim()); d = m ? new Date(+m[3], +m[2]-1, +m[1]) : new Date(v); }
   if (isNaN(d)) return null; return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`; };
 
-async function cargarFichero(file, inp){
-  const msg = R.msg, set = t => { msg.textContent = t; pasoEspera(t); };
+export async function cargarFichero(file, msg, inp){
+  const set = t => { msg.textContent = t; pasoEspera(t); };
   const fin = () => { inp.disabled = false; inp.value = ""; };
   const rechazar = t => { set(t); toast("Fichero no válido: no se ha cargado nada"); fin(); };
   try{
@@ -739,7 +736,7 @@ async function cargarFichero(file, inp){
     const total = rows.reduce((s, r) => s + r.importe, 0);
     if (!confirm(`Fichero correcto (hoja «${nombre}»): ${rows.length.toLocaleString("es-ES")} líneas de factura de ${anio}, la última del ${fec(ult)}; total ${eur(total, 0)} €.${fuera ? `\n(${fuera} líneas tienen fecha de otro año: se guardan con su fecha.)` : ""}${m.DLVTERM ? "" : "\n(No trae la columna DLVTERM: las reglas de Incoterm no podrán usar estas facturas.)"}\n\nSe sustituirán las facturas de ${anio} que hay en la app. ¿Continuar?`)){ set(""); fin(); return; }
     const c = await sb.schema("core").from("cargas").insert({ tipo:"facturas_venta", fichero:file.name, periodo:String(anio), filas:rows.length, importe_total:Math.round(total * 100) / 100,
-      fecha_datos:new Date(ult + "T12:00:00").toISOString(), notas:"Carga desde la app (Comercial › Rappels)" }).select("id").single();
+      fecha_datos:new Date(ult + "T12:00:00").toISOString(), notas:"Carga desde la app" }).select("id").single();
     if (c.error) throw c.error;
     const cid = c.data.id;
     // primero se insertan las nuevas y después se borran las anteriores: si algo falla, los datos de antes siguen

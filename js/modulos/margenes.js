@@ -5,7 +5,8 @@
 // Análisis evolución (importes y % mes a mes). Datos en el esquema «finanzas» (migración 49). Permiso: «margenes».
 import { sb, ctx, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista, ddMulti } from "../util.js";
-import { conEspera, pasoEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera } from "../espera.js";
 
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
 const MESES_L = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
@@ -317,15 +318,12 @@ function cargaBox(box){
   if (!puedeEd()) return;
   const d = el("details","card cargas"); d.style.marginTop = "18px"; if (!S.cargas || !S.cargas.length) d.open = true;
   d.append(el("summary",null,"Actualizar datos (Excel de márgenes, hoja «Ventas_Coste»)"));
-  d.append(el("p","hint","Elige el Excel de márgenes (B10_Margenes_Comerciales_…xlsx, v7 o posterior). Se lee la hoja «Ventas_Coste» y se sustituyen todas las líneas del año (o años) que contenga. El Excel tiene que estar calculado y guardado: la app lee los valores, no las fórmulas."));
-  const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm";
-  const msg = S.msg || (S.msg = el("p","hint upmsg"));
-  inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
-  d.append(inp, msg);
+  d.append(el("p","hint","Sube en Administración › Actualización de datos el Excel de márgenes (B10_Margenes_Comerciales_…xlsx, v7 o posterior). Se lee la hoja «Ventas_Coste» y se sustituyen todas las líneas del año (o años) que contenga. El Excel tiene que estar calculado y guardado: la app lee los valores, no las fórmulas."));
+  d.append(datosA("margenes"));
   if (S.cargas && S.cargas.length){ const ul = el("ul"); ul.style.cssText = "font-size:13px;color:var(--ink-2)"; for (const c of S.cargas) ul.append(el("li",null,`${c.anio}: ${c.fichero || ""}, ${(+c.filas || 0).toLocaleString("es-ES")} líneas hasta ${MESES_L[(c.hasta_mes || 12) - 1].toLowerCase()}, cargado el ${fec((c.cargado_en || "").slice(0,10))}${(c.avisos || []).length ? " · " + c.avisos.join(" ") : ""}`)); d.append(ul); }
   box.append(d);
 }
-async function cargarFichero(file, msg, inp){
+export async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; pasoEspera(t); };
   const hechas = [];
   try{

@@ -6,6 +6,7 @@
 // y el detalle de dónde sale el coste de cada referencia. Datos en el esquema «finanzas» (migración 59). Permiso: «inventario».
 import { sb, ctx, render, cabecera, nivel } from "../app.js";
 import { el, toast, exportarVista, ddMulti, DD_NINGUNO, stamp } from "../util.js";
+import { datosA } from "../datos_a.js";
 import { conEspera, pasoEspera } from "../espera.js";
 
 const MESES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -726,16 +727,13 @@ function cargaBox(box){
   if (!puedeEd()) return;
   const d = el("details","card cargas"); d.style.marginTop = "18px"; if (!S.cierres || !S.cierres.length) d.open = true;
   d.append(el("summary",null,"Actualizar datos (Excel de carga del inventario valorado)"));
-  d.append(el("p","hint","Elige el Excel «Inventario_valorado_carga_….xlsx» (hojas «Cierres», «Lineas», «Capas» y «Movimientos»): se sustituyen los meses y los años de movimientos que traiga; el resto no se toca. Los movimientos de años cerrados se cargan una vez con «Inventario_movimientos_….xlsx»."));
-  const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx";
-  const msg = S.msg || (S.msg = el("p","hint upmsg"));
-  inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarFichero(inp.files[0], msg, inp)); });
-  d.append(inp, msg); box.append(d);
+  d.append(el("p","hint","Sube en Administración › Actualización de datos el Excel «Inventario_valorado_carga_….xlsx» (hojas «Cierres», «Lineas», «Capas» y «Movimientos»): se sustituyen los meses y los años de movimientos que traiga; el resto no se toca. Los movimientos de años cerrados se cargan una vez con «Inventario_movimientos_….xlsx»."));
+  d.append(datosA("inventario")); box.append(d);
 }
 const txt = v => v == null ? null : String(v).trim();
 const dia = v => { if (v == null || v === "") return null; if (v instanceof Date) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2,"0")}-${String(v.getDate()).padStart(2,"0")}`; const s = String(v).trim(); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0,10) : null; };
 const nm = v => v == null || v === "" ? null : +v;
-async function cargarFichero(file, msg, inp){
+export async function cargarFichero(file, msg, inp){
   const set = t => { msg.textContent = t; pasoEspera(t); }, hechas = [];
   try{
     inp.disabled = true; set("Leyendo el fichero…");

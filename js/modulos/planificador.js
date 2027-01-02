@@ -2,7 +2,8 @@
 // La lógica de cálculo y las pantallas son las del prototipo validado; aquí se conectan con Supabase.
 import { sb, ctx, render, nivel, puedeEditar } from "../app.js";
 import { toast as toastU, sheet as sheetU, safe as safeU, saveXlsx as saveXlsxU, ddMulti as ddMultiU } from "../util.js";
-import { conEspera, pasoEspera } from "../espera.js";
+import { datosA } from "../datos_a.js";
+import { pasoEspera } from "../espera.js";
 import { logo, conImagen } from "../marca.js";
 
 const $ = s => document.querySelector(s);
@@ -786,8 +787,8 @@ async function cargar(){
       stockAX: !!sx, stock: sx ? +sx.disponible_real : num0(a.stock_manual), stockReal: sx ? +sx.disponible : num0(a.stock_manual), stockManual:num0(a.stock_manual), stockFecha: sx ? sx.fecha_stock : null, stockFichero: sx ? sx.fichero : null, stockSuma: sx && sx.suma ? sx.suma : null, stockPartes: sx && sx.partes ? sx.partes : null,
       extinguir: !!a.a_extinguir, refProv:a.ref_proveedor || "", pallet:a.uds_pallet, price:num0(a.precio), supplier:"prov-"+a.proveedor_id, sort:a.orden ?? 999, overrides: ov[a.id] || {}, manual: man[a.id] || {} }; });
     state.orders = pe.data.map(fromRow);
-    state.loaded.s = true; S.loaded = true;
-  } catch(e){ console.error(e); toast("No se han podido cargar los datos del planificador."); S.loaded = true; }
+    state.loaded.s = true; S.loaded = true; S.fallo = false;
+  } catch(e){ console.error(e); toast("No se han podido cargar los datos del planificador."); S.loaded = true; S.fallo = true; }
   S.loading = false; render();
 }
 const num0 = v => v == null ? null : +v;
@@ -1396,17 +1397,16 @@ function stockBox(){
   const w = el("div","stockbox"); const i = S.stockInfo;
   w.append(el("b",null,"Stock de AX"), el("span",null, i ? `Actualizado el ${fechaLarga(i.fecha)}` : "Todavía no se ha cargado"));
   if (i && i.fichero) w.append(el("small",null,i.fichero));
-  if (state.canWrite){
-    const inp = el("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm,.xls"; inp.hidden = true;
-    const b = el("button","btn small primary","Cargar fichero de stock"); b.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) conEspera(() => cargarStock(inp.files[0], b)); });
-    w.append(b, inp);
-  }
+  if (state.canWrite) w.append(datosA("stock"));
   return w;
 }
 const numX = v => { if (v == null || v === "") return 0; const n = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
-async function cargarStock(file, btn){
-  btn.disabled = true; btn.textContent = "Leyendo el fichero…";
+export async function subirStock(file, msg){
+  const set = t => { msg.textContent = t; pasoEspera(t); };
+  while (S.loading) await new Promise(r => setTimeout(r, 150));
+  if (!S.loaded || S.fallo) await cargar();   // para avisar de los artículos del planificador que no vengan en el fichero
+  if (S.fallo) throw new Error("no se han podido leer los artículos del planificador");
+  set("Leyendo el fichero…");
   try{
     const wb = XLSX.read(await file.arrayBuffer(), { type:"array" });
     const ws = wb.Sheets["INVENTSUM"]; if (!ws) throw new Error("El fichero no tiene la hoja INVENTSUM.");
@@ -1427,12 +1427,12 @@ async function cargarStock(file, btn){
         Object.entries(porProv).map(([n, cs]) => `• ${n}: ${cs.slice(0,6).join(", ")}${cs.length > 6 ? ` y ${cs.length - 6} más` : ""}`).join("\n") +
         "\n\nRevisa que la hoja INVENTSUM esté completa (sin filtros en la consulta de AX) antes de continuar.";
     }
-    if (!confirm(`Se cargarán ${data.length} líneas de stock del fichero «${file.name}» (guardado el ${fechaLarga(fecha)}).${aviso}\n\n¿Continuar?`)){ btn.disabled = false; btn.textContent = "Cargar fichero de stock"; return; }
-    btn.textContent = "Guardando…"; pasoEspera("Guardando el stock…");
+    if (!confirm(`Se cargarán ${data.length} líneas de stock del fichero «${file.name}» (guardado el ${fechaLarga(fecha)}).${aviso}\n\n¿Continuar?`)){ set(""); return; }
+    set("Guardando el stock…");
     const c = chk(await sb.schema("core").from("cargas").insert({ tipo:"stock", fichero:file.name, filas:data.length, fecha_datos:fecha, notas:"Carga desde la app" }).select("id").single());
     for (let i = 0; i < data.length; i += 500) chk(await sb.schema("ax").from("stock_inventsum").insert(data.slice(i, i+500).map(r => Object.assign({ carga_id:c.data.id }, r))));
-    toast(`Stock actualizado: ${data.length} líneas del ${fechaLarga(fecha)}`); await cargar();
-  } catch(e){ console.error(e); toast(e.message && !e.code ? e.message : msgErr(e)); btn.disabled = false; btn.textContent = "Cargar fichero de stock"; }
+    toast(`Stock actualizado: ${data.length} líneas del ${fechaLarga(fecha)}`); await cargar(); set(`Hecho: ${data.length} líneas de stock del ${fechaLarga(fecha)}.`);
+  } catch(e){ console.error(e); set("No se ha podido cargar: " + (e.message && !e.code ? e.message : msgErr(e))); }
 }
 
 /* ===== Ficha de artículo: nuevo o existente ===== */

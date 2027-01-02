@@ -5,6 +5,7 @@
 // (migración 106); aquí solo se pintan. Agente y Delegado APP: los mismos que en la demanda (los de hoy de cada cliente).
 import { ctx, render } from "../app.js";
 import { el, toast, exportarVista } from "../util.js";
+import { datosA } from "../datos_a.js";
 import { graficoComparativo, tablaCierres, rpc } from "./demanda.js";
 
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
@@ -118,7 +119,7 @@ export function renderFacturacion(app){
     for (const [k, t] of [["imp","Importe (€)"],["uds","Unidades"]]){ const b = boton(t, () => { S.med = k; render(); }, null); b.setAttribute("aria-pressed", String((S.med === "uds") === (k === "uds"))); md.append(b); }
     nav.append(md);
   }
-  nav.append(ex); box.append(nav);
+  nav.append(ex, datosA("facturas_venta")); box.append(nav);
   cabecera(box, P); box.append(cont);
   if (!P.ok){ cont.append(el("div","card empty","La fecha «desde» es posterior a la fecha «hasta».")); return; }
   if (P.largo){ cont.append(el("div","card empty","El periodo personalizado puede ser como máximo de un año, para poder compararlo con el mismo periodo del año anterior.")); return; }
